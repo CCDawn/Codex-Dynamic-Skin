@@ -92,16 +92,36 @@ internal static class ScenePreview
     }
     finally
     {
+      await DeleteRenderDirectoryAsync(directory).ConfigureAwait(false);
+    }
+  }
+
+  internal static async Task DeleteRenderDirectoryAsync(DirectoryInfo directory)
+  {
+    // Windows can still hold the renderer's working directory or cache open
+    // briefly after process exit. Cleanup must outlive capture cancellation.
+    const int attempts = 5;
+    for (var attempt = 1; attempt <= attempts; attempt++)
+    {
       try
       {
         directory.Delete(recursive: true);
+        return;
       }
-      catch (IOException)
+      catch (DirectoryNotFoundException)
       {
+        return;
       }
-      catch (UnauthorizedAccessException)
+      catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
       {
+        if (attempt == attempts)
+        {
+          Trace.TraceWarning("Could not remove scene preview directory {0} (HRESULT 0x{1:X8}).", directory.Name, exception.HResult);
+          return;
+        }
       }
+
+      await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt)).ConfigureAwait(false);
     }
   }
 

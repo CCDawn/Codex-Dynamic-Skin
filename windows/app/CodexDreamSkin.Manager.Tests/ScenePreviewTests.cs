@@ -58,7 +58,33 @@ internal static class ScenePreviewTests
     {
       Console.WriteLine("PASS scene preview frame decoding honors cancellation");
     }
+    VerifyDirectoryCleanupRetriesAsync().GetAwaiter().GetResult();
     VerifySidecarLifecycleAsync().GetAwaiter().GetResult();
+  }
+
+  private static async Task VerifyDirectoryCleanupRetriesAsync()
+  {
+    var fixture = Directory.CreateTempSubdirectory("dreamskin-preview-lock-tests-");
+    try
+    {
+      Task cleanup;
+      using (File.Create(Path.Combine(fixture.FullName, "locked-frame.ppm")))
+      {
+        cleanup = ScenePreview.DeleteRenderDirectoryAsync(fixture);
+        Check(!cleanup.IsCompleted && Directory.Exists(fixture.FullName),
+          "scene preview cleanup retries when a Windows file handle blocks deletion");
+      }
+      await cleanup;
+      Check(!Directory.Exists(fixture.FullName),
+        "scene preview cleanup removes the temporary directory after the file handle closes");
+    }
+    finally
+    {
+      if (Directory.Exists(fixture.FullName))
+      {
+        fixture.Delete(recursive: true);
+      }
+    }
   }
 
   private static async Task VerifySidecarLifecycleAsync()
@@ -105,8 +131,9 @@ internal static class ScenePreviewTests
         }
         catch (OperationCanceledException)
         {
-          Check(sidecar.HasExited && !Directory.Exists(evidence[1]),
-            "cancelling scene preview terminates its sidecar and removes its temporary directory");
+          Check(sidecar.HasExited, $"cancelling scene preview terminates its sidecar (PID {evidence[0]})");
+          Check(!Directory.Exists(evidence[1]),
+            $"cancelling scene preview removes its temporary directory ('{evidence[1]}')");
         }
       }
       finally
