@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../CodexDreamSkin.Manager/GlobalUsings.cs" Link="GlobalUsings.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/ManagerLayout.cs" Link="ManagerLayout.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/Models.cs" Link="Models.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/ScenePreview.cs" Link="ScenePreview.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/ScenePreviewStream.cs" Link="ScenePreviewStream.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/SceneStreamHost.cs" Link="SceneStreamHost.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/SceneStreamResolution.cs" Link="SceneStreamResolution.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/ShellThumbnail.cs" Link="ShellThumbnail.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/WallpaperCatalog.cs" Link="WallpaperCatalog.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/WallpaperEngineReferenceCatalog.cs" Link="WallpaperEngineReferenceCatalog.cs" />
+  </ItemGroup>
+</Project>

@@ -2,6 +2,20 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+// Local manager settings are serialized into the active theme so that a
+// restored scene or a different renderer receives the same framing.
+export function normalizeWallpaperFraming(value) {
+  if (value === undefined) return undefined;
+  if (!value || !["cover", "contain"].includes(value.mode) ||
+      ![value.x, value.y].every(v => Number.isFinite(v) && v >= 0 && v <= 1) ||
+      !Number.isFinite(value.zoom) || value.zoom < 1 || value.zoom > 3) {
+    throw new Error("Invalid wallpaperFraming");
+  }
+  return value.mode === "contain"
+    ? { mode: "contain", zoom: 1, x: 0.5, y: 0.5 }
+    : { mode: "cover", zoom: value.zoom, x: value.x, y: value.y };
+}
+
 export function themePreferencesPath(platform = process.platform, env = process.env, home = os.homedir()) {
   const stateRoot = platform === "win32"
     ? path.join(env.LOCALAPPDATA || path.join(home, "AppData", "Local"), "CodexDreamSkin")

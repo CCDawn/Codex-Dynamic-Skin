@@ -187,6 +187,18 @@ jobs:
         shell: cmd
         run: dotnet run --configuration Release --project windows/theme-manager/Tests/DreamSkin.ThemeManager.Tests.csproj
 
+      - name: Test wallpaper library and cover selection
+        shell: cmd
+        run: dotnet run --configuration Release --project windows/app/CodexDreamSkin.Manager.Tests/CodexDreamSkin.Manager.Tests.csproj
+
+      - name: Test saved Wallpaper Engine scenes
+        shell: cmd
+        run: node windows/tests/saved-scene.windows.mjs ${{ matrix.executable }}
+
+      - name: Test per-wallpaper framing
+        shell: cmd
+        run: node windows/tests/wallpaper-framing.windows.mjs ${{ matrix.executable }}
+
       - name: Test Windows mutex and Recycle Bin integration
         shell: cmd
         run: dotnet run --configuration Release --project windows/theme-manager/NativeTests/DreamSkin.ThemeManager.NativeTests.csproj

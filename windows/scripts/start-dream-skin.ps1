@@ -115,6 +115,12 @@ try {
   if ($SavedThemeDirectory -and $ForegroundInjector) {
     throw 'Saved-theme selection requires the verified background startup operation.'
   }
+  if ($SavedThemeDirectory) {
+    $selected = Read-DreamSkinSavedTheme -ThemeDirectory $SavedThemeDirectory -StateRoot $StateRoot -SkipImageMetadata
+    if ($selected.MediaType -ceq 'scene') {
+      throw (Get-DreamSkinText -Key 'SceneRequiresManager')
+    }
+  }
   if ($ProfilePath) { $ProfilePath = [System.IO.Path]::GetFullPath($ProfilePath) }
   $node = Get-DreamSkinNodeRuntime
   $currentCodex = Get-DreamSkinCodexInstall

@@ -320,7 +320,7 @@ html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_SHELL_MAIN
   background-image: var(--ds-task-fade), var(--ds-task-shade), var(--dream-skin-art);
   background-repeat: no-repeat;
   background-position: center, center, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, cover;
+  background-size: 100% 100%, 100% 100%, var(--dream-wallpaper-image-size, cover);
   opacity: .78;
 }
 
@@ -331,7 +331,7 @@ html[data-dream-skin="active"][data-dream-ui="full"][data-dream-shell="light"] _
 html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-art-wide="true"], [data-dream-art-aspect="wide"], [data-dream-art-aspect="ultrawide"])
   __DREAM_SELECTOR_SHELL_MAIN__:not(:has(__DREAM_SELECTOR_HOME_ROUTE_CSS__))::before {
   background-position: center, center, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, cover;
+  background-size: 100% 100%, 100% 100%, var(--dream-wallpaper-image-size, cover);
 }
 
 /* Studio's full mode keeps the task artwork at normal strength with only the
@@ -343,7 +343,7 @@ html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="f
   height: auto;
   background-image: var(--ds-task-full-veil), var(--dream-skin-art);
   background-position: center, var(--ds-art-position);
-  background-size: 100% 100%, cover;
+  background-size: 100% 100%, var(--dream-wallpaper-image-size, cover);
   opacity: 1;
 }
 
@@ -356,7 +356,7 @@ html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="a
 html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])[data-dream-art-wide="true"]:has(__DREAM_SELECTOR_SHELL_MAIN__):not(:has(__DREAM_SELECTOR_SHELL_MAIN__:not([data-app-shell-active-page="false"], [data-app-shell-active-page="false"] *) __DREAM_SELECTOR_HOME_ROUTE_CSS__)) body {
   background-image: var(--dream-skin-art) !important;
   background-position: var(--ds-art-position) !important;
-  background-size: cover !important;
+  background-size: var(--dream-wallpaper-image-size, cover) !important;
   background-repeat: no-repeat !important;
   background-attachment: fixed !important;
 }
@@ -364,7 +364,7 @@ html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="a
 html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="full"], [data-dream-art-task-mode="full"])[data-dream-art-wide="true"]:has(__DREAM_SELECTOR_SHELL_MAIN__):not(:has(__DREAM_SELECTOR_SHELL_MAIN__:not([data-app-shell-active-page="false"], [data-app-shell-active-page="false"] *) __DREAM_SELECTOR_HOME_ROUTE_CSS__)) body {
   background-image: var(--dream-skin-art) !important;
   background-position: var(--ds-art-position) !important;
-  background-size: cover !important;
+  background-size: var(--dream-wallpaper-image-size, cover) !important;
   background-repeat: no-repeat !important;
   background-attachment: fixed !important;
 }
@@ -474,7 +474,7 @@ html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="b
   inset: 0 0 auto;
   height: clamp(280px, 46vh, 520px);
   background-position: center top, center top, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, cover;
+  background-size: 100% 100%, 100% 100%, var(--dream-wallpaper-image-size, cover);
 }
 
 html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"]):is([data-dream-art-wide="true"], [data-dream-art-aspect="wide"], [data-dream-art-aspect="ultrawide"])
@@ -482,7 +482,7 @@ html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="b
   inset: 0;
   height: auto;
   background-position: center, center, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, cover;
+  background-size: 100% 100%, 100% 100%, var(--dream-wallpaper-image-size, cover);
 }
 
 html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="off"], [data-dream-art-task-mode="off"])
@@ -719,7 +719,7 @@ html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_HOME_ROUTE
   background-image: var(--dream-skin-art) !important;
   background-repeat: no-repeat !important;
   background-position: var(--ds-art-position) !important;
-  background-size: cover !important;
+  background-size: var(--dream-wallpaper-image-size, cover) !important;
   box-shadow: 0 16px 38px rgb(var(--ds-bg-rgb) / .30) !important;
 }
 
@@ -998,7 +998,7 @@ html[data-dream-skin="active"][data-dream-ui="full"]:not(:has(__DREAM_SELECTOR_S
   background-image: var(--ds-task-fade), var(--ds-task-shade), var(--dream-skin-art);
   background-repeat: no-repeat;
   background-position: center, center, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, cover;
+  background-size: 100% 100%, 100% 100%, var(--dream-wallpaper-image-size, cover);
   opacity: .78;
 }
 
@@ -1028,7 +1028,7 @@ html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
   body:has([data-ds-part="main"], [data-ds-part="home"]) {
   background-image: var(--dream-skin-art) !important;
   background-position: var(--ds-art-position) !important;
-  background-size: cover !important;
+  background-size: var(--dream-wallpaper-image-size, cover) !important;
   background-repeat: no-repeat !important;
   background-attachment: fixed !important;
 }
@@ -1066,7 +1066,7 @@ html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
 html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]:has(__DREAM_SELECTOR_SHELL_MAIN__:not([data-app-shell-active-page="false"], [data-app-shell-active-page="false"] *) __DREAM_SELECTOR_HOME_ROUTE_CSS__) body {
   background-image: var(--dream-skin-art) !important;
   background-position: var(--ds-art-position) !important;
-  background-size: cover !important;
+  background-size: var(--dream-wallpaper-image-size, cover) !important;
   background-repeat: no-repeat !important;
   background-attachment: fixed !important;
 }
@@ -1552,7 +1552,9 @@ html[data-dream-skin="active"][data-dream-ui="full"] [data-local-conversation-fi
   width: 100vw;
   height: 100vh;
   border: 0;
-  object-fit: cover;
+  object-fit: var(--dream-wallpaper-fit, cover);
+  object-position: var(--dream-wallpaper-position, center);
+  object-view-box: var(--dream-wallpaper-view-box, none);
   opacity: var(--dream-wallpaper-reveal, 1);
   pointer-events: none;
 }
@@ -1569,10 +1571,35 @@ html[data-dream-skin="active"]:has(#codex-dream-skin-media) body {
    borders, fonts and layout stay native. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] body {
   background-image: var(--dream-skin-art, none) !important;
-  background-position: var(--dream-skin-art-position, var(--dream-art-position, 50% 50%)) !important;
-  background-size: cover !important;
+  background-position: var(--dream-wallpaper-position, center) !important;
+  background-size: var(--dream-wallpaper-image-size, cover) !important;
   background-repeat: no-repeat !important;
   background-attachment: fixed !important;
+}
+
+/* The embedded messaging page paints its own canvas, independently of the
+   ordinary thread surface. Its header fade can be portaled outside the pane. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] .messaging-root.messaging-embedded:not([data-floating]),
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] .messaging-root.messaging-embedded:not([data-floating]) :is(.thread-pane, .composer-disclaimer) {
+  background-color: transparent !important;
+}
+
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] .messaging-root.messaging-embedded:not([data-floating]) .composer-wrap:not([data-has-composer-surface]) {
+  border-bottom-color: transparent !important;
+}
+
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] div[aria-hidden="true"].pointer-events-none[class*="--app-shell-content-fade"][style*="--orbit-messaging-header-"]:empty {
+  background-image: none !important;
+}
+
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] .messaging-root.messaging-embedded:not([data-floating]) .message-row:not(.self) .message-bubble[data-orbit-message-text-part] {
+  background-color: rgb(from var(--color-background-secondary) r g b / var(--ds-user-surface-alpha, 0.92)) !important;
+}
+
+/* The docked summary's sticky heading and its ::before use the same panel
+   token. Let the wallpaper behind this inline card show through both. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [data-thread-summary-card-host] [data-summary-panel-variant] {
+  --app-shell-panel-background: transparent;
 }
 
 /* Codex 26.1106 conversation decorations. The native top fade, composer fade
@@ -1582,6 +1609,14 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] body {
    decorations, so both UI modes clear them (full paints its own scrims). */
 html[data-dream-skin="active"] __DREAM_SELECTOR_MAIN_CONTENT_TOP_FADE__ {
   background: transparent !important;
+  background-image: none !important;
+}
+
+/* Codex 26.1120 renders the thread shell's top fade as an empty utility div.
+   The fade token is also used by viewer headers and anchored panel overlays. */
+html[data-dream-skin="active"] __DREAM_SELECTOR_SHELL_MAIN__
+  [data-app-shell-main-content-layout="thread-edge-scroll"]
+  div[aria-hidden="true"].pointer-events-none.absolute.inset-x-0.top-0.z-20[class*="bg-[image:var(--app-shell-content-fade,"]:empty {
   background-image: none !important;
 }
 

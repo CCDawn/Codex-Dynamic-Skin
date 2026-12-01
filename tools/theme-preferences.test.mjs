@@ -58,6 +58,24 @@ try {
     assert.notEqual(revisions[0], revisions[1], `${name} preference changes must invalidate renderer revision`);
     if (name === "Windows") assert.notEqual(fingerprints[0], fingerprints[1], "Polling must detect preference-only changes");
   }
+  const config = path.join(themeDir, "theme.json");
+  const theme = JSON.parse(await fs.readFile(config, "utf8"));
+  for (const framing of [
+    { mode: "cover", zoom: 2, x: 0.25, y: 0 },
+    { mode: "contain", zoom: 3, x: 0, y: 1 },
+    { mode: "cover", zoom: 4, x: 0.5, y: 0.5 },
+  ]) {
+    await fs.writeFile(config, JSON.stringify({ ...theme, wallpaperFraming: framing }));
+    for (const api of [mac, windows]) {
+      if (framing.zoom > 3) {
+        await assert.rejects(api.loadTheme(themeDir, options), /wallpaperFraming/);
+      } else {
+        const loaded = await api.loadTheme(themeDir, options);
+        assert.deepEqual(loaded.theme.wallpaperFraming, framing.mode === "contain"
+          ? { mode: "contain", zoom: 1, x: 0.5, y: 0.5 } : framing);
+      }
+    }
+  }
   console.log("PASS: local per-theme transparency preferences and injector revisions");
 } finally {
   await fs.rm(temp, { recursive: true, force: true });

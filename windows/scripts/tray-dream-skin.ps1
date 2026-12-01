@@ -461,6 +461,11 @@ try {
       foreach ($saved in $savedThemes) {
         $savedPath = $saved.Path
         $savedName = $saved.Name
+        if ($saved.MediaType -ceq 'scene') {
+          $label = Get-DreamSkinTrayText -Key 'SceneManagerMenuItem' -FormatArguments @($savedName)
+          $null = Add-DreamSkinTrayItem -Items $savedMenu.DropDownItems -Text $label -Action $null -Enabled $false
+          continue
+        }
         $savedAction = {
           Start-DreamSkinVerifiedTrayApply -ThemeName $savedName -ThemeDirectory $savedPath
         }.GetNewClosure()

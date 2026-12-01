@@ -1,13 +1,20 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet('SetWallpaper', 'SetReveal', 'Pause', 'Resume', 'Status', 'ListThemes', 'SaveTheme', 'UseTheme', 'ListWallpaperEngine', 'UseWallpaperEngine', 'UseSceneStream')]
+  [ValidateSet('SetWallpaper', 'SetReveal', 'Pause', 'Resume', 'Status', 'GetFraming', 'ListThemes', 'SaveTheme', 'UseTheme', 'ListWallpaperEngine', 'UseWallpaperEngine', 'ResolveScene', 'UseSceneStream')]
   [string]$Action,
   [string]$Path,
   [string]$Name,
   [string]$ThemeId,
   [string]$SteamLibraryPath,
   [string]$StreamUrl,
+  [switch]$RefreshActiveScene,
+  [string]$FramingSourcePath,
+  [ValidateSet('cover', 'contain')]
+  [string]$FramingMode,
+  [double]$FramingZoom = 1.0,
+  [double]$FramingX = 0.5,
+  [double]$FramingY = 0.5,
   [ValidateRange(0, 100)]
   [int]$Percent = 100,
   [string]$StateRoot = (Join-Path $env:LOCALAPPDATA 'CodexDreamSkin')
@@ -21,6 +28,11 @@ $OutputEncoding = $utf8Output
 . (Join-Path $PSScriptRoot 'theme-windows.ps1')
 
 $paths = Get-DreamSkinThemePaths -StateRoot $StateRoot
+$requestedFraming = if ($FramingMode) {
+  ConvertTo-DreamSkinWallpaperFraming -Value ([pscustomobject]@{
+    mode = $FramingMode.ToLowerInvariant(); zoom = $FramingZoom; x = $FramingX; y = $FramingY
+  })
+}
 
 function ConvertTo-DreamSkinManagerThemeResult {
   param(
@@ -37,6 +49,7 @@ function ConvertTo-DreamSkinManagerThemeResult {
       "$($LoadedTheme.Theme.media.source)"
     } else { 'managed' }
     reveal = Get-DreamSkinThemeMediaOpacity -Theme $LoadedTheme.Theme
+    wallpaperFraming = ConvertTo-DreamSkinWallpaperFraming -Value $LoadedTheme.Theme.wallpaperFraming
   }
 }
 
@@ -45,7 +58,38 @@ function Initialize-DreamSkinManagerThemeStore {
     -StateRoot $StateRoot | Out-Null
 }
 
+function Find-DreamSkinManagerSavedTheme {
+  $matches = @(
+    Get-DreamSkinSavedThemes -StateRoot $StateRoot -SkipImageMetadata |
+      Where-Object { $_.Id -ceq $ThemeId }
+  )
+  if ($matches.Count -ne 1) { throw "Saved theme was not found: $ThemeId" }
+  return $matches[0]
+}
+
 switch ($Action) {
+  'GetFraming' {
+    if ($ThemeId -and -not $Path) {
+      $saved = Find-DreamSkinManagerSavedTheme
+      $identity = Get-DreamSkinWallpaperFramingIdentity -ThemeId $ThemeId
+      $framing = Read-DreamSkinWallpaperFramingPreference -Paths $paths -Identity $identity
+      if ($null -eq $framing) {
+        $metadata = Read-DreamSkinThemeMetadata -ThemePath (Join-Path $saved.Path 'theme.json')
+        $framing = ConvertTo-DreamSkinWallpaperFraming -Value $metadata.wallpaperFraming
+        if ($null -eq $framing) {
+          $framing = ConvertTo-DreamSkinWallpaperFraming -Value ([pscustomobject]@{
+            mode = 'cover'; zoom = 1.0; x = $metadata.art.focusX; y = $metadata.art.focusY
+          })
+        }
+      }
+    } elseif ($Path -and -not $ThemeId) {
+      $identity = Get-DreamSkinWallpaperFramingIdentity -MediaPath $Path
+      $framing = Read-DreamSkinWallpaperFramingPreference -Paths $paths -Identity $identity
+    } else {
+      throw 'GetFraming requires one of -Path or -ThemeId.'
+    }
+    [pscustomobject]@{ action = $Action; wallpaperFraming = $framing } | ConvertTo-Json -Depth 5
+  }
   'SetWallpaper' {
     if (-not $Path) { throw 'SetWallpaper requires -Path.' }
     $fullPath = [System.IO.Path]::GetFullPath($Path)
@@ -57,14 +101,17 @@ switch ($Action) {
         $theme = $null
       }
     }
+    $framingPath = if ($FramingSourcePath) { $FramingSourcePath } else { $fullPath }
     $result = Set-DreamSkinActiveTheme -ImagePath $fullPath -Theme $theme `
-      -Name ([System.IO.Path]::GetFileNameWithoutExtension($fullPath)) -StateRoot $StateRoot
+      -Name ([System.IO.Path]::GetFileNameWithoutExtension($fullPath)) -StateRoot $StateRoot `
+      -FramingIdentity (Get-DreamSkinWallpaperFramingIdentity -MediaPath $framingPath) -WallpaperFraming $requestedFraming
     [pscustomobject]@{
       action = $Action
       mediaPath = $result.MediaPath
       mediaType = $result.MediaType
       name = $result.Theme.name
       reveal = Get-DreamSkinThemeMediaOpacity -Theme $result.Theme
+      wallpaperFraming = ConvertTo-DreamSkinWallpaperFraming -Value $result.Theme.wallpaperFraming
     } | ConvertTo-Json -Depth 5
   }
   'SetReveal' {
@@ -103,13 +150,10 @@ switch ($Action) {
   'UseTheme' {
     if (-not $ThemeId) { throw 'UseTheme requires -ThemeId.' }
     Initialize-DreamSkinManagerThemeStore
-    $matches = @(
-      Get-DreamSkinSavedThemes -StateRoot $StateRoot -SkipImageMetadata |
-        Where-Object { $_.Id -ceq $ThemeId }
-    )
-    if ($matches.Count -ne 1) { throw "Saved theme was not found: $ThemeId" }
+    $saved = Find-DreamSkinManagerSavedTheme
     ConvertTo-DreamSkinManagerThemeResult -Action $Action `
-      -LoadedTheme (Use-DreamSkinSavedTheme -ThemeDirectory $matches[0].Path -StateRoot $StateRoot) |
+      -LoadedTheme (Use-DreamSkinSavedTheme -ThemeDirectory $saved.Path -StateRoot $StateRoot `
+        -ScenePath $Path -StreamUrl $StreamUrl -WallpaperFraming $requestedFraming) |
       ConvertTo-Json -Depth 5
   }
   'ListWallpaperEngine' {
@@ -143,16 +187,45 @@ switch ($Action) {
     }
     ConvertTo-DreamSkinManagerThemeResult -Action $Action `
       -LoadedTheme (Set-DreamSkinActiveWallpaperEngineTheme @applyArguments -Theme $null `
-        -Name $Name -StateRoot $StateRoot) |
+        -Name $Name -StateRoot $StateRoot -WallpaperFraming $requestedFraming) |
       ConvertTo-Json -Depth 5
+  }
+  'ResolveScene' {
+    $activeThemePath = Join-Path $paths.Active 'theme.json'
+    $project = if ($Path) {
+      Get-DreamSkinSceneProjectFromPath -ScenePath $Path
+    } elseif ($ThemeId) {
+      $saved = Find-DreamSkinManagerSavedTheme
+      if ($saved.MediaType -ceq 'scene') {
+        $loaded = Read-DreamSkinSavedTheme -ThemeDirectory $saved.Path -StateRoot $StateRoot
+        Get-DreamSkinSceneThemeProject -LoadedTheme $loaded
+      }
+    } elseif (Test-Path -LiteralPath $activeThemePath -PathType Leaf) {
+      $metadata = Read-DreamSkinThemeMetadata -ThemePath $activeThemePath
+      if ($metadata.media.type -ceq 'scene' -or
+          [System.IO.Path]::GetExtension("$($metadata.image)") -ieq '.pkg') {
+        $loaded = Read-DreamSkinTheme -ThemeDirectory $paths.Active -SkipImageMetadata
+        Get-DreamSkinSceneThemeProject -LoadedTheme $loaded
+      }
+    }
+    [pscustomobject]@{ action = $Action; scenePath = $project.MediaPath } | ConvertTo-Json -Depth 5
   }
   'UseSceneStream' {
     if (-not $Path -or -not $StreamUrl) {
       throw 'UseSceneStream requires -Path and -StreamUrl.'
     }
-    Initialize-DreamSkinManagerThemeStore
+    $applyArguments = @{}
+    if ($RefreshActiveScene) {
+      $applyArguments.LoadedTheme = Read-DreamSkinTheme -ThemeDirectory $paths.Active
+      $safeCssPath = Join-Path $paths.Active 'theme.css'
+      if (Test-Path -LiteralPath $safeCssPath -PathType Leaf) { $applyArguments.SafeCssPath = $safeCssPath }
+    } else {
+      Initialize-DreamSkinManagerThemeStore
+      $applyArguments.FramingIdentity = Get-DreamSkinWallpaperFramingIdentity -MediaPath $Path
+      $applyArguments.WallpaperFraming = $requestedFraming
+    }
     ConvertTo-DreamSkinManagerThemeResult -Action $Action `
-      -LoadedTheme (Set-DreamSkinActiveSceneStreamTheme -ScenePath $Path `
+      -LoadedTheme (Set-DreamSkinActiveSceneStreamTheme @applyArguments -ScenePath $Path `
         -StreamUrl $StreamUrl -Name $Name -StateRoot $StateRoot) |
       ConvertTo-Json -Depth 5
   }

@@ -502,6 +502,21 @@ export async function runRendererRuntimeTest(assetRoot) {
     /html\[data-dream-skin="active"\]\[data-dream-ui="wallpaper-only"\] body \{\s*background-image: var\(--dream-skin-art, none\) !important;/,
     "Wallpaper-only mode must paint the image wallpaper once on the window body.",
   );
+  assert.match(css,
+    /html\[data-dream-skin="active"\]\[data-dream-ui="wallpaper-only"\] body \{[^}]*background-position: var\(--dream-wallpaper-position, center\) !important;[^}]*background-size: var\(--dream-wallpaper-image-size, cover\) !important;/,
+    "Images and captured posters must use the selected crop and fill by default.");
+  assert.match(css, /#codex-dream-skin-media \{[^}]*object-fit: var\(--dream-wallpaper-fit, cover\);[^}]*object-view-box: var\(--dream-wallpaper-view-box, none\);/,
+    "File videos and scene streams must share the selected framing.");
+  const embedded = '.messaging-root.messaging-embedded:not([data-floating])';
+  const paper = 'html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]';
+  const singleLineCss = css.replace(/\s+/g, " ");
+  for (const rule of [
+    `${paper} ${embedded}, ${paper} ${embedded} :is(.thread-pane, .composer-disclaimer) { background-color: transparent !important; }`,
+    `${paper} div[aria-hidden="true"].pointer-events-none[class*="--app-shell-content-fade"][style*="--orbit-messaging-header-"]:empty { background-image: none !important; }`,
+    `${paper} [data-thread-summary-card-host] [data-summary-panel-variant] { --app-shell-panel-background: transparent; }`,
+  ]) {
+    assert.ok(singleLineCss.includes(rule), `Missing embedded messaging surface rule: ${rule}`);
+  }
   assert.match(
     css,
     /html\[data-dream-skin="active"\]:has\(#codex-dream-skin-media\) body \{\s*background-image: none !important;\s*background-color: transparent !important;\s*\}/,
@@ -511,6 +526,14 @@ export async function runRendererRuntimeTest(assetRoot) {
   const leftPanel = '(?:__DREAM_SELECTOR_LEFT_PANEL__|aside\\.app-shell-left-panel)';
   const composerChrome = '(?:__DREAM_SELECTOR_COMPOSER_CHROME__|:is\\(\\.composer-surface-chrome, \\[class\\*="ComposerLayoutRoot"\\], \\[data-composer-surface-variant\\]\\[data-composer-radius-variant\\]\\))';
   const floatingDock = '(?:__DREAM_SELECTOR_FLOATING_DOCK__|\\[class\\*="app-shell-panel-background"\\])';
+  const threadFade = 'div[aria-hidden="true"].pointer-events-none.absolute.inset-x-0.top-0.z-20[class*="bg-[image:var(--app-shell-content-fade,"]:empty';
+  assert.ok(
+    css.replace(/\s+/g, " ").includes(
+      'html[data-dream-skin="active"] main:is(.main-surface, [data-app-shell-main-surface], [class*="MainContentSurface"]) ' +
+      '[data-app-shell-main-content-layout="thread-edge-scroll"] ' + threadFade + ' { background-image: none !important; }',
+    ),
+    "Codex 26.1120's empty thread-top gradient must clear in both modes without clearing viewer headers.",
+  );
   for (const keptRule of [
     /html\[data-dream-skin="active"\] \[data-app-shell-page-surface="true"\],/,
     new RegExp(`html\\[data-dream-skin="active"\\] ${shellMain}\\s*\\n\\s*:is\\(div, section, aside\\)\\[class~="bg-token-main-surface-primary"\\] \\{\\s*background: transparent !important;`),
@@ -1115,6 +1138,17 @@ export async function runRendererRuntimeTest(assetRoot) {
   const wallpaperState = wallpaper.window.__CODEX_DREAM_SKIN_STATE__;
   assert.equal(wallpaper.attrs.get("data-dream-ui"), "wallpaper-only",
     "A theme.json without ui must default to wallpaper-only.");
+  const framed = makeFixture({ nativeAppearance: "dark" });
+  vm.runInNewContext(framed.payloadFor({
+    ui: "wallpaper-only",
+    artMetadata: { ratio: 0.5 },
+    wallpaperFraming: { mode: "cover", zoom: 2, x: 0.25, y: 0 },
+  }), framed.context);
+  assert.equal(framed.rootStyle.values.get("--dream-wallpaper-position"), "25% 0%");
+  assert.equal(framed.rootStyle.values.get("--dream-wallpaper-image-size"), "max(200vw, 100vh) auto");
+  assert.equal(framed.rootStyle.values.get("--dream-wallpaper-view-box"), "inset(0% 37.5% 50% 12.5%)");
+  framed.window.__CODEX_DREAM_SKIN_STATE__.cleanup();
+  assert.equal(framed.rootStyle.values.has("--dream-wallpaper-view-box"), false);
   assert.equal(wallpaperState.ui, "wallpaper-only");
   assert.equal(wallpaper.attrs.get("data-dream-skin"), "active");
   for (const variable of [

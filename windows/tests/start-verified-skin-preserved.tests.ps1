@@ -52,6 +52,7 @@ function Invoke-DreamSkinStartupFixture {
     [switch]$DeclineRestart,
     [switch]$ChangeIdentityAfterConsent,
     [switch]$SelectTheme,
+    [string]$SavedMediaType = 'image',
     [switch]$SupersedeTheme,
     [switch]$WriteThemeFailure,
     [switch]$SuccessfulVerification
@@ -94,6 +95,10 @@ function Invoke-DreamSkinStartupFixture {
     return $script:themeFingerprint
   }
   function Copy-DreamSkinActiveThemeSnapshot { param($Paths, $Destination) }
+  function Read-DreamSkinSavedTheme {
+    param($ThemeDirectory, $StateRoot, [switch]$SkipImageMetadata)
+    return [pscustomobject]@{ MediaType = $SavedMediaType }
+  }
   function Use-DreamSkinSavedTheme {
     param($ThemeDirectory, $StateRoot)
     $script:themeWriteCalls += 1
@@ -404,6 +409,14 @@ foreach ($probe in @($renderedPayload, $malformedPayload, '{"targets":[]}',
   if ($visibleApply.RestartPromptCalls -ne 0 -or $visibleApply.CodexStopped) {
     throw 'Visible, malformed, empty or mixed target evidence triggered a restart prompt.'
   }
+}
+$sceneSelection = Invoke-DreamSkinStartupFixture -VerifyPayloads @($hiddenPayload) `
+  -OncePayload $hiddenPayload -ReuseExistingCdp -PromptForRestart -SelectTheme -SavedMediaType 'scene'
+$managerMessages = @('en-US', 'zh-CN') | ForEach-Object { Get-DreamSkinText -Key 'SceneRequiresManager' -Language $_ }
+if ($sceneSelection.LastError -cnotin $managerMessages -or
+  $sceneSelection.RestartPromptCalls -ne 0 -or $sceneSelection.CodexStopped -or
+  $sceneSelection.CodexStarted -or $sceneSelection.ThemeWriteCalls -ne 0) {
+  throw "Standalone scene selection reached the wrong startup path: $($sceneSelection.LastError)"
 }
 $failedSelection = Invoke-DreamSkinStartupFixture -VerifyPayloads @($hiddenPayload) `
   -OncePayload $hiddenPayload -ReuseExistingCdp -SelectTheme -WithResultToken

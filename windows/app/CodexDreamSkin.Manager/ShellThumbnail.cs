@@ -40,24 +40,49 @@ internal static class ShellThumbnail
   [return: MarshalAs(UnmanagedType.Bool)]
   private static extern bool DeleteObject(IntPtr handle);
 
+  public static Image? GetCardThumbnail(WallpaperItem item, int width, int height)
+  {
+    var thumbnail = Get(WallpaperEngineReferenceCatalog.GetPreviewPath(item), width, height);
+    if (thumbnail is not null)
+    {
+      return thumbnail;
+    }
+
+    foreach (var coverPath in WallpaperEngineReferenceCatalog.GetVideoCoverPaths(item))
+    {
+      thumbnail = Get(coverPath, width, height);
+      if (thumbnail is not null)
+      {
+        return thumbnail;
+      }
+    }
+    return null;
+  }
+
   public static Image? Get(string path, int width, int height)
   {
     try
     {
       var id = typeof(IShellItemImageFactory).GUID;
       SHCreateItemFromParsingName(path, IntPtr.Zero, ref id, out var factory);
-      factory.GetImage(
-        new NativeSize { Width = width, Height = height },
-        ThumbnailOptions.ThumbnailOnly | ThumbnailOptions.BiggerSizeOk,
-        out var bitmapHandle);
       try
       {
-        using var source = Image.FromHbitmap(bitmapHandle);
-        return new Bitmap(source);
+        factory.GetImage(
+          new NativeSize { Width = width, Height = height },
+          ThumbnailOptions.ThumbnailOnly | ThumbnailOptions.BiggerSizeOk,
+          out var bitmapHandle);
+        try
+        {
+          using var source = Image.FromHbitmap(bitmapHandle);
+          return new Bitmap(source);
+        }
+        finally
+        {
+          DeleteObject(bitmapHandle);
+        }
       }
       finally
       {
-        DeleteObject(bitmapHandle);
         Marshal.FinalReleaseComObject(factory);
       }
     }
