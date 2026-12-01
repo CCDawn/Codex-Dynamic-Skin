@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -8,13 +9,15 @@ internal sealed class DreamSkinService : IDisposable
 {
   private readonly RuntimeProvisioner _runtime;
   private readonly PowerShellRunner _runner;
-  private readonly SceneStreamHost _sceneStream;
+  private readonly SemaphoreSlim _wallpaperChange = new(1, 1);
+  private SceneStreamHost? _sceneStream;
+  private SceneStreamHost? _pendingSceneStream;
+  private bool _disposed;
 
   public DreamSkinService(RuntimeProvisioner runtime)
   {
     _runtime = runtime;
     _runner = new PowerShellRunner(runtime);
-    _sceneStream = new SceneStreamHost(runtime);
   }
 
   public Func<string, bool>? ConfirmCodexRestart { get; set; }
@@ -41,34 +44,48 @@ internal sealed class DreamSkinService : IDisposable
     result.ThrowIfFailed("启动 Codex 动态壁纸");
   }
 
-  public async Task<bool> RestoreActiveSceneAsync(CancellationToken cancellationToken = default)
+  public Task<bool> RestoreActiveSceneAsync(CancellationToken cancellationToken = default)
   {
-    var scenePath = await GetActiveScenePathAsync(cancellationToken);
-    if (string.IsNullOrWhiteSpace(scenePath) || !File.Exists(scenePath))
+    return RunWallpaperChangeAsync(async () =>
     {
-      return false;
-    }
-    await ApplyWallpaperEngineAsync(scenePath, cancellationToken);
-    return true;
+      var restored = await RefreshActiveSceneStreamAsync(cancellationToken);
+      if (restored && !GetStatus().WatcherRunning)
+      {
+        await StartAsync(cancellationToken);
+      }
+      return restored;
+    }, cancellationToken);
   }
 
-  public async Task ApplyWallpaperAsync(string path, CancellationToken cancellationToken = default)
+  public Task ApplyWallpaperAsync(string path, CancellationToken cancellationToken = default) =>
+    ApplyWallpaperCoreAsync(path, null, cancellationToken);
+
+  public Task ApplyWallpaperAsync(string path, WallpaperFraming framing, CancellationToken cancellationToken = default) =>
+    ApplyWallpaperCoreAsync(path, framing, cancellationToken);
+
+  private async Task ApplyWallpaperCoreAsync(
+    string path, WallpaperFraming? framing, CancellationToken cancellationToken, string? framingSourcePath = null)
   {
     if (!File.Exists(path) || !WallpaperCatalog.IsSupported(path))
     {
       throw new InvalidOperationException("请选择有效的 PNG、JPEG、WebP、MP4 或 WebM 文件。");
     }
 
-    var result = await RunManagerCommandAsync(
-      new[] { "-Action", "SetWallpaper", "-Path", path },
-      cancellationToken);
-    result.ThrowIfFailed("切换壁纸");
-
-    var status = GetStatus();
-    if (!status.WatcherRunning)
+    await RunWallpaperChangeAsync(async () =>
     {
-      await StartAsync(cancellationToken);
-    }
+      var arguments = new List<string> { "-Action", "SetWallpaper", "-Path", path };
+      if (framingSourcePath is not null)
+      {
+        arguments.AddRange(new[] { "-FramingSourcePath", framingSourcePath });
+      }
+      var result = await ApplyNonSceneCommandAsync(
+        WithFraming(arguments, framing), "切换壁纸", cancellationToken);
+      if (!GetStatus().WatcherRunning)
+      {
+        await StartAsync(cancellationToken);
+      }
+      return result;
+    }, cancellationToken);
   }
 
   public async Task<IReadOnlyList<WallpaperEngineItem>> ListWallpaperEngineAsync(
@@ -87,69 +104,65 @@ internal sealed class DreamSkinService : IDisposable
     return items.EnumerateArray().Select(ParseWallpaperEngineItem).ToArray();
   }
 
-  public async Task<SavedTheme> ApplyWallpaperEngineAsync(
-    string mediaPath,
-    CancellationToken cancellationToken = default)
+  public Task<SavedTheme> ApplyWallpaperEngineAsync(string mediaPath, CancellationToken cancellationToken = default) =>
+    ApplyWallpaperEngineCoreAsync(mediaPath, null, cancellationToken);
+
+  public Task<SavedTheme> ApplyWallpaperEngineAsync(
+    string mediaPath, WallpaperFraming framing, CancellationToken cancellationToken = default) =>
+    ApplyWallpaperEngineCoreAsync(mediaPath, framing, cancellationToken);
+
+  private async Task<SavedTheme> ApplyWallpaperEngineCoreAsync(
+    string mediaPath, WallpaperFraming? framing, CancellationToken cancellationToken)
   {
     if (string.IsNullOrWhiteSpace(mediaPath))
     {
       throw new ArgumentException("Wallpaper Engine 媒体路径不能为空。", nameof(mediaPath));
     }
-    ProcessResult result;
-    if (Path.GetFileName(mediaPath).Equals("scene.pkg", StringComparison.OrdinalIgnoreCase))
+    return await RunWallpaperChangeAsync(async () =>
     {
-      var streamUrl = await _sceneStream.StartAsync(mediaPath, cancellationToken);
-      try
+      const string operation = "应用 Wallpaper Engine 本地壁纸";
+      ProcessResult result;
+      if (string.Equals(Path.GetFileName(mediaPath), "scene.pkg", StringComparison.OrdinalIgnoreCase))
       {
-        result = await RunManagerCommandAsync(
-          new[] { "-Action", "UseSceneStream", "-Path", mediaPath, "-StreamUrl", streamUrl },
-          cancellationToken);
+        var scenePath = await ResolveScenePathAsync(new[] { "-Path", mediaPath }, cancellationToken)
+          ?? throw new InvalidOperationException("未找到 Wallpaper Engine 场景源。");
+        result = await ApplySceneStreamAsync(
+          scenePath, WithFraming(new[] { "-Action", "UseSceneStream" }, framing), operation, cancellationToken);
       }
-      catch
+      else
       {
-        await _sceneStream.StopAsync();
-        throw;
+        result = await ApplyNonSceneCommandAsync(
+          WithFraming(new[] { "-Action", "UseWallpaperEngine", "-Path", mediaPath }, framing), operation, cancellationToken);
       }
-    }
-    else
-    {
-      await _sceneStream.StopAsync();
-      result = await RunManagerCommandAsync(
-        new[] { "-Action", "UseWallpaperEngine", "-Path", mediaPath },
-        cancellationToken);
-    }
-    try
-    {
-      result.ThrowIfFailed("应用 Wallpaper Engine 本地壁纸");
       var theme = ParseThemeResult(result.StandardOutput);
       if (!GetStatus().WatcherRunning)
       {
         await StartAsync(cancellationToken);
       }
       return theme;
-    }
-    catch
-    {
-      if (Path.GetFileName(mediaPath).Equals("scene.pkg", StringComparison.OrdinalIgnoreCase))
-      {
-        await _sceneStream.StopAsync();
-      }
-      throw;
-    }
+    }, cancellationToken);
   }
 
   // Falls back to the scene's static preview image after the live stream path
   // failed; keeps the desktop usable instead of leaving a dead stream theme.
-  public async Task ApplyWallpaperEngineSceneFallbackAsync(
-    string mediaPath,
-    Exception origin,
-    CancellationToken cancellationToken = default)
+  public Task ApplyWallpaperEngineSceneFallbackAsync(
+    string mediaPath, Exception origin, CancellationToken cancellationToken = default) =>
+    ApplyWallpaperEngineSceneFallbackCoreAsync(mediaPath, origin, null, cancellationToken);
+
+  public Task ApplyWallpaperEngineSceneFallbackAsync(
+    string mediaPath, Exception origin, WallpaperFraming framing, CancellationToken cancellationToken = default) =>
+    ApplyWallpaperEngineSceneFallbackCoreAsync(mediaPath, origin, framing, cancellationToken);
+
+  private Task ApplyWallpaperEngineSceneFallbackCoreAsync(
+    string mediaPath, Exception origin, WallpaperFraming? framing, CancellationToken cancellationToken)
   {
     var previewPath = FindWallpaperEngineScenePreview(mediaPath)
       ?? throw new InvalidOperationException($"{origin.Message}；也未找到可回退的静态预览图。", origin);
-    await _sceneStream.StopAsync();
-    await ApplyWallpaperAsync(previewPath, cancellationToken);
+    return ApplyWallpaperCoreAsync(previewPath, framing, cancellationToken, mediaPath);
   }
+
+  public Task<Bitmap> CaptureScenePreviewAsync(string scenePath, CancellationToken cancellationToken) =>
+    ScenePreview.CaptureAsync(_runtime.StateRoot, scenePath, _sceneStream, cancellationToken);
 
   private static string? FindWallpaperEngineScenePreview(string mediaPath)
   {
@@ -200,32 +213,90 @@ internal sealed class DreamSkinService : IDisposable
     {
       throw new ArgumentException("主题名称不能为空。", nameof(name));
     }
-    var result = await RunManagerCommandAsync(
-      new[] { "-Action", "SaveTheme", "-Name", name.Trim() },
-      cancellationToken);
-    result.ThrowIfFailed("保存当前主题");
-    return ParseThemeResult(result.StandardOutput);
+    return await RunWallpaperChangeAsync(async () =>
+    {
+      var result = await RunManagerCommandAsync(
+        new[] { "-Action", "SaveTheme", "-Name", name.Trim() }, cancellationToken);
+      result.ThrowIfFailed("保存当前主题");
+      return ParseThemeResult(result.StandardOutput);
+    }, cancellationToken);
   }
 
-  public async Task<SavedTheme> ApplySavedThemeAsync(
-    string themeId,
-    CancellationToken cancellationToken = default)
+  public Task<SavedTheme> ApplySavedThemeAsync(string themeId, CancellationToken cancellationToken = default) =>
+    ApplySavedThemeCoreAsync(themeId, null, cancellationToken);
+
+  public Task<SavedTheme> ApplySavedThemeAsync(
+    string themeId, WallpaperFraming framing, CancellationToken cancellationToken = default) =>
+    ApplySavedThemeCoreAsync(themeId, framing, cancellationToken);
+
+  private async Task<SavedTheme> ApplySavedThemeCoreAsync(
+    string themeId, WallpaperFraming? framing, CancellationToken cancellationToken)
   {
-    await _sceneStream.StopAsync();
     if (string.IsNullOrWhiteSpace(themeId))
     {
       throw new ArgumentException("主题标识不能为空。", nameof(themeId));
     }
-    var result = await RunManagerCommandAsync(
-      new[] { "-Action", "UseTheme", "-ThemeId", themeId },
-      cancellationToken);
-    result.ThrowIfFailed("应用已保存主题");
-    var theme = ParseThemeResult(result.StandardOutput);
-    if (!GetStatus().WatcherRunning)
+    return await RunWallpaperChangeAsync(async () =>
     {
-      await StartAsync(cancellationToken);
+      const string operation = "应用已保存主题";
+      var selection = new[] { "-ThemeId", themeId };
+      var scenePath = await ResolveScenePathAsync(selection, cancellationToken);
+      var arguments = WithFraming(new[] { "-Action", "UseTheme", "-ThemeId", themeId }, framing);
+      var result = scenePath is null
+        ? await ApplyNonSceneCommandAsync(arguments, operation, cancellationToken)
+        : await ApplySceneStreamAsync(scenePath, arguments, operation, cancellationToken);
+      var theme = ParseThemeResult(result.StandardOutput);
+      if (!GetStatus().WatcherRunning)
+      {
+        await StartAsync(cancellationToken);
+      }
+      return theme;
+    }, cancellationToken);
+  }
+
+  public Task<WallpaperFraming> GetWallpaperFramingAsync(string path, CancellationToken cancellationToken = default) =>
+    GetWallpaperFramingCoreAsync(new[] { "-Path", path }, cancellationToken);
+
+  public Task<WallpaperFraming> GetSavedThemeFramingAsync(string themeId, CancellationToken cancellationToken = default) =>
+    GetWallpaperFramingCoreAsync(new[] { "-ThemeId", themeId }, cancellationToken);
+
+  public WallpaperFraming GetActiveWallpaperFraming()
+  {
+    try
+    {
+      var path = Path.Combine(_runtime.StateRoot, "active-theme", "theme.json");
+      using var theme = JsonDocument.Parse(File.ReadAllText(path));
+      return WallpaperFraming.Read(theme.RootElement);
     }
-    return theme;
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+    {
+      return WallpaperFraming.Default;
+    }
+  }
+
+  private async Task<WallpaperFraming> GetWallpaperFramingCoreAsync(
+    string[] selection, CancellationToken cancellationToken)
+  {
+    var result = await RunManagerCommandAsync(new[] { "-Action", "GetFraming" }.Concat(selection), cancellationToken);
+    result.ThrowIfFailed("读取画面设置");
+    using var response = JsonDocument.Parse(result.StandardOutput);
+    return WallpaperFraming.Read(response.RootElement);
+  }
+
+  private static string[] WithFraming(IEnumerable<string> arguments, WallpaperFraming? framing)
+  {
+    if (framing is not { } value)
+    {
+      return arguments.ToArray();
+    }
+    var normalized = value.Normalize();
+    return arguments.Concat(new[]
+    {
+      "-FramingMode", normalized.Mode,
+      "-FramingZoom", normalized.Zoom.ToString("R", CultureInfo.InvariantCulture),
+      "-FramingX", normalized.X.ToString("R", CultureInfo.InvariantCulture),
+      "-FramingY", normalized.Y.ToString("R", CultureInfo.InvariantCulture),
+    }).ToArray();
   }
 
   public async Task SetRevealAsync(int percent, CancellationToken cancellationToken = default)
@@ -234,10 +305,13 @@ internal sealed class DreamSkinService : IDisposable
     {
       throw new ArgumentOutOfRangeException(nameof(percent));
     }
-    var result = await RunManagerCommandAsync(
-      new[] { "-Action", "SetReveal", "-Percent", percent.ToString() },
-      cancellationToken);
-    result.ThrowIfFailed("调整壁纸透出程度");
+    await RunWallpaperChangeAsync(async () =>
+    {
+      var result = await RunManagerCommandAsync(
+        new[] { "-Action", "SetReveal", "-Percent", percent.ToString() }, cancellationToken);
+      result.ThrowIfFailed("调整壁纸透出程度");
+      return result;
+    }, cancellationToken);
   }
 
   // Panel translucency (frosted-glass strength) rides the existing theme
@@ -354,43 +428,46 @@ internal sealed class DreamSkinService : IDisposable
 
   public async Task SetPausedAsync(bool paused, CancellationToken cancellationToken = default)
   {
-    if (!paused)
+    await RunWallpaperChangeAsync(async () =>
     {
-      var scenePath = await GetActiveScenePathAsync(cancellationToken);
-      if (!string.IsNullOrWhiteSpace(scenePath) && File.Exists(scenePath))
+      if (!paused && await RefreshActiveSceneStreamAsync(cancellationToken) && !GetStatus().WatcherRunning)
       {
-        await ApplyWallpaperEngineAsync(scenePath, cancellationToken);
+        await StartAsync(cancellationToken);
       }
-    }
-    var result = await RunManagerCommandAsync(
-      new[] { "-Action", paused ? "Pause" : "Resume" },
-      cancellationToken);
-    result.ThrowIfFailed(paused ? "暂停皮肤" : "恢复皮肤");
-    if (paused)
-    {
-      await _sceneStream.StopAsync();
-    }
+      var result = await RunManagerCommandAsync(
+        new[] { "-Action", paused ? "Pause" : "Resume" }, cancellationToken);
+      result.ThrowIfFailed(paused ? "暂停皮肤" : "恢复皮肤");
+      if (paused)
+      {
+        await StopSceneStreamAsync();
+      }
+      return result;
+    }, cancellationToken);
   }
 
   public async Task RestoreAsync(CancellationToken cancellationToken = default)
   {
-    await _sceneStream.StopAsync();
-    var arguments = new List<string> { "-Port", "9335", "-RestoreBaseTheme" };
-    if (GetStatus().CodexRunning)
+    await RunWallpaperChangeAsync(async () =>
     {
-      if (ConfirmCodexRestart?.Invoke(
-          "恢复官方外观将关闭 Codex、移除动态壁纸，然后重新打开官方应用。是否继续？") != true)
+      var arguments = new List<string> { "-Port", "9335", "-RestoreBaseTheme" };
+      if (GetStatus().CodexRunning)
       {
-        throw new OperationCanceledException("已取消恢复；Codex 未发生更改。");
+        if (ConfirmCodexRestart?.Invoke(
+            "恢复官方外观将关闭 Codex、移除动态壁纸，然后重新打开官方应用。是否继续？") != true)
+        {
+          throw new OperationCanceledException("已取消恢复；Codex 未发生更改。");
+        }
+        arguments.Add("-ForceRestart");
       }
-      arguments.Add("-ForceRestart");
-    }
-    var result = await _runner.RunScriptAsync(
-      _runtime.RestoreScript,
-      arguments,
-      cancellationToken,
-      timeoutMilliseconds: PowerShellRunner.RestoreTimeoutMilliseconds);
-    result.ThrowIfFailed("恢复 Codex 官方外观");
+      var result = await _runner.RunScriptAsync(
+        _runtime.RestoreScript,
+        arguments,
+        cancellationToken,
+        timeoutMilliseconds: PowerShellRunner.RestoreTimeoutMilliseconds);
+      result.ThrowIfFailed("恢复 Codex 官方外观");
+      await StopSceneStreamAsync();
+      return result;
+    }, cancellationToken);
   }
 
   public DreamSkinStatus GetStatus()
@@ -513,25 +590,120 @@ internal sealed class DreamSkinService : IDisposable
 
   public void Dispose()
   {
-    _sceneStream.Dispose();
+    if (_disposed)
+    {
+      return;
+    }
+    _disposed = true;
+    _pendingSceneStream?.Dispose();
+    _pendingSceneStream = null;
+    _sceneStream?.Dispose();
+    _sceneStream = null;
   }
 
-  private async Task<string?> GetActiveScenePathAsync(CancellationToken cancellationToken)
+  private async Task<T> RunWallpaperChangeAsync<T>(Func<Task<T>> change, CancellationToken cancellationToken)
   {
-    var themePath = Path.Combine(_runtime.StateRoot, "active-theme", "theme.json");
-    if (!File.Exists(themePath))
+    await _wallpaperChange.WaitAsync(cancellationToken);
+    try
     {
-      return null;
+      ObjectDisposedException.ThrowIf(_disposed, this);
+      return await change();
     }
-    using var theme = JsonDocument.Parse(await File.ReadAllTextAsync(themePath, cancellationToken));
-    if (!theme.RootElement.TryGetProperty("media", out var media) ||
-        !media.TryGetProperty("type", out var mediaType) ||
-        !mediaType.ValueEquals("scene") ||
-        !media.TryGetProperty("scenePath", out var scenePathElement))
+    finally
     {
-      return null;
+      _wallpaperChange.Release();
     }
-    return scenePathElement.GetString();
+  }
+
+  private async Task<string?> ResolveScenePathAsync(
+    IEnumerable<string> selection,
+    CancellationToken cancellationToken)
+  {
+    var result = await RunManagerCommandAsync(new[] { "-Action", "ResolveScene" }.Concat(selection), cancellationToken);
+    result.ThrowIfFailed("读取 Wallpaper Engine 场景来源");
+    using var response = JsonDocument.Parse(result.StandardOutput);
+    var path = response.RootElement.GetProperty("scenePath");
+    return path.ValueKind == JsonValueKind.Null ? null : path.GetString();
+  }
+
+  private async Task<bool> RefreshActiveSceneStreamAsync(CancellationToken cancellationToken)
+  {
+    var scenePath = await ResolveScenePathAsync(Array.Empty<string>(), cancellationToken);
+    if (scenePath is null)
+    {
+      return false;
+    }
+    await ApplySceneStreamAsync(
+      scenePath, new[] { "-Action", "UseSceneStream", "-RefreshActiveScene" },
+      "恢复 Wallpaper Engine 场景", cancellationToken);
+    return true;
+  }
+
+  private async Task<ProcessResult> ApplySceneStreamAsync(
+    string scenePath,
+    string[] arguments,
+    string operation,
+    CancellationToken cancellationToken)
+  {
+    ObjectDisposedException.ThrowIf(_disposed, this);
+    var candidate = new SceneStreamHost(_runtime.StateRoot);
+    _pendingSceneStream = candidate;
+    try
+    {
+      var streamUrl = await candidate.StartAsync(scenePath, cancellationToken);
+      cancellationToken.ThrowIfCancellationRequested();
+      ObjectDisposedException.ThrowIf(_disposed, this);
+      // Once publication begins, wait for the result before deciding which host to keep.
+      var result = await RunManagerCommandAsync(
+        arguments.Concat(new[] { "-Path", scenePath, "-StreamUrl", streamUrl }), CancellationToken.None);
+      result.ThrowIfFailed(operation);
+      await StopSceneStreamAsync();
+      ObjectDisposedException.ThrowIf(_disposed, this);
+      _sceneStream = candidate;
+      return result;
+    }
+    catch
+    {
+      candidate.Dispose();
+      throw;
+    }
+    finally
+    {
+      _pendingSceneStream = null;
+    }
+  }
+
+  private async Task<ProcessResult> ApplyNonSceneCommandAsync(
+    string[] arguments,
+    string operation,
+    CancellationToken cancellationToken)
+  {
+    var result = await RunManagerCommandAsync(arguments, cancellationToken);
+    result.ThrowIfFailed(operation);
+    await StopSceneStreamAsync();
+    return result;
+  }
+
+  private async Task StopSceneStreamAsync()
+  {
+    var previous = _sceneStream;
+    if (previous is null)
+    {
+      return;
+    }
+    try
+    {
+      await previous.StopAsync();
+    }
+    catch
+    {
+      // The theme change is already committed. Disposal retries cleanup.
+    }
+    finally
+    {
+      previous.Dispose();
+      _sceneStream = null;
+    }
   }
 
   private static SavedTheme ParseSavedTheme(JsonElement element)

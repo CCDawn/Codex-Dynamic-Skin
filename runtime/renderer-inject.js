@@ -107,6 +107,8 @@
     "--dream-skin-name", "--dream-skin-tagline", "--dream-skin-project-prefix",
     "--dream-skin-project-label", "--dream-skin-brand-subtitle", "--dream-skin-status",
     "--dream-skin-quote", "--dream-skin-art",
+    "--dream-wallpaper-fit", "--dream-wallpaper-position", "--ds-art-position",
+    "--dream-wallpaper-image-size", "--dream-wallpaper-view-box",
     "--ds-theme-color-background", "--ds-theme-color-panel",
     "--ds-theme-color-panel-alt", "--ds-theme-color-accent",
     "--ds-theme-color-accent-alt", "--ds-theme-color-secondary",
@@ -249,6 +251,7 @@
   };
   let mediaUrl = null;
   let posterArtUrl = null;
+  let posterAspect = null;
   let posterCaptureStarted = false;
   let posterTimer = null;
   let mediaTransfer = null;
@@ -635,6 +638,26 @@
     setStyleProperty(root, "--dream-skin-art-position", `${focusXValue} ${focusYValue}`);
     setStyleProperty(root, "--ds-theme-image-focus-x", String(Number(focusX.toFixed(4))));
     setStyleProperty(root, "--ds-theme-image-focus-y", String(Number(focusY.toFixed(4))));
+    const framing = THEME.wallpaperFraming;
+    if (framing) {
+      const { mode, zoom, x, y } = framing;
+      const position = `${x * 100}% ${y * 100}%`;
+      const ratio = posterAspect ?? profile?.ratio;
+      const imageSize = zoom > 1 && ratio > 0
+        ? `max(${100 * zoom}vw, ${100 * zoom * ratio}vh) auto` : mode;
+      // Crop equal fractions of each dimension before object-fit. The
+      // remaining rectangle keeps the source aspect ratio at every zoom.
+      const inset = 100 * (1 - 1 / zoom);
+      const viewBox = zoom === 1 ? "none"
+        : `inset(${inset * y}% ${inset * (1 - x)}% ${inset * (1 - y)}% ${inset * x}%)`;
+      setStyleProperty(root, "--dream-wallpaper-fit", mode);
+      setStyleProperty(root, "--dream-wallpaper-position", position);
+      if (UI_MODE === "full") setStyleProperty(root, "--ds-art-position", position);
+      setStyleProperty(root, "--dream-wallpaper-image-size", imageSize);
+      setStyleProperty(root, "--dream-wallpaper-view-box", viewBox);
+    } else if (typeof ART.focusX === "number" || typeof ART.focusY === "number") {
+      setStyleProperty(root, "--dream-wallpaper-position", `${focusXValue} ${focusYValue}`);
+    }
   };
 
   const analyzeArt = () => new Promise((resolve) => {
@@ -906,6 +929,7 @@
         canvas.height = media.videoHeight || 1080;
         canvas.getContext("2d").drawImage(media, 0, 0, canvas.width, canvas.height);
         posterArtUrl = canvas.toDataURL("image/jpeg", 0.86);
+        posterAspect = canvas.width / canvas.height;
       } catch {
         // Capture failed (codec or canvas limits): keep the video playing
         // instead of leaving the session without a wallpaper. Mirror the

@@ -735,9 +735,9 @@ try {
   $script:RollbackCanonical = [System.IO.Path]::GetFullPath($rollbackFirst.Path)
   $script:RollbackInjectionHit = $false
   function Get-DreamSkinThemeSemanticFingerprint {
-    param([Parameter(Mandatory = $true)][string]$ThemeDirectory)
+    param([Parameter(Mandatory = $true)][string]$ThemeDirectory, [switch]$AllowSavedScene)
     $full = [System.IO.Path]::GetFullPath($ThemeDirectory)
-    $actual = & $script:RollbackOriginalFingerprint -ThemeDirectory $full
+    $actual = & $script:RollbackOriginalFingerprint -ThemeDirectory $full -AllowSavedScene:$AllowSavedScene
     if (-not $script:RollbackInjectionHit -and
       $full.Equals($script:RollbackCanonical, [System.StringComparison]::OrdinalIgnoreCase)) {
       $loaded = Read-DreamSkinTheme -ThemeDirectory $full -SkipImageMetadata

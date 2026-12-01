@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { readThemeTransparency, themePreferencesPath } from "../assets/theme-preferences.mjs";
+import { normalizeWallpaperFraming, readThemeTransparency, themePreferencesPath } from "../assets/theme-preferences.mjs";
 import { constants as fsConstants } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -47,7 +47,7 @@ const stableTestidLiteral = (testid) => {
   }
   return JSON.stringify(`[data-testid="${testid}"]`);
 };
-const SKIN_VERSION = "1.8.8";
+const SKIN_VERSION = "1.9.0";
 // .github/workflows/ci.yml's version-consistency check greps this file for a
 // literal `const SKIN_VERSION = "...";` line, so the export stays a separate
 // statement rather than an inline `export const`.
@@ -862,6 +862,7 @@ export async function loadTheme(themeDir, preferenceOptions = {}) {
     image: mediaFile,
     appearance: normalizedChoice(raw.appearance, "appearance", THEME_CHOICES.appearance, "none"),
     ui: normalizedChoice(raw.ui, "ui", THEME_CHOICES.ui, "wallpaper-only"),
+    wallpaperFraming: normalizeWallpaperFraming(raw.wallpaperFraming),
     art: {
       focusX: normalizedUnit(art.focusX, "art.focusX"),
       focusY: normalizedUnit(art.focusY, "art.focusY"),

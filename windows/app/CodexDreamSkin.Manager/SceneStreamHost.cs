@@ -10,81 +10,32 @@ namespace CodexDreamSkin.Manager;
 internal sealed class SceneStreamHost : IDisposable
 {
   private static readonly HttpClient StreamProbeClient = new();
-  private readonly RuntimeProvisioner _runtime;
+  private readonly string _stateRoot;
   private Process? _process;
   private string? _streamFile;
+  private (string ScenePath, Uri Uri)? _activePreview;
   private bool _disposed;
 
-  public SceneStreamHost(RuntimeProvisioner runtime)
+  public SceneStreamHost(string stateRoot)
   {
-    _runtime = runtime;
+    _stateRoot = stateRoot;
   }
 
   public async Task<string> StartAsync(string scenePath, CancellationToken cancellationToken)
   {
     ObjectDisposedException.ThrowIf(_disposed, this);
     await StopAsync();
+    cancellationToken.ThrowIfCancellationRequested();
 
     var fullScenePath = Path.GetFullPath(scenePath);
-    if (!File.Exists(fullScenePath) ||
-        !Path.GetFileName(fullScenePath).Equals("scene.pkg", StringComparison.OrdinalIgnoreCase))
-    {
-      throw new InvalidOperationException("Wallpaper Engine 场景文件无效。");
-    }
-    var projectDirectory = Path.GetDirectoryName(fullScenePath)
-      ?? throw new InvalidOperationException("Wallpaper Engine 场景目录无效。");
-    var workshopRoot = Directory.GetParent(projectDirectory)?.FullName
-      ?? throw new InvalidOperationException("Wallpaper Engine Workshop 目录无效。");
-    if (!Path.GetFileName(projectDirectory).All(char.IsDigit) ||
-        !workshopRoot.EndsWith(
-          Path.Combine("steamapps", "workshop", "content", "431960"),
-          StringComparison.OrdinalIgnoreCase))
-    {
-      throw new InvalidOperationException("场景文件不在受支持的 Wallpaper Engine Workshop 目录中。");
-    }
-
-    var steamApps = Directory.GetParent(
-      Directory.GetParent(
-        Directory.GetParent(workshopRoot)?.FullName
-          ?? string.Empty)?.FullName
-        ?? string.Empty)?.FullName;
-    var assetsPath = string.IsNullOrWhiteSpace(steamApps)
-      ? null
-      : Path.Combine(steamApps, "common", "wallpaper_engine", "assets");
-    if (string.IsNullOrWhiteSpace(assetsPath) || !Directory.Exists(assetsPath) ||
-        !Directory.EnumerateDirectories(assetsPath).Any())
-    {
-      throw new InvalidOperationException("未找到 Wallpaper Engine assets 目录，请确认 Wallpaper Engine 已安装。");
-    }
-
-    var viewerPath = ResolveViewerPath();
-    var streamDirectory = Path.Combine(_runtime.StateRoot, "scene-stream");
+    var startInfo = CreateViewerStartInfo(_stateRoot, fullScenePath);
+    var streamDirectory = Path.Combine(_stateRoot, "scene-stream");
     Directory.CreateDirectory(streamDirectory);
     CleanupStaleStreamFiles(streamDirectory);
     _streamFile = Path.Combine(streamDirectory, $"{Guid.NewGuid():N}.mp4");
     var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
 
-    var startInfo = new ProcessStartInfo
-    {
-      FileName = viewerPath,
-      UseShellExecute = false,
-      CreateNoWindow = true,
-      RedirectStandardInput = true,
-      RedirectStandardOutput = true,
-      RedirectStandardError = true,
-      StandardInputEncoding = new UTF8Encoding(false),
-      StandardOutputEncoding = new UTF8Encoding(false),
-      StandardErrorEncoding = new UTF8Encoding(false),
-    };
     startInfo.ArgumentList.Add("--stdin-json");
-    startInfo.ArgumentList.Add("--resolution");
-    startInfo.ArgumentList.Add("1280x720");
-    startInfo.ArgumentList.Add("--fps");
-    startInfo.ArgumentList.Add("15");
-    startInfo.ArgumentList.Add(assetsPath);
-    startInfo.ArgumentList.Add(fullScenePath);
-    startInfo.Environment["WP_HEADLESS"] = "1";
-    startInfo.Environment["WP_OFFSCREEN"] = "1";
     startInfo.Environment["WP_ENCODE_MP4"] = _streamFile;
     startInfo.Environment["WP_STREAM_PORT"] = "0";
     startInfo.Environment["WP_STREAM_TOKEN"] = token;
@@ -137,19 +88,81 @@ internal sealed class SceneStreamHost : IDisposable
       }
       await ValidateStreamLivenessAsync(streamUrl, cancellationToken);
       _ = DrainAsync(process.StandardOutput);
+      _activePreview = (fullScenePath, uri);
       return streamUrl;
     }
     catch
     {
       await StopAsync();
+      process.Dispose();
       throw;
     }
   }
 
+  public Uri? GetActivePreviewUri(string scenePath) =>
+    _activePreview is { } preview && preview.ScenePath.Equals(scenePath, StringComparison.OrdinalIgnoreCase)
+      ? preview.Uri : null;
+
+  internal static ProcessStartInfo CreateViewerStartInfo(string stateRoot, string fullScenePath)
+  {
+    if (!File.Exists(fullScenePath) ||
+        !Path.GetFileName(fullScenePath).Equals("scene.pkg", StringComparison.OrdinalIgnoreCase))
+    {
+      throw new InvalidOperationException("Wallpaper Engine 场景文件无效。");
+    }
+    var projectDirectory = Path.GetDirectoryName(fullScenePath)
+      ?? throw new InvalidOperationException("Wallpaper Engine 场景目录无效。");
+    var workshopRoot = Directory.GetParent(projectDirectory)?.FullName
+      ?? throw new InvalidOperationException("Wallpaper Engine Workshop 目录无效。");
+    if (!Path.GetFileName(projectDirectory).All(char.IsDigit) ||
+        !workshopRoot.EndsWith(
+          Path.Combine("steamapps", "workshop", "content", "431960"),
+          StringComparison.OrdinalIgnoreCase))
+    {
+      throw new InvalidOperationException("场景文件不在受支持的 Wallpaper Engine Workshop 目录中。");
+    }
+
+    var steamApps = Directory.GetParent(
+      Directory.GetParent(
+        Directory.GetParent(workshopRoot)?.FullName
+          ?? string.Empty)?.FullName
+        ?? string.Empty)?.FullName;
+    var assetsPath = string.IsNullOrWhiteSpace(steamApps)
+      ? null
+      : Path.Combine(steamApps, "common", "wallpaper_engine", "assets");
+    if (string.IsNullOrWhiteSpace(assetsPath) || !Directory.Exists(assetsPath) ||
+        !Directory.EnumerateDirectories(assetsPath).Any())
+    {
+      throw new InvalidOperationException("未找到 Wallpaper Engine assets 目录，请确认 Wallpaper Engine 已安装。");
+    }
+
+    var startInfo = new ProcessStartInfo
+    {
+      FileName = ResolveViewerPath(stateRoot),
+      UseShellExecute = false,
+      CreateNoWindow = true,
+      RedirectStandardInput = true,
+      RedirectStandardOutput = true,
+      RedirectStandardError = true,
+      StandardInputEncoding = new UTF8Encoding(false),
+      StandardOutputEncoding = new UTF8Encoding(false),
+      StandardErrorEncoding = new UTF8Encoding(false),
+    };
+    startInfo.ArgumentList.Add("--resolution");
+    startInfo.ArgumentList.Add(SceneStreamResolution.ForPackage(fullScenePath));
+    startInfo.ArgumentList.Add("--fps");
+    startInfo.ArgumentList.Add("15");
+    startInfo.ArgumentList.Add(assetsPath);
+    startInfo.ArgumentList.Add(fullScenePath);
+    startInfo.Environment["WP_HEADLESS"] = "1";
+    startInfo.Environment["WP_OFFSCREEN"] = "1";
+    return startInfo;
+  }
+
   public async Task StopAsync()
   {
+    _activePreview = null;
     var process = _process;
-    _process = null;
     if (process is not null)
     {
       try
@@ -172,7 +185,7 @@ internal sealed class SceneStreamHost : IDisposable
       }
       catch
       {
-        if (!process.HasExited)
+        if (!_disposed && !process.HasExited)
         {
           process.Kill(true);
           await process.WaitForExitAsync();
@@ -180,7 +193,13 @@ internal sealed class SceneStreamHost : IDisposable
       }
       finally
       {
-        process.Dispose();
+        // Dispose can run while shutdown is awaiting the child. Keep the
+        // process reachable until that wait finishes or Dispose takes it.
+        if (ReferenceEquals(_process, process))
+        {
+          _process = null;
+          process.Dispose();
+        }
       }
     }
     var streamFile = _streamFile;
@@ -198,6 +217,7 @@ internal sealed class SceneStreamHost : IDisposable
       return;
     }
     _disposed = true;
+    _activePreview = null;
     DisposeProcessImmediately();
   }
 
@@ -274,13 +294,13 @@ internal sealed class SceneStreamHost : IDisposable
     }
   }
 
-  private string ResolveViewerPath()
+  private static string ResolveViewerPath(string stateRoot)
   {
     var configured = Environment.GetEnvironmentVariable("CODEX_DREAM_SKIN_SCENE_VIEWER");
     var candidates = new[]
     {
       configured,
-      Path.Combine(_runtime.StateRoot, "scene-runtime", "SceneViewer.exe"),
+      Path.Combine(stateRoot, "scene-runtime", "SceneViewer.exe"),
       Path.Combine(AppContext.BaseDirectory, "scene-runtime", "SceneViewer.exe"),
     };
     var viewerPath = candidates.FirstOrDefault(path =>
@@ -288,7 +308,7 @@ internal sealed class SceneStreamHost : IDisposable
     return viewerPath is null
       ? throw new InvalidOperationException(
         "未安装场景渲染侧车。请将 SceneViewer.exe 放到 " +
-        Path.Combine(_runtime.StateRoot, "scene-runtime") + "。")
+        Path.Combine(stateRoot, "scene-runtime") + "。")
       : Path.GetFullPath(viewerPath);
   }
 

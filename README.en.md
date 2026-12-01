@@ -85,6 +85,8 @@ The manager is a self-contained single-file app with the tested wallpaper engine
 
 ### Wallpaper reveal and panel transparency
 
+In the Windows development build, select a wallpaper and choose **调整画面** (Adjust picture) to expand its preview to the aspect ratio of your Codex window. The default **填满窗口** mode fills the window and lets you drag and zoom from 100% to 300%. Choose **完整显示** to keep the entire frame, with margins when needed. **应用到 Codex** applies and saves this wallpaper’s framing. Esc discards the draft.
+
 The manager provides two independent sliders on the right:
 
 - **Wallpaper reveal** controls the relationship between the theme veil and the wallpaper. `100%` shows the original image/video with the page-wide veil reduced to zero; lower values increase text-area and theme veil visibility, which suits task pages or high-contrast backgrounds.
@@ -118,7 +120,7 @@ Already subscribed to Wallpaper Engine? The manager can bring the Workshop wallp
 **How videos and scenes play**
 
 - **Video (`type: video`)**: the workshop MP4/WebM file is referenced in place — never copied or modified — and plays as a muted loop. Above 1080p, the first apply transcodes a smooth local 1080p proxy with Windows' built-in transcoder and caches it in `%LOCALAPPDATA%\CodexDreamSkin\media-cache\`; if transcoding fails, the original video is used. One video is capped at 128 MB.
-- **Scene (`type: scene`)**: `scene.pkg` is an encrypted scene package the skin never parses. Instead, the separate renderer SceneViewer.exe renders it headlessly on your machine into a 1280×720, 15 fps video stream that is handed to Codex over a loopback stream bound to `127.0.0.1` with a random token. If applying fails, the scene's static preview image is applied instead.
+- **Scene (`type: scene`)** projects render locally in the separate SceneViewer.exe process. The development build reads the canvas dimensions from the scene metadata in `scene.pkg` to preserve portrait, square and ultrawide compositions. Codex receives the stream over a token-protected loopback address on `127.0.0.1`. If the stream fails, the manager tries the scene's static preview.
 
 Both paths stay entirely on your machine, over `127.0.0.1` only:
 
@@ -127,7 +129,7 @@ Wallpaper Engine workshop items (steamapps\workshop\content\431960, read-only)
           ↓
    type: video                          type: scene
    workshop video referenced            SceneViewer.exe headless render
-   in place (>1080p -> local proxy)     on your machine (1280×720 · 15 fps)
+   in place (>1080p -> local proxy)     on your machine (scene aspect · 15 fps)
           ↓                                    ↓
   512 KB chunks over 127.0.0.1 CDP   127.0.0.1 loopback stream (random token)
           ↓                                    ↓
@@ -148,7 +150,7 @@ The manager looks it up in this order: the path in the `CODEX_DREAM_SKIN_SCENE_V
 
 - Windows only; there is no such entry on macOS.
 - Web wallpapers and project scripts are never executed; no audio, no playlists.
-- Videos are capped at 128 MB; scenes render at a fixed 1280×720 and 15 fps.
+- Videos are capped at 128 MB. The development build renders scenes at 15 fps, up to 1280×720 in landscape or 720×1280 in portrait. Scenes with unknown dimensions use the v1.8.8 default of 1280×720.
 - Scene compatibility is still being verified; in remote-desktop sessions video wallpapers degrade to a single poster frame.
 - Pausing the skin or restoring the stock appearance stops the scene renderer; restarting the manager restores the current scene automatically.
 

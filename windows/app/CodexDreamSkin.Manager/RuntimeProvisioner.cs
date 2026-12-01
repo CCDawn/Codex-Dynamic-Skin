@@ -30,6 +30,7 @@ internal sealed class RuntimeProvisioner
       ["Engine.scripts.start-dream-skin.ps1"] = @"payload\scripts\start-dream-skin.ps1",
       ["Engine.scripts.theme-windows.ps1"] = @"payload\scripts\theme-windows.ps1",
       ["Engine.scripts.tray-dream-skin.ps1"] = @"payload\scripts\tray-dream-skin.ps1",
+      ["Engine.scripts.validate-safe-css-file.mjs"] = @"payload\scripts\validate-safe-css-file.mjs",
       ["Engine.scripts.verify-dream-skin.ps1"] = @"payload\scripts\verify-dream-skin.ps1",
       ["Runtime.node.exe"] = @"node\node.exe",
       ["Runtime.NODE-LICENSE.txt"] = @"node\NODE-LICENSE.txt",
