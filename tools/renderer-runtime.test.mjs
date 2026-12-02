@@ -534,6 +534,11 @@ export async function runRendererRuntimeTest(assetRoot) {
     ),
     "Codex 26.1120's empty thread-top gradient must clear in both modes without clearing viewer headers.",
   );
+  // Wallpaper-only card material: the relative-color fill every panel and leaf
+  // card carries, and the catch-all's :not() chain repeated on each non-sidebar
+  // line so a target that also carries a bg-surface* class still out-ranks it.
+  const cardMaterial = 'rgb\\(from var\\(--color-surface, #ffffff\\) r g b / var\\(--ds-card-alpha\\)\\) !important';
+  const dsExclusions = ':not\\(\\[role="dialog"\\]\\):not\\(\\[role="menu"\\]\\):not\\(\\[role="listbox"\\]\\):not\\(button\\):not\\(a\\):not\\(input\\):not\\(textarea\\):not\\(select\\)';
   for (const keptRule of [
     /html\[data-dream-skin="active"\] \[data-app-shell-page-surface="true"\],/,
     new RegExp(`html\\[data-dream-skin="active"\\] ${shellMain}\\s*\\n\\s*:is\\(div, section, aside\\)\\[class~="bg-token-main-surface-primary"\\] \\{\\s*background: transparent !important;`),
@@ -555,22 +560,70 @@ export async function runRendererRuntimeTest(assetRoot) {
     // white spikes poke out behind the rounded card (26.1106).
     new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] ${shellMain} ${composerChrome} \\{\\s*background: transparent !important;\\s*\\}`),
     new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] ${shellMain} aside\\[class\\*="banner-"\\] \\{\\s*background-color: rgb\\(from var\\(--color-surface, #ffffff\\) r g b / var\\(--ds-user-surface-alpha, var\\(--ds-upload-panel-alpha, 0\\.92\\)\\)\\) !important;\\s*\\}`),
-    // The composer card is a content layer, not a panel layer: it keeps a fixed
-    // tint plus a hairline edge so the input field stays visible against the
-    // wallpaper at any slider alpha.
-    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\]\\s+\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\s*\\{\\s*background-color: rgb\\(26 28 31 / 0\\.55\\) !important;`),
+    // The composer body keeps its dark card colour but follows the panel
+    // slider now: it resolves --ds-card-alpha instead of a fixed tint, so the
+    // input field stays readable at any slider alpha.
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\]\\s+\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\s*\\{\\s*background-color: rgb\\(26 28 31 / var\\(--ds-card-alpha\\)\\) !important;`),
     // Codex 26.1117's floating conversation dock paints an opaque native pane
     // through bg-[var(--app-shell-panel-background,...)] — no bg-surface token
     // and no module name — so neither the token-family rules nor the catch-all
-    // reach it. Wallpaper-only must clear that pane (one #root layer) and full
-    // mode must give it the themed panel material; interactive controls and
-    // overlay containers keep their own paint through the same :not() chain as
-    // the catch-all.
-    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] ${floatingDock}:not\\(\\[role="dialog"\\]\\):not\\(\\[role="menu"\\]\\):not\\(\\[role="listbox"\\]\\):not\\(button\\):not\\(a\\):not\\(input\\):not\\(textarea\\):not\\(select\\) \\{\\s*background-color: transparent !important;\\s*\\}`),
+    // reach it. The dock is a panel, not window background: wallpaper-only
+    // gives its pane the same card material as the sidebar column, and full
+    // mode keeps the themed panel material; interactive controls and overlay
+    // containers keep their own paint through the same :not() chain as the
+    // catch-all.
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] ${floatingDock}:not\\(\\[role="dialog"\\]\\):not\\(\\[role="menu"\\]\\):not\\(\\[role="listbox"\\]\\):not\\(button\\):not\\(a\\):not\\(input\\):not\\(textarea\\):not\\(select\\) \\{\\s*background-color: ${cardMaterial};\\s*\\}`),
     new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="full"\\] ${floatingDock}:not\\(\\[role="dialog"\\]\\):not\\(\\[role="menu"\\]\\):not\\(\\[role="listbox"\\]\\):not\\(button\\):not\\(a\\):not\\(input\\):not\\(textarea\\):not\\(select\\) \\{\\s*background-color: rgb\\(var\\(--ds-panel-rgb\\) / var\\(--ds-upload-panel-alpha, 1\\)\\) !important;\\s*\\}`),
+    // Static wallpapers have no media element, so --dream-wallpaper-reveal had
+    // no consumer once the window stopped carrying a panel tint. The veil
+    // covers the body art with the native base surface as the reveal drops;
+    // the :has() gate is mandatory or video themes would dim twice.
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\]:not\\(:has\\(#codex-dream-skin-media\\)\\) body::before \\{\\s*content: "" !important;\\s*position: fixed !important;\\s*inset: 0 !important;\\s*z-index: -1 !important;\\s*pointer-events: none !important;\\s*background-color: var\\(--codex-base-surface, var\\(--color-surface, #181818\\)\\) !important;\\s*background-image: none !important;\\s*opacity: calc\\(1 - var\\(--dream-wallpaper-reveal, 1\\)\\) !important;\\s*\\}`),
+    // 26.1120 gives the panel slider a new job: the window shell stops carrying
+    // a tint entirely and the slider resolves once into --ds-card-alpha on the
+    // root element, so every card and panel below composes to one alpha.
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\{\\s*--ds-card-alpha: var\\(--ds-user-surface-alpha, var\\(--ds-upload-panel-alpha, 0\\.70\\)\\);\\s*\\}`),
+    // The shared card-material rule paints exactly five targets: the sidebar
+    // column plus summary panels, user bubbles and the OUTERMOST turn-diff /
+    // resource-card matches (the :is(...) guards skip nested matches). The
+    // four non-sidebar lines repeat the catch-all's :not() chain so a target
+    // that also carries a bg-surface* class still wins.
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] ${leftPanel},\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[data-summary-panel-variant\\]${dsExclusions},\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="bg-user-message"\\]${dsExclusions},\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="turn-diff"\\]${dsExclusions}:not\\(:is\\(\\[class\\*="turn-diff"\\]\\) \\*\\),\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="resource-card"\\]${dsExclusions}:not\\(:is\\(\\[class\\*="resource-card"\\]\\) \\*\\) \\{\\s*background-color: ${cardMaterial};\\s*\\}`),
+    // With the surface fills gone the cards need their hairline edges back:
+    // user bubbles keep 0.14, the outermost turn-diff / resource-card 0.12.
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="bg-user-message"\\] \\{\\s*box-shadow: 0 0 0 1px rgb\\(26 28 31 / 0\\.14\\) !important;\\s*\\}`),
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="turn-diff"\\]:not\\(:is\\(\\[class\\*="turn-diff"\\]\\) \\*\\),\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="resource-card"\\]:not\\(:is\\(\\[class\\*="resource-card"\\]\\) \\*\\) \\{\\s*box-shadow: 0 0 0 1px rgb\\(26 28 31 / 0\\.12\\) !important;\\s*\\}`),
+    // The window itself has no tint: wallpaper-only paints the wallpaper once
+    // on body, and #root and every pane under it stay clear.
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] #root,\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] #root main \\{\\s*background-color: transparent !important;\\s*\\}`),
   ]) {
     assert.match(css, keptRule, "Surface-transparency rules must stay active in wallpaper-only mode.");
   }
+  // The tint the slider used to paint on the window shell is gone: no #root or
+  // main.bg-surface alpha fill may come back, the old #root sidebar clear is
+  // retired (the aside carries the card material itself), and the retired
+  // fixed conversation tints must never reappear as literals.
+  assert.doesNotMatch(
+    css,
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] #root \\{\\s*background-color: rgb\\(`),
+    "Wallpaper-only must not paint an alpha fill on #root; the leaf cards carry the material instead.",
+  );
+  assert.doesNotMatch(
+    css,
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] main\\.bg-surface \\{`),
+    "The full-window main.bg-surface alpha rule must stay deleted.",
+  );
+  assert.doesNotMatch(
+    css,
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] #root ${leftPanel}`),
+    "The retired #root sidebar rule must not come back; the aside carries the card material itself.",
+  );
+  assert.doesNotMatch(css, /rgb\(26 28 31 \/ 0\.55\)/,
+    "The composer's fixed 0.55 tint must stay routed through --ds-card-alpha.");
+  assert.doesNotMatch(css, /rgb\(26 28 31 \/ 0\.10\)/,
+    "The retired fixed user-bubble fill must not reappear anywhere.");
+  assert.doesNotMatch(css, /rgb\(26 28 31 \/ 0\.06\)/,
+    "The retired fixed turn-diff / resource-card fill must not reappear anywhere.");
   for (const [label, ungated] of [
     ["the sidebar card", new RegExp(`html\\[data-dream-skin="active"\\] ${leftPanel} \\{`)],
     ["the main surface card", new RegExp(`html\\[data-dream-skin="active"\\] ${shellMain} \\{\\s*(position|border|border-radius|box-shadow)`)],
@@ -1181,6 +1234,20 @@ export async function runRendererRuntimeTest(assetRoot) {
   assert.equal(wallpaperVideo.videoElements[0].parentElement, wallpaperVideo.document.body);
   assert.equal(wallpaperVideo.rootStyle.values.has("--ds-green"), false,
     "Video wallpaper sessions must not adopt a wallpaper-derived accent");
+
+  // Persisted media.opacity must populate --dream-wallpaper-reveal on initial
+  // mount so static image wallpapers (and restarted video sessions) honor the
+  // saved reveal without waiting for a live slider drag.
+  const wallpaperStaticReveal = makeFixture({ nativeAppearance: "dark" });
+  vm.runInNewContext(wallpaperStaticReveal.payloadFor({
+    ui: "wallpaper-only",
+    media: { type: "image", opacity: 0.45 },
+  }), wallpaperStaticReveal.context);
+  assert.equal(wallpaperStaticReveal.rootStyle.values.get("--dream-wallpaper-reveal"), "0.45");
+  assert.equal(wallpaperStaticReveal.rootStyle.values.get("--dream-wallpaper-cover"), "55%");
+  assert.equal(wallpaperStaticReveal.window.__CODEX_DREAM_SKIN_STATE__.setWallpaperReveal(0.8), 0.8);
+  assert.equal(wallpaperStaticReveal.rootStyle.values.get("--dream-wallpaper-reveal"), "0.80");
+  assert.equal(wallpaperStaticReveal.rootStyle.values.get("--dream-wallpaper-cover"), "20%");
 
   const explicitFull = makeFixture({ nativeAppearance: "dark" });
   const explicitFullResult = vm.runInNewContext(

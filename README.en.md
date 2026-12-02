@@ -58,7 +58,7 @@
 - **Community themes** — Import theme ZIPs (manifest + local Safe CSS validation); the tray includes Gallery and Online Studio entries. Theme CSS only affects registered parts and can never execute commands.
 - **Tracks Codex updates** — v1.6.0 ships the selector-contract engine (`selectors.json` with triple fallbacks) and is adapted to the November 2026 Codex releases (26.1103 / 26.1106): the CSP loopback allowance, direct video streaming, and no-underline CSS Module class-name breakpoints are all cleared.
 - **One Windows manager** — Browse, search, preview, and switch wallpapers; adjust wallpaper reveal and panel transparency; pause the skin or restore the stock appearance. The UI scales with your DPI.
-- **Panel transparency** — Frosted-glass transparency for the session-area cards is independently adjustable, so you control how much wallpaper shows through the UI.
+- **Panel transparency** — Frosted-glass transparency for the UI's cards and panels (composer, conversation cards, banners, sidebar, dock) is independently adjustable, so cards and background can be tuned separately.
 - **Turn images into themes** — Import PNG, JPEG, or WebP artwork and keep full-window composition readable.
 - **Reversible and auditable** — No official binary patching. Stop injection and return to the stock Codex appearance at any time.
 - **Windows and macOS** — Windows ships a localized Setup installer plus a self-contained EXE; macOS ships a menu-bar Studio and installation scripts.
@@ -87,10 +87,10 @@ The manager is a self-contained single-file app with the tested wallpaper engine
 
 In the Windows development build, select a wallpaper and choose **调整画面** (Adjust picture) to expand its preview to the aspect ratio of your Codex window. The default **填满窗口** mode fills the window and lets you drag and zoom from 100% to 300%. Choose **完整显示** to keep the entire frame, with margins when needed. **应用到 Codex** applies and saves this wallpaper’s framing. Esc discards the draft.
 
-The manager provides two independent sliders on the right:
+The manager provides two independent sliders on the right — one for the background, one for the cards:
 
-- **Wallpaper reveal** controls the relationship between the theme veil and the wallpaper. `100%` shows the original image/video with the page-wide veil reduced to zero; lower values increase text-area and theme veil visibility, which suits task pages or high-contrast backgrounds.
-- **Panel transparency** controls the frosted-glass transparency of UI surfaces, applied to the session-area cards (composer, prompt banners, and so on) and panels — lower values are more transparent and let more wallpaper through. The two sliders are independent and can be combined.
+- **Wallpaper reveal** controls only the background: how strong the wallpaper itself is. `100%` shows the original wallpaper/video; lower values fade it toward Codex's native base color, which suits high-contrast backgrounds where text is hard to read.
+- **Panel transparency** controls only the cards and panels in the UI — the composer, conversation cards (user messages, change summaries, and so on), prompt banners, the left sidebar, and the right-side dock. Lower values make them more solid, higher values more transparent; at `100%` they show the wallpaper through entirely. The background is not affected by it.
 
 <p align="center">
   <img src="docs/images/screenshot-manager.png" alt="Windows manager: wallpaper library (with Wallpaper Engine scenes), preview, and the two sliders for wallpaper reveal and panel transparency" width="100%">
