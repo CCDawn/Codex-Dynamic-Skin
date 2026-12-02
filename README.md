@@ -284,6 +284,12 @@ v1.1.0 及更早版本依赖旧版 DOM 选择器，在 Codex 26.915 上会失效
 </details>
 
 <details>
+<summary><strong>macOS 上点「应用」后提示「Codex 尚未登录」？</strong></summary>
+
+皮肤只能应用到登录后的主界面，Codex 停在登录页时无法应用。先在 Codex 窗口里登录，回到主界面后再从菜单栏点一次「启动 / 应用」即可，不需要重启 Codex。
+</details>
+
+<details>
 <summary><strong>能否恢复完全原生的 Codex？</strong></summary>
 
 可以。Windows 管理器提供「恢复官方外观」，macOS Studio 也提供卸载/恢复入口。项目不会修改官方应用包。

@@ -285,6 +285,12 @@ The wallpaper engine depends on the Codex renderer DOM and local CDP. Official u
 </details>
 
 <details>
+<summary><strong>macOS says “Codex is not signed in” after clicking Apply.</strong></summary>
+
+The skin is applied to the signed-in main window, so it cannot be applied while Codex shows its sign-in screen. Sign in inside the Codex window, return to the main screen and click Apply in the menu bar once more. Codex does not need to restart.
+</details>
+
+<details>
 <summary><strong>Can I return to completely stock Codex?</strong></summary>
 
 Yes. The Windows manager provides **恢复官方外观**, and the macOS Studio includes uninstall/restore actions. No official application package is patched.
