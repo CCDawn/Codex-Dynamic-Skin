@@ -15,7 +15,7 @@ internal sealed class WallpaperEngineDialog : Form
   private readonly CancellationToken _cancellationToken;
   private readonly ListBox _items = new();
   private readonly Label _statusLabel = new();
-  private readonly Button _importButton = new();
+  private readonly ActionButton _importButton = new(ActionGlyph.Add);
   private bool _busy;
 
   public WallpaperEngineDialog(DreamSkinService service, CancellationToken cancellationToken)
@@ -108,7 +108,7 @@ internal sealed class WallpaperEngineDialog : Form
       BackColor = Canvas,
       Padding = new Padding(0, 4, 0, 0),
     };
-    var closeButton = new Button { DialogResult = DialogResult.Cancel, Width = 92, Height = 34 };
+    var closeButton = new ActionButton(ActionGlyph.Close) { DialogResult = DialogResult.Cancel, Width = 92, Height = 34 };
     ConfigureButton(closeButton, "关闭", false);
     closeButton.AccessibleName = "关闭 Wallpaper Engine 本地壁纸窗口";
     ConfigureButton(_importButton, "导入到主页", true);

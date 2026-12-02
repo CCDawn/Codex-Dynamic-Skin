@@ -11,5 +11,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../../assets/codex-dream-skin.ico</ApplicationIcon>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../Core/DreamSkin.ThemeManager.Core.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/DreamSkin.ThemeManager.Core.csproj" />
+    <Compile Include="../../shared/ActionButton.cs" Link="ActionButton.cs" />
+  </ItemGroup>
 </Project>
