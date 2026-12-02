@@ -45,12 +45,21 @@
 
 `selectors[]` 由 `tools/selectors.json` 原样深拷贝（含 notes 等全部字段），`tools/selectors.json` 仍是唯一可编辑源。
 
+**不要手改 `compat/profile.json`。** CI 的 `tools/build-compat-profile.test.mjs` 会用客户端内置公钥验仓库里这份档案：改了内容没重签、或档案引用了 `selectors.json` 里已不存在的 key，测试都会失败并打印重签命令。修改选择器后按上面第 2 步重签即可。
+
 ## 公钥轮换
 
 1. `node tools/generate-compat-keypair.mjs --out <新目录>`（工具拒绝覆盖旧密钥，先移走或换目录）。
 2. 向 `COMPAT_PROFILE_PUBLIC_KEYS` 数组**追加**新公钥，旧公钥**保留**——数组内任一公钥验签通过即接受，已签发的旧档案继续有效。
 3. `sync` + 正常发版，让携带双公钥的客户端铺开。
 4. 确认旧档案不再被引用后，下一个版本再从数组移除旧公钥。
+
+当前状态（2026-12-02）：数组里有两把公钥。
+
+- 旧钥（sha256 `7efdf8d4…5fcb`，2026-10-14）：它签发的 revision 1 在 2026-11-23 被直接修改而没有重签，从那以后没有任何已提交档案能通过它的验签。签发它的私钥不在当前维护机上。
+- 新钥（sha256 `9253af4b…ba45`，2026-12-02）：签发 revision 2 及之后的档案。
+
+只内置了旧钥的已发布客户端（v1.9.0 及更早）会继续以 `signature` 拒绝新档案并回落内置合同，这是预期行为，不是回归；携带新公钥的第一个版本发布后才开始生效。确认旧私钥已经丢失后，按第 4 步在后续版本移除旧公钥。
 
 ## 故障排查
 
@@ -77,6 +86,8 @@
 | 5 签名 | `signature` | 任一受信公钥都验签失败 |
 | 6 时效 | `expired`、`client-too-old`、`client-version` | 档案过期 / 客户端低于 minClient / 客户端自身版本号不合法 |
 | 7 键交集 | `unknown-key`、`local-contract`、`overrides` | 档案含内置合同没有的 key / 本地合同为空 / 合并失败 |
+
+每次启动都报 `signature` 时，在仓库根目录跑 `node --test tools/build-compat-profile.test.mjs`。失败说明仓库里的档案与任何一把受信公钥都不匹配：按测试打印的命令重签。手头没有受信私钥时走「公钥轮换」。
 
 ## 档案字段
 
