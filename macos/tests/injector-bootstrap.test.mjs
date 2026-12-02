@@ -149,7 +149,9 @@ const liveProbePayload = vm.runInNewContext(`\`${probeTemplate}\``, {
 const runLiveProbe = ({
   protocol = "app:", settingsPanel: hasSettingsPanel = false,
   genericMain = false, genericInput = false, branding = false,
+  shell: hasShell = false, sidebar: hasSidebar = false,
   pathname = "/index.html", initialRoute = "",
+  readyState = "complete", buttons = [],
 } = {}) => vm.runInNewContext(liveProbePayload, {
   location: {
     protocol,
@@ -158,8 +160,11 @@ const runLiveProbe = ({
   },
   URLSearchParams,
   document: {
+    readyState,
     querySelector(selector) {
       if (selector === "[selector-settings-panel]") return hasSettingsPanel ? {} : null;
+      if (selector === "[selector-shell-main]") return hasShell ? {} : null;
+      if (selector === "[selector-left-panel]") return hasSidebar ? {} : null;
       if (selector === 'main, [role="main"]') return genericMain ? {} : null;
       if (selector === 'textarea, [contenteditable="true"], [role="textbox"]') {
         return genericInput ? {} : null;
@@ -168,6 +173,9 @@ const runLiveProbe = ({
         return branding ? {} : null;
       }
       return null;
+    },
+    querySelectorAll(selector) {
+      return selector === "button" ? buttons.map((innerText) => ({ innerText })) : [];
     },
   },
 });
@@ -189,6 +197,28 @@ const petCompositionProbe = runLiveProbe({
 assert.equal(petCompositionProbe.excludedPetSurface, true);
 assert.equal(petCompositionProbe.codex, false,
   "Pet composition surfaces must stay outside the Dream Skin target set.");
+// The sign-in screen has no shell and no input; only its button labels set it
+// apart. Labels read from Codex 26.1120.50957 on macOS in Simplified Chinese.
+const signInButtons = ["继续登录", "使用其他方式登录", "注册"];
+const signInProbe = runLiveProbe({ buttons: signInButtons });
+assert.equal(signInProbe.codex, false, "The sign-in screen must never count as the Codex shell.");
+assert.equal(signInProbe.authGate, true,
+  "The live probe must flag the sign-in screen so the launcher can explain the failure.");
+assert.equal(runLiveProbe({ buttons: ["Log in", "Sign up"] }).authGate, true,
+  "The best-effort English labels must flag the sign-in screen as well.");
+assert.equal(runLiveProbe({ readyState: "loading", buttons: signInButtons }).authGate, false,
+  "A page that is still loading must not be reported as the sign-in screen.");
+assert.equal(runLiveProbe({ buttons: ["继续", "玩贪吃蛇"] }).authGate, false,
+  "Buttons without a sign-in label must not be reported as the sign-in screen.");
+assert.equal(runLiveProbe({ genericMain: true, buttons: signInButtons }).authGate, false,
+  "A main landmark withholds the sign-in claim.");
+assert.equal(runLiveProbe({ genericInput: true, buttons: signInButtons }).authGate, false,
+  "A text input withholds the sign-in claim.");
+assert.equal(runLiveProbe({ protocol: "https:", buttons: signInButtons }).authGate, false,
+  "Nothing outside app:// is ever reported as the Codex sign-in screen.");
+const signedInShell = runLiveProbe({ shell: true, sidebar: true, buttons: ["登录"] });
+assert.equal(signedInShell.codex, true);
+assert.equal(signedInShell.authGate, false, "A usable shell wins over any sign-in label.");
 const cleanupEvaluations = [];
 assert.equal(await cleanupExcludedSurface({
   async evaluate(expression) { cleanupEvaluations.push(expression); return true; },

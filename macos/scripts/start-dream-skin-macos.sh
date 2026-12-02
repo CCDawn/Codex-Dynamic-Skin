@@ -5,6 +5,12 @@ set -Eeuo pipefail
 OPERATION_TOKEN=""
 OPERATION_FINISHED="false"
 VERIFY_OUTPUT=""
+# injector.mjs exits with this status when the only app:// page is the native
+# sign-in screen (EXIT_SIGN_IN_REQUIRED there).
+INJECTOR_SIGN_IN_REQUIRED_EXIT=3
+# Reserved non-signal exit code for "sign in to Codex first", next to exit 20
+# for an acknowledged cancellation; apply-from-menubar-macos.sh branches on it.
+SIGN_IN_REQUIRED_EXIT=21
 
 activate_codex_window() {
   /usr/bin/open -a "$CODEX_BUNDLE" >/dev/null 2>&1 || true
@@ -42,6 +48,21 @@ cancel_start() {
   OPERATION_FINISHED="true"
   # Reserve a non-signal exit code for acknowledged, pre-restart cancellation.
   exit 20
+}
+
+fail_sign_in_required() {
+  local message
+  message="$(dreamskin_text login_required)"
+  if [ -n "$OPERATION_TOKEN" ]; then
+    write_operation_state failed "$message" "$OPERATION_TOKEN" || true
+    finish_client_operation "$PORT" error "$message" "$OPERATION_TOKEN" 1500 >/dev/null 2>&1 || true
+  fi
+  OPERATION_FINISHED="true"
+  ensure_state_root 2>/dev/null || true
+  printf '%s exit=%s reason=sign-in-required\n' "$(/bin/date -u '+%Y-%m-%dT%H:%M:%SZ')" \
+    "$SIGN_IN_REQUIRED_EXIT" >> "$START_ERROR_LOG" 2>/dev/null || true
+  printf 'Codex 动态壁纸: %s\n' "$message" >&2
+  exit "$SIGN_IN_REQUIRED_EXIT"
 }
 
 PORT=9341
@@ -197,6 +218,12 @@ if [ "$verify_code" -ne 0 ]; then
   fi
   mark_state_stale || true
   cleanup_verify_output
+  # The injector only uses this status when the app:// page is the native
+  # sign-in screen, which no retry can get past: say so instead of pointing at
+  # a log file.
+  if [ "$verify_code" -eq "$INJECTOR_SIGN_IN_REQUIRED_EXIT" ]; then
+    fail_sign_in_required
+  fi
   fail "Injection verification failed. The injector was stopped; see $INJECTOR_ERROR_LOG"
 fi
 cleanup_verify_output

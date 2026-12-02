@@ -93,6 +93,10 @@ function startCompatProfileFetch() {
 }
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const CDP_ID_PATTERN = /^[A-Za-z0-9._-]{1,200}$/;
+// Exit code of the one-shot modes when the only app:// page is the native
+// sign-in screen. Shell tooling maps it to an actionable message; callers
+// that only test for a non-zero status keep failing closed as before.
+const EXIT_SIGN_IN_REQUIRED = 3;
 const MAX_ART_BYTES = 10 * 1024 * 1024;
 const MAX_SAFE_CSS_BYTES = 256 * 1024;
 const OPERATION_UI_HOST_ID = "chatgpt-dream-skin-operation";
@@ -561,6 +565,16 @@ async function listAppTargets(port) {
   }
 }
 
+// The live target probe. The sign-in screen exposes no testid, role or route:
+// its buttons are plain <button type="button"> under #root, and a sign-in label
+// alone proves nothing (a settings row could carry one), so authGate is only
+// reported when the shell, the sidebar and every text input are absent as well.
+// The zh labels were read from the live screen of Codex 26.1120.50957 on
+// macOS; the English terms are best effort and were not observed on a live
+// build. A miss only means the generic "no renderer" failure is reported
+// instead of the sign-in hint. Only the boolean leaves the renderer: labels are
+// never read back to the host. Keep the expression inline and free of nested
+// template literals: injector-bootstrap.test.mjs extracts it from the source.
 async function probeSession(session) {
   return session.evaluate(`(() => {
     const initialRoute = new URLSearchParams(String(location.search || ''))
@@ -570,10 +584,10 @@ async function probeSession(session) {
       pathname.endsWith('/avatar-overlay-composition-surface.html') ||
       initialRoute === '/avatar-overlay' || initialRoute.startsWith('/avatar-overlay/')
     );
+    const main = document.querySelector('main, [role="main"]');
+    const input = document.querySelector('textarea, [contenteditable="true"], [role="textbox"]');
     const genericCodexSurface = () => {
       if (location.protocol !== 'app:') return false;
-      const main = document.querySelector('main, [role="main"]');
-      const input = document.querySelector('textarea, [contenteditable="true"], [role="textbox"]');
       const branded = Boolean(document.querySelector(
         ${stableTestidLiteral("app-shell-header-context-menu-surface")},
       ));
@@ -589,9 +603,15 @@ async function probeSession(session) {
     const settings = Boolean(document.querySelector(${selectorLiteral("settings-panel")})) ||
       Boolean(document.querySelector(${selectorLiteral("appearance-radio")})) ||
       Boolean(document.querySelector(${stableTestidLiteral("theme-preview")}));
+    const signInLabel = /登录|注册|\\b(?:log[-\\s]?in|sign[-\\s]?in|sign[-\\s]?up)\\b/i;
+    const authGate = location.protocol === 'app:' && document.readyState === 'complete' &&
+      !markers.shell && !markers.sidebar && !main && !input &&
+      [...document.querySelectorAll('button')].some((button) =>
+        signInLabel.test(String(button.innerText || '').replace(/\\s+/g, ' ').trim()));
     return {
       markers,
       excludedPetSurface,
+      authGate,
       codex: !excludedPetSurface && location.protocol === 'app:' &&
         ((markers.shell && markers.sidebar) || settings || markers.main || markers.generic),
     };
@@ -616,10 +636,14 @@ async function connectTarget(target, port) {
 async function connectCodexTargets(port, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   let lastError;
+  // Only the latest pass decides: once the user signs in, the shell replaces
+  // the sign-in screen and a later pass must be able to clear the flag.
+  let signInRequired = false;
   while (Date.now() < deadline) {
     try {
       const targets = await listAppTargets(port);
       const connected = [];
+      let signInThisPass = false;
       for (const target of targets) {
         let session;
         try {
@@ -627,6 +651,7 @@ async function connectCodexTargets(port, timeoutMs) {
           const probe = await probeSession(session);
           if (probe?.codex) connected.push({ target, session, probe });
           else {
+            if (probe?.authGate) signInThisPass = true;
             if (probe?.excludedPetSurface && !await cleanupExcludedSurface(session)) {
               throw new Error("Excluded Pet surface cleanup did not verify");
             }
@@ -638,13 +663,16 @@ async function connectCodexTargets(port, timeoutMs) {
         }
       }
       if (connected.length) return connected;
+      signInRequired = signInThisPass;
       lastError = new Error("No page matched the expected ChatGPT shell markers");
     } catch (error) {
       lastError = error;
     }
     await new Promise((resolve) => setTimeout(resolve, 350));
   }
-  throw new Error(`No verified ChatGPT renderer on 127.0.0.1:${port}: ${lastError?.message ?? "timed out"}`);
+  const error = new Error(`No verified ChatGPT renderer on 127.0.0.1:${port}: ${lastError?.message ?? "timed out"}`);
+  if (signInRequired) error.signInRequired = true;
+  throw error;
 }
 
 function assertContainedPath(rootPath, candidatePath, label) {
@@ -2321,6 +2349,6 @@ if (path.resolve(process.argv[1] || "") === path.resolve(scriptPath)) {
     else await runOneShotAndExit(options);
   } catch (error) {
     console.error(`[dream-skin] ${error.stack || error.message}`);
-    process.exitCode = 1;
+    process.exitCode = error?.signInRequired ? EXIT_SIGN_IN_REQUIRED : 1;
   }
 }

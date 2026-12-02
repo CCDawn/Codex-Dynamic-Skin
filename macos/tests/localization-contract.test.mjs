@@ -13,6 +13,7 @@ const startScript = readFileSync(join(root, "scripts", "start-dream-skin-macos.s
 const customizeScript = readFileSync(join(root, "scripts", "customize-theme-macos.sh"), "utf8");
 const loadImageScript = readFileSync(join(root, "scripts", "load-image-theme-macos.sh"), "utf8");
 const switchThemeScript = readFileSync(join(root, "scripts", "switch-theme-macos.sh"), "utf8");
+const injector = readFileSync(join(root, "scripts", "injector.mjs"), "utf8");
 const appDelegate = readFileSync(
   join(root, "menubar-app", "Sources", "CodexDreamSkinMenuBar", "AppDelegate.swift"),
   "utf8"
@@ -38,10 +39,30 @@ test("macOS shell catalogs keep matching English and Chinese keys", () => {
     "loading_image",
     "validating_theme_content",
     "theme_switch_apply_failed",
-    "cancel"
+    "cancel",
+    "login_required",
+    "login_required_alert"
   ]) {
     assert.ok(keys.en.has(required), `missing shell localization key ${required}`);
   }
+});
+
+test("macOS turns the Codex sign-in screen into its own localized failure", () => {
+  // The injector flags the sign-in screen with a dedicated exit code; the
+  // launcher and the menu-bar wrapper must agree on both numbers.
+  assert.match(injector, /const EXIT_SIGN_IN_REQUIRED = 3;/);
+  assert.match(startScript, /INJECTOR_SIGN_IN_REQUIRED_EXIT=3/);
+  assert.match(startScript, /SIGN_IN_REQUIRED_EXIT=21/);
+  assert.match(startScript, /fail_sign_in_required\(\)\s*\{\s*\n\s*local message\n\s*message="\$\(dreamskin_text login_required\)"/);
+  assert.match(applyFromMenubar, /\[ "\$code" -eq 21 \]/);
+  assert.match(applyFromMenubar, /alert "\$\(dreamskin_text login_required_alert\)"/);
+  // The native app builds its own failure alert from this script's output.
+  assert.match(
+    applyFromMenubar,
+    /printf '%s\\n' "\$\(dreamskin_text login_required_alert\)" >&2\n\s*exit "\$code"/,
+  );
+  // The injector decides from structure only: no page title or URL may leak back.
+  assert.doesNotMatch(injector, /document\.title|location\.href/);
 });
 
 test("macOS theme load and switch notifications use the localized catalog", () => {

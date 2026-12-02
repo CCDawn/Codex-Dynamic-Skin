@@ -294,6 +294,7 @@ case " $* " in
     count=$((count + 1))
     /usr/bin/printf '%s\\n' "$count" > "$VERIFY_COUNT"
     [ "\${VERIFY_ALWAYS_FAIL:-0}" != "1" ] || exit 2
+    [ "\${VERIFY_LOGIN_REQUIRED:-0}" != "1" ] || exit 3
     [ "$count" -gt 1 ] || exit 2
     ;;
   *" --once "*) /usr/bin/printf 'once\\n' >> "$NODE_LOG" ;;
@@ -317,7 +318,8 @@ NODE="$NODE_MOCK"
 fail() { /usr/bin/printf '%s\\n' "$*" >&2; exit 1; }
 ensure_state_root() { /bin/mkdir -p "$STATE_ROOT" "$THEME_DIR"; }
 new_operation_token() { /usr/bin/printf '123:1234567890123:1\\n'; }
-write_operation_state() { return 0; }
+dreamskin_text() { /usr/bin/printf '%s\\n' "$1" >> "$TEXT_LOG"; /usr/bin/printf 'text:%s' "$1"; }
+write_operation_state() { /usr/bin/printf '%s|%s\\n' "$1" "$2" >> "$OPERATION_LOG"; }
 finish_client_operation() { return 0; }
 discover_codex_app() { return 0; }
 require_signed_node_runtime() { return 0; }
@@ -360,8 +362,11 @@ mark_state_active() { /usr/bin/printf 'active\\n' > "$ACTIVE_MARKER"; }
     NODE_LOG: path.join(fixtureRoot, "node.log"),
     NODE_MOCK: nodeMock,
     OPEN_LOG: path.join(fixtureRoot, "open.log"),
+    OPERATION_LOG: path.join(fixtureRoot, "operation.log"),
+    START_ERROR_LOG: path.join(fixtureRoot, "start-error.log"),
     STALE_MARKER: path.join(fixtureRoot, "stale"),
     STOP_MARKER: path.join(fixtureRoot, "stopped"),
+    TEXT_LOG: path.join(fixtureRoot, "text.log"),
     VERIFY_COUNT: path.join(fixtureRoot, "verify-count"),
     WATCHER_PID_FILE: path.join(fixtureRoot, "watcher.pid"),
   };
@@ -380,6 +385,10 @@ mark_state_active() { /usr/bin/printf 'active\\n' > "$ACTIVE_MARKER"; }
   assert.equal(await fs.readFile(environment.VERIFY_COUNT, "utf8"), "2\n");
   assert.equal(await fs.readFile(environment.NODE_LOG, "utf8"), "once\n");
   assert.equal(await fs.readFile(environment.ACTIVE_MARKER, "utf8"), "active\n");
+  assert.deepEqual(
+    (await fs.readFile(environment.OPERATION_LOG, "utf8")).trim().split("\n"),
+    ["applying|text:applying_skin", "success|text:skin_applied"],
+  );
   watcherPid = Number((await fs.readFile(environment.WATCHER_PID_FILE, "utf8")).trim());
   if (Number.isSafeInteger(watcherPid) && watcherPid > 1) {
     try { process.kill(watcherPid, "SIGTERM"); } catch {}
@@ -390,6 +399,7 @@ mark_state_active() { /usr/bin/printf 'active\\n' > "$ACTIVE_MARKER"; }
     environment.ACTIVE_MARKER,
     environment.NODE_LOG,
     environment.OPEN_LOG,
+    environment.OPERATION_LOG,
     environment.STALE_MARKER,
     environment.STOP_MARKER,
     environment.VERIFY_COUNT,
@@ -414,6 +424,40 @@ mark_state_active() { /usr/bin/printf 'active\\n' > "$ACTIVE_MARKER"; }
   await assert.rejects(fs.stat(environment.ACTIVE_MARKER), { code: "ENOENT" });
   assert.equal(await fs.readFile(environment.STALE_MARKER, "utf8"), "stale\n");
   assert.match(await fs.readFile(environment.STOP_MARKER, "utf8"), /^stopped:\d+\n$/);
+  // A verification failure with no better explanation keeps the generic text.
+  assert.deepEqual(
+    (await fs.readFile(environment.OPERATION_LOG, "utf8")).trim().split("\n"),
+    ["applying|text:applying_skin", "failed|text:apply_unconfirmed"],
+  );
+
+  // The injector's exit 3 means Codex is showing its sign-in screen: the
+  // launcher must say so, reserve exit 21 for it and stop the injector exactly
+  // as it does for any other failed verification.
+  for (const marker of [
+    environment.OPERATION_LOG,
+    environment.STALE_MARKER,
+    environment.STOP_MARKER,
+    environment.VERIFY_COUNT,
+  ]) {
+    await fs.rm(marker, { force: true });
+  }
+  await fs.rm(path.join(fixtureRoot, "state"), { recursive: true, force: true });
+  const signInRun = spawnSync("/bin/bash", [copiedStart], {
+    cwd: fixtureRoot,
+    encoding: "utf8",
+    env: { ...environment, VERIFY_LOGIN_REQUIRED: "1" },
+    timeout: 10000,
+  });
+  assert.equal(signInRun.status, 21, `${signInRun.stdout}\n${signInRun.stderr}`);
+  assert.match(signInRun.stderr, /Codex 动态壁纸: text:login_required\n$/);
+  await assert.rejects(fs.stat(environment.ACTIVE_MARKER), { code: "ENOENT" });
+  assert.equal(await fs.readFile(environment.STALE_MARKER, "utf8"), "stale\n");
+  assert.match(await fs.readFile(environment.STOP_MARKER, "utf8"), /^stopped:\d+\n$/);
+  assert.deepEqual(
+    (await fs.readFile(environment.OPERATION_LOG, "utf8")).trim().split("\n"),
+    ["applying|text:applying_skin", "failed|text:login_required"],
+  );
+  assert.match(await fs.readFile(environment.START_ERROR_LOG, "utf8"), /exit=21 reason=sign-in-required\n$/);
   watcherPid = Number((await fs.readFile(environment.WATCHER_PID_FILE, "utf8")).trim());
 } finally {
   if (Number.isSafeInteger(watcherPid) && watcherPid > 1) {

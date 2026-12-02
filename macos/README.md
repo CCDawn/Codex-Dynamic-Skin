@@ -11,7 +11,7 @@ This project injects through **local loopback CDP**. It does **not** modify the 
 ## Requirements
 
 - macOS 13 Ventura or newer (the native DMG app declares macOS 13 as its minimum)
-- Official Codex Desktop installed and launched at least once (`~/.codex/config.toml` exists)
+- Official Codex Desktop installed and launched at least once (`~/.codex/config.toml` exists), and signed in — the skin is applied to the signed-in main window, never to the sign-in screen
 - No global Node.js install required (uses Codex’s signed bundled Node after validation)
 
 ## Release install (recommended)

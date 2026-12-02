@@ -4,7 +4,8 @@
 
 ## 首次安装
 
-先安装官方 ChatGPT / Codex 桌面应用，至少启动一次后退出，让它创建本机配置文件。
+先安装官方 ChatGPT / Codex 桌面应用，至少启动一次后退出，让它创建本机配置文件；同时在应用里登录
+ChatGPT 账号。皮肤只能应用到登录后的主界面，停在登录页时无法应用。
 
 1. 在 GitHub 的 [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases) 下载最新的
    `CodexDreamSkin-vX.Y.Z.dmg`。`SHA256SUMS.txt` 是可选的完整性校验文件。
@@ -106,6 +107,12 @@ Codex/ChatGPT 界面报告目标主题已经渲染。第一次切换前，客户
 
 确认旧的 Dream Skin 已退出，再启动 Applications 中的新版本。若 Codex 正在运行，允许应用按
 提示重启；主题数据仍在上面的 Application Support 目录中。
+
+### 提示“Codex 尚未登录”
+
+Codex 停在登录页时，皮肤没有可以应用的主界面。先在 Codex 窗口里登录，回到主界面后再从菜单栏
+点一次“启动 / 应用”即可，不需要重启 Codex。如果 Codex 已经登录、主界面也正常显示，却仍然看到
+这条提示，请提交 Issue 并附上 `~/Library/Application Support/CodexDreamSkinStudio/injector-error.log`。
 
 ### 想继续使用脚本方式
 

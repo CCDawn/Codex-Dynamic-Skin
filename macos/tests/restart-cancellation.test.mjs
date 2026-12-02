@@ -78,7 +78,13 @@ case "$kind" in
     ;;
   sleep) :;;
   open) record activate;;
-  node) record "injector $*";;
+  node)
+    record "injector $*"
+    # sign-in: the injector's reserved status for the Codex sign-in screen.
+    if [ "$FIXTURE_MODE" = sign-in ]; then
+      case " $* " in *" --verify "*) exit 3;; esac
+    fi
+    ;;
   *) printf 'Unexpected native fixture call: %s\\n' "$kind" >&2; exit 99;;
 esac
 `;
@@ -174,6 +180,21 @@ test("menu restart follows separate consent, confirmed exit and renderer verific
   assert.ok(result.events.some((event) => event.startsWith("injector ") && event.includes(" --verify ")));
   assert.ok(!result.events.some((event) => /^kill -(TERM|KILL)/.test(event)));
   assert.match(result.log, /Complete: skin applied/);
+});
+
+test("menu apply explains the Codex sign-in screen instead of a generic failure", async (t) => {
+  const result = await runFixture(t, "sign-in");
+  assert.equal(result.status, 21, result.stderr + result.log);
+  // One dialog for callers without a terminal (SwiftBar), and the same text on
+  // stderr for the native app, which builds its own alert from this output.
+  assert.ok(result.events.includes("alert"));
+  assert.match(result.stderr, /Codex is showing its sign-in screen/);
+  // Still a failed apply: the injector is stopped and nothing is marked active.
+  assert.ok(result.events.includes("stop-injector"));
+  assert.ok(result.events.includes("stale"));
+  assert.ok(result.events.includes("operation failed"));
+  assert.ok(!result.events.includes("active"));
+  assert.ok(!result.events.includes("operation success"));
 });
 
 test("successful live apply does not request restart", async (t) => {
