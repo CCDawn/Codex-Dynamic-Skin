@@ -54,7 +54,7 @@
 
 - **The native UI stays interactive** — This is not a fake screenshot over the window. Sidebar, chat, tasks, and composer continue to work.
 - **Wallpaper-only mode (default)** — Only surfaces are made transparent to show the wallpaper through; colors, fonts, and layout stay 100% official Codex. Switch back to full mode whenever you want the complete themed skin. When no wallpaper is selected, no sample artwork is drawn and the UI keeps its official look.
-- **Live wallpapers inside Codex** — Windows supports muted, looping local MP4/WebM backgrounds and Wallpaper Engine scene streams. It does not change your desktop wallpaper.
+- **Live wallpapers inside Codex** — Windows supports muted, looping local MP4/WebM backgrounds and automatically discovers your Steam libraries to scan Wallpaper Engine Workshop directories (import video and Scene wallpapers in one click). It does not change your desktop wallpaper.
 - **Community themes** — Import theme ZIPs (manifest + local Safe CSS validation); the tray includes Gallery and Online Studio entries. Theme CSS only affects registered parts and can never execute commands.
 - **Tracks Codex updates** — v1.6.0 ships the selector-contract engine (`selectors.json` with triple fallbacks) and is adapted to the November 2026 Codex releases (26.1103 / 26.1106): the CSP loopback allowance, direct video streaming, and no-underline CSS Module class-name breakpoints are all cleared.
 - **One Windows manager** — Browse, search, preview, and switch wallpapers; adjust wallpaper reveal and panel transparency; pause the skin or restore the stock appearance. The UI scales with your DPI.
@@ -102,7 +102,13 @@ The manager provides two independent sliders on the right — one for the backgr
 
 ### Use Wallpaper Engine wallpapers
 
-Already subscribed to Wallpaper Engine? The manager can bring the Workshop wallpapers you have already downloaded on this machine straight into the Codex window — no need to hunt for files yourself.
+Already subscribed to Wallpaper Engine? The manager **automatically searches your local Wallpaper Engine directories** and brings your downloaded Workshop wallpapers straight into Codex — no need to pick Steam paths or copy files manually.
+
+**Automatic Wallpaper Engine directory search**
+
+- Automatically detects Steam from the default install paths (`C:\Program Files (x86)\Steam`, `C:\Program Files\Steam`) and the Windows registry (`HKCU:\Software\Valve\Steam`).
+- Parses `steamapps\libraryfolders.vdf` to discover every additional Steam library across drives and partitions — custom libraries on `D:` or `E:` are found automatically.
+- Scans `steamapps\workshop\content\431960` in each library, reads each item's `project.json`, and lists compatible MP4/WebM videos and `scene.pkg` scenes (skipping symbolic links and unsupported Web wallpapers). When applying a Scene wallpaper, it also locates `steamapps\common\wallpaper_engine\assets` automatically.
 
 **Prerequisites**
 
@@ -113,7 +119,7 @@ Already subscribed to Wallpaper Engine? The manager can bring the Workshop wallp
 **Steps**
 
 1. In the manager, click the **Wallpaper Engine** button on the left.
-2. In the **Wallpaper Engine 本地壁纸** dialog that opens, pick your wallpapers and click **导入到主页**. The list scans `steamapps\workshop\content\431960` in every Steam library and shows each Workshop item only once: videos and Scene entries each appear a single time; Web wallpapers are not supported yet.
+2. In the **Wallpaper Engine 本地壁纸** dialog that opens, every compatible wallpaper found across your Steam libraries is listed automatically (each Workshop item appears once, covering both video and Scene wallpapers). Pick the ones you want and click **导入到主页**.
 3. Back on the home screen, click a wallpaper card to apply it. Its source label reads **Wallpaper Engine · 动态壁纸 / 场景壁纸**.
 4. Nothing listed? When the dialog reports that no compatible video or Scene entry was found, subscribe and download wallpapers in Wallpaper Engine first. Items you unsubscribe or delete disappear from the home screen automatically on the next refresh.
 
@@ -177,7 +183,7 @@ Use the menu-bar Studio to import, save, and switch image themes. See [`macos/RE
 |---|:---:|:---:|
 | PNG / JPEG / WebP image themes | ✅ | ✅ |
 | MP4 / WebM live wallpapers | ✅ | — |
-| Wallpaper Engine scene streams | ✅ | — |
+| Wallpaper Engine auto-discovery (video & scene) | ✅ | — |
 | Community theme ZIPs (Safe CSS) | ✅ | ✅ |
 | Bilingual tray / UI (EN / 中文) | ✅ | ✅ |
 | Graphical theme manager | ✅ Setup + standalone EXE | ✅ Menu-bar Studio |
