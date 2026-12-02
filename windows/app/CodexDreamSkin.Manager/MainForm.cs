@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Drawing.Drawing2D;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Media.Imaging;
@@ -29,6 +28,7 @@ internal sealed class MainForm : Form
   private readonly System.Windows.Forms.Timer _searchTimer = new() { Interval = 350 };
   private readonly NotifyIcon _trayIcon;
   private readonly Icon _appIcon;
+  private readonly Icon _trayGlyph;
   private readonly ToolTip _toolTip = new();
 
   private readonly Panel _libraryGrid = new();
@@ -36,14 +36,14 @@ internal sealed class MainForm : Form
   private readonly Label _librarySummary = new();
   private readonly Label _statusLabel = new();
   private readonly Panel _statusDot = new();
-  private readonly Button _startButton = new();
-  private readonly Button _importButton = new();
-  private readonly Button _pauseButton = new();
-  private readonly Button _themesButton = new();
-  private readonly Button _wallpaperEngineButton = new();
-  private readonly Button _applyButton = new();
-  private readonly Button _restoreButton = new();
-  private readonly Button _previewTab = new();
+  private readonly ActionButton _startButton = new(ActionGlyph.Play);
+  private readonly ActionButton _importButton = new(ActionGlyph.Add);
+  private readonly ActionButton _pauseButton = new(ActionGlyph.Pause);
+  private readonly ActionButton _themesButton = new(ActionGlyph.SavedThemes);
+  private readonly ActionButton _wallpaperEngineButton = new(ActionGlyph.Workshop);
+  private readonly ActionButton _applyButton = new(ActionGlyph.Apply);
+  private readonly ActionButton _restoreButton = new(ActionGlyph.Reset);
+  private readonly ActionButton _previewTab = new(ActionGlyph.Window);
   private readonly TrackBar _revealSlider = new();
   private readonly Label _revealLabel = new();
   private readonly TrackBar _panelSlider = new();
@@ -58,13 +58,13 @@ internal sealed class MainForm : Form
   private readonly Label _previewHeading = new();
   private readonly Panel _previewActionsSlot = new();
   private readonly Panel _previewActions = new();
-  private readonly Button _designButton = new();
+  private readonly ActionButton _designButton = new(ActionGlyph.Adjust);
   private readonly Panel _designTools = new();
   private readonly ComboBox _cropMode = new();
   private readonly TrackBar _cropZoom = new();
   private readonly Label _cropHint = new();
-  private readonly Button _resetCrop = new();
-  private readonly Button _cancelCrop = new();
+  private readonly ActionButton _resetCrop = new(ActionGlyph.Reset);
+  private readonly ActionButton _cancelCrop = new(ActionGlyph.Back);
   private Control[] _appearanceControls = [];
   private Size _previewTarget;
   private bool _usesScreenRatio;
@@ -101,7 +101,8 @@ internal sealed class MainForm : Form
     ForeColor = TextPrimary;
     Font = new Font("Segoe UI Variable Text", 10f, FontStyle.Regular, GraphicsUnit.Point);
     DoubleBuffered = true;
-    _appIcon = CreateAppIcon();
+    _appIcon = LoadBrandIcon(32);
+    _trayGlyph = LoadBrandIcon(16);
     Icon = _appIcon;
     SetDarkTitleBar(Handle);
 
@@ -165,7 +166,10 @@ internal sealed class MainForm : Form
       _statusTimer.Dispose();
       _searchTimer.Dispose();
       _toolTip.Dispose();
+      var trayMenu = _trayIcon.ContextMenuStrip;
       _trayIcon.Dispose();
+      trayMenu?.Dispose();
+      _trayGlyph.Dispose();
       _appIcon.Dispose();
       _service.Dispose();
       _lifetime.Dispose();
@@ -279,7 +283,7 @@ internal sealed class MainForm : Form
     left.Controls.Add(_importButton);
     left.Controls.SetChildIndex(_importButton, 0);
 
-    var chooseFolderButton = new Button();
+    var chooseFolderButton = new ActionButton(ActionGlyph.ChangeLibrary);
     ConfigureButton(chooseFolderButton, "更换壁纸库", false);
     chooseFolderButton.Dock = DockStyle.Top;
     chooseFolderButton.Height = 38;
@@ -287,7 +291,7 @@ internal sealed class MainForm : Form
     left.Controls.Add(chooseFolderButton);
     left.Controls.SetChildIndex(chooseFolderButton, 0);
 
-    var openFolderButton = new Button();
+    var openFolderButton = new ActionButton(ActionGlyph.OpenFolder);
     ConfigureButton(openFolderButton, "打开文件夹", false);
     openFolderButton.Dock = DockStyle.Top;
     openFolderButton.Height = 38;
@@ -400,7 +404,7 @@ internal sealed class MainForm : Form
       Visible = false,
     };
     compactNavigation.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-    var tabs = new[] { new Button(), new Button(), _previewTab };
+    var tabs = new[] { new ActionButton(ActionGlyph.Settings), new ActionButton(ActionGlyph.Workshop), _previewTab };
     var tabNames = new[] { "壁纸库与控制", "我的壁纸", "预览与应用" };
     var activePane = 1;
     var resizingPanes = false;
@@ -1327,7 +1331,7 @@ internal sealed class MainForm : Form
 
   private void ShowSavedThemes()
   {
-    using var dialog = new SavedThemesDialog(_service, _lifetime.Token);
+    using var dialog = new SavedThemesDialog(_service, _lifetime.Token) { Icon = _appIcon };
     dialog.ShowDialog(this);
     if (dialog.LastAppliedTheme is not null)
     {
@@ -1338,7 +1342,7 @@ internal sealed class MainForm : Form
 
   private async Task ShowWallpaperEngineAsync()
   {
-    using var dialog = new WallpaperEngineDialog(_service, _lifetime.Token);
+    using var dialog = new WallpaperEngineDialog(_service, _lifetime.Token) { Icon = _appIcon };
     if (dialog.ShowDialog(this) == DialogResult.OK && dialog.ImportedItems.Count > 0)
     {
       var added = WallpaperEngineReferenceCatalog.AddImports(
@@ -1533,6 +1537,7 @@ internal sealed class MainForm : Form
           ? Accent
           : Warning;
     _pauseButton.Text = status.Paused ? "恢复皮肤" : "暂停皮肤";
+    _pauseButton.Glyph = status.Paused ? ActionGlyph.Play : ActionGlyph.Pause;
     _pauseButton.Enabled = !_busy && (status.WatcherRunning || status.Paused);
     if (!_revealSlider.Focused)
     {
@@ -1618,12 +1623,19 @@ internal sealed class MainForm : Form
       ForeColor = TextPrimary,
       Renderer = new ToolStripProfessionalRenderer(new DarkColorTable()),
     };
-    menu.Items.Add("打开壁纸管理器", null, (_, _) => ShowManager());
-    menu.Items.Add("启动 / 重新应用", null, async (_, _) => await RunOperationAsync(
+    void AddItem(string label, ActionGlyph glyph, EventHandler onClick)
+    {
+      var image = ActionButton.DrawGlyph(glyph, TextPrimary, DeviceDpi);
+      var item = menu.Items.Add(label, image, onClick);
+      item.Disposed += (_, _) => image.Dispose();
+    }
+
+    AddItem("打开壁纸管理器", ActionGlyph.Window, (_, _) => ShowManager());
+    AddItem("启动 / 重新应用", ActionGlyph.Play, async (_, _) => await RunOperationAsync(
       "正在启动 Codex 动态壁纸…",
       () => _service.StartAsync(_lifetime.Token),
       "Codex 动态壁纸已启动。"));
-    menu.Items.Add("暂停 / 恢复", null, async (_, _) =>
+    AddItem("暂停 / 恢复", ActionGlyph.Pause, async (_, _) =>
     {
       var status = _service.GetStatus();
       await RunOperationAsync(
@@ -1632,14 +1644,14 @@ internal sealed class MainForm : Form
         status.Paused ? "皮肤已恢复。" : "皮肤已暂停。");
     });
     menu.Items.Add(new ToolStripSeparator());
-    menu.Items.Add("退出管理器", null, (_, _) =>
+    AddItem("退出管理器", ActionGlyph.Close, (_, _) =>
     {
       _allowExit = true;
       Application.Exit();
     });
     var tray = new NotifyIcon
     {
-      Icon = _appIcon,
+      Icon = _trayGlyph,
       Text = DisplayName,
       Visible = true,
       ContextMenuStrip = menu,
@@ -1748,7 +1760,7 @@ internal sealed class MainForm : Form
       : danger
         ? Color.FromArgb(64, 37, 43)
         : SurfaceRaised;
-    button.ForeColor = primary ? Color.White : danger ? Color.FromArgb(255, 178, 190) : TextPrimary;
+    button.ForeColor = primary ? Color.FromArgb(37, 24, 32) : danger ? Color.FromArgb(255, 178, 190) : TextPrimary;
     button.Cursor = Cursors.Hand;
     button.TextAlign = ContentAlignment.MiddleCenter;
     button.FlatAppearance.MouseOverBackColor = primary
@@ -1803,33 +1815,11 @@ internal sealed class MainForm : Form
     throw new IOException($"无法为壁纸生成可用文件名：{fileName}");
   }
 
-  private static Icon CreateAppIcon()
+  private static Icon LoadBrandIcon(int size)
   {
-    using var bitmap = new Bitmap(64, 64);
-    using var graphics = Graphics.FromImage(bitmap);
-    graphics.SmoothingMode = SmoothingMode.AntiAlias;
-    graphics.Clear(Color.FromArgb(20, 22, 28));
-    using var brush = new LinearGradientBrush(
-      new Rectangle(8, 8, 48, 48),
-      Color.FromArgb(242, 112, 145),
-      Color.FromArgb(126, 91, 220),
-      45f);
-    graphics.FillEllipse(brush, 8, 8, 48, 48);
-    using var cutout = new SolidBrush(Color.FromArgb(20, 22, 28));
-    graphics.FillEllipse(cutout, 24, 9, 34, 34);
-    using var star = new SolidBrush(Color.White);
-    graphics.FillEllipse(star, 39, 38, 5, 5);
-    graphics.FillEllipse(star, 28, 45, 3, 3);
-    var handle = bitmap.GetHicon();
-    try
-    {
-      using var source = Icon.FromHandle(handle);
-      return (Icon)source.Clone();
-    }
-    finally
-    {
-      DestroyIcon(handle);
-    }
+    using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("CodexDreamSkin.Brand.ico")
+      ?? throw new InvalidOperationException("缺少 Codex 动态壁纸图标。");
+    return new Icon(stream, size, size);
   }
 
   private static void SetDarkTitleBar(IntPtr handle)
@@ -1848,10 +1838,6 @@ internal sealed class MainForm : Form
     int attribute,
     ref int value,
     int valueSize);
-
-  [DllImport("user32.dll")]
-  [return: MarshalAs(UnmanagedType.Bool)]
-  private static extern bool DestroyIcon(IntPtr icon);
 
   [DllImport("user32.dll", ExactSpelling = true)]
   private static extern int GetSystemMetricsForDpi(int index, uint dpi);

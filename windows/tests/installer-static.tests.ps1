@@ -10,7 +10,6 @@ $bootstrapPath = Join-Path $installerRoot 'setup-bootstrap.ps1'
 $communityApplyPath = Join-Path $windowsRoot 'scripts\apply-community-theme.ps1'
 $commonPath = Join-Path $windowsRoot 'scripts\common-windows.ps1'
 $manifestPath = Join-Path $installerRoot 'node-runtime.json'
-$builderAst = $null
 
 foreach ($scriptPath in @($builderPath, $bootstrapPath, $communityApplyPath, $commonPath)) {
   if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
@@ -18,7 +17,7 @@ foreach ($scriptPath in @($builderPath, $bootstrapPath, $communityApplyPath, $co
   }
   $tokens = $null
   $parseErrors = $null
-  $scriptAst = [System.Management.Automation.Language.Parser]::ParseFile(
+  [void][System.Management.Automation.Language.Parser]::ParseFile(
     $scriptPath,
     [ref]$tokens,
     [ref]$parseErrors
@@ -26,7 +25,6 @@ foreach ($scriptPath in @($builderPath, $bootstrapPath, $communityApplyPath, $co
   if ($parseErrors.Count -gt 0) {
     throw "Installer PowerShell failed to parse: $scriptPath"
   }
-  if ($scriptPath -ceq $builderPath) { $builderAst = $scriptAst }
 }
 
 $manifest = [System.IO.File]::ReadAllText($manifestPath) | ConvertFrom-Json
@@ -96,6 +94,26 @@ if ($definition.Contains('Root: HKLM') -or
 if (-not $definition.Contains('#define PersistentPowerShellPath "{win}\System32\WindowsPowerShell\v1.0\powershell.exe"')) {
   throw 'Persistent shortcuts and URL handlers must use a System32 PowerShell path that 64-bit launchers can access.'
 }
+$installedIcon = '{app}\payload\assets\codex-dream-skin.ico'
+$iconContracts = @(
+  'SetupIconFile={#StageRoot}\payload\assets\codex-dream-skin.ico',
+  "UninstallDisplayIcon=$installedIcon",
+  ('Root: HKCU; Subkey: "Software\Classes\dreamskin\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "' + $installedIcon + '"')
+)
+foreach ($contract in $iconContracts) {
+  if ($definition -cnotmatch ('(?m)^' + [regex]::Escape($contract) + '\r?$')) {
+    throw "Inno Setup definition does not reference the shared Windows icon: $contract"
+  }
+}
+foreach ($shortcutRoot in @('{group}', '{userdesktop}', '{userstartup}')) {
+  $shortcutPrefix = 'Name: "' + $shortcutRoot + '\Codex 动态壁纸";'
+  $iconProperty = 'IconFilename: "' + $installedIcon + '"'
+  if ($definition -cnotmatch ('(?m)^' + [regex]::Escape($shortcutPrefix) +
+      '[^\r\n]*; ' + [regex]::Escape($iconProperty) + '(?:;|\r?$)')) {
+    throw "Installer shortcut does not reference the shared Windows icon: $shortcutRoot"
+  }
+}
+
 $persistentCommandEntries = @(
   'Name: "{group}\Codex 动态壁纸"',
   'Name: "{userstartup}\Codex 动态壁纸"',
@@ -171,7 +189,8 @@ foreach ($requiredBuilderContract in @(
   "'scripts\apply-community-theme.ps1'",
   "'LICENSE.txt'",
   "'NOTICE.md'",
-  "Write-DreamSkinIcon -Path",
+  'Copy-ReleaseDirectory -Source (Join-Path $windowsRoot ''assets'') -Destination (Join-Path $payloadRoot ''assets'')',
+  "'assets\codex-dream-skin.ico'",
   '"CodexDreamSkin-Setup-v$version.exe"'
 )) {
   if (-not $builder.Contains($requiredBuilderContract)) {
@@ -248,53 +267,31 @@ foreach ($contract in $unicodeProbeContracts) {
   }
 }
 
-$iconGenerator = $builderAst.Find({
-  param($node)
-  $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-    $node.Name -ceq 'Write-DreamSkinIcon'
-}, $true)
-if ($null -eq $iconGenerator) { throw 'Windows release builder has no deterministic icon generator.' }
-. ([scriptblock]::Create($iconGenerator.Extent.Text))
-$iconTestRoot = Join-Path ([System.IO.Path]::GetTempPath()) (
-  'codex-dream-skin-icon-test-' + [guid]::NewGuid().ToString('N')
-)
-New-Item -ItemType Directory -Path $iconTestRoot | Out-Null
-try {
-  $firstIcon = Join-Path $iconTestRoot 'first.ico'
-  $secondIcon = Join-Path $iconTestRoot 'second.ico'
-  Write-DreamSkinIcon -Path $firstIcon
-  Write-DreamSkinIcon -Path $secondIcon
-  if ((Get-FileHash -LiteralPath $firstIcon -Algorithm SHA256).Hash -cne
-    (Get-FileHash -LiteralPath $secondIcon -Algorithm SHA256).Hash) {
-    throw 'Generated Windows icon is not deterministic.'
+$icon = [System.IO.File]::ReadAllBytes((Join-Path $windowsRoot 'assets\codex-dream-skin.ico'))
+$sizes = @(16, 24, 32, 48, 64, 256)
+$directorySize = 6 + (16 * $sizes.Count)
+if ($icon.Length -le $directorySize -or
+  [System.BitConverter]::ToUInt16($icon, 0) -ne 0 -or
+  [System.BitConverter]::ToUInt16($icon, 2) -ne 1 -or
+  [System.BitConverter]::ToUInt16($icon, 4) -ne $sizes.Count) {
+  throw 'Shared Windows icon has an invalid ICO directory.'
+}
+for ($index = 0; $index -lt $sizes.Count; $index++) {
+  $entryOffset = 6 + (16 * $index)
+  $expectedDimensionByte = if ($sizes[$index] -eq 256) { 0 } else { $sizes[$index] }
+  $imageLength = [System.BitConverter]::ToUInt32($icon, $entryOffset + 8)
+  $imageOffset = [System.BitConverter]::ToUInt32($icon, $entryOffset + 12)
+  if ($icon[$entryOffset] -ne $expectedDimensionByte -or
+    $icon[$entryOffset + 1] -ne $expectedDimensionByte -or
+    [System.BitConverter]::ToUInt16($icon, $entryOffset + 4) -ne 1 -or
+    [System.BitConverter]::ToUInt16($icon, $entryOffset + 6) -ne 32 -or
+    $imageLength -le 40 -or $imageOffset -lt $directorySize -or
+    $imageOffset + $imageLength -gt $icon.Length -or
+    [System.BitConverter]::ToUInt32($icon, $imageOffset) -ne 40 -or
+    [System.BitConverter]::ToInt32($icon, $imageOffset + 4) -ne $sizes[$index] -or
+    [System.BitConverter]::ToInt32($icon, $imageOffset + 8) -ne (2 * $sizes[$index])) {
+    throw "Shared Windows icon contains an invalid $($sizes[$index])px image."
   }
-
-  $icon = [System.IO.File]::ReadAllBytes($firstIcon)
-  $sizes = @(16, 24, 32, 48, 64, 256)
-  if ($icon.Length -le 6 + (16 * $sizes.Count) -or
-    [System.BitConverter]::ToUInt16($icon, 0) -ne 0 -or
-    [System.BitConverter]::ToUInt16($icon, 2) -ne 1 -or
-    [System.BitConverter]::ToUInt16($icon, 4) -ne $sizes.Count) {
-    throw 'Generated Windows icon has an invalid ICO directory.'
-  }
-  for ($index = 0; $index -lt $sizes.Count; $index++) {
-    $entryOffset = 6 + (16 * $index)
-    $expectedDimensionByte = if ($sizes[$index] -eq 256) { 0 } else { $sizes[$index] }
-    $imageLength = [System.BitConverter]::ToUInt32($icon, $entryOffset + 8)
-    $imageOffset = [System.BitConverter]::ToUInt32($icon, $entryOffset + 12)
-    if ($icon[$entryOffset] -ne $expectedDimensionByte -or
-      $icon[$entryOffset + 1] -ne $expectedDimensionByte -or
-      [System.BitConverter]::ToUInt16($icon, $entryOffset + 4) -ne 1 -or
-      [System.BitConverter]::ToUInt16($icon, $entryOffset + 6) -ne 32 -or
-      $imageLength -le 40 -or $imageOffset + $imageLength -gt $icon.Length -or
-      [System.BitConverter]::ToUInt32($icon, $imageOffset) -ne 40 -or
-      [System.BitConverter]::ToInt32($icon, $imageOffset + 4) -ne $sizes[$index] -or
-      [System.BitConverter]::ToInt32($icon, $imageOffset + 8) -ne (2 * $sizes[$index])) {
-      throw "Generated Windows icon contains an invalid $($sizes[$index])px image."
-    }
-  }
-} finally {
-  Remove-Item -LiteralPath $iconTestRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host 'PASS: Windows installer manifest, policy, bootstrap, uninstall, startup, and build contracts.'
+Write-Host 'PASS: Windows installer manifest, policy, bootstrap, uninstall, startup, icon, and build contracts.'

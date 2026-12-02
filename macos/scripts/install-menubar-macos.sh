@@ -89,5 +89,5 @@ printf '  Plugin folder: %s\n' "$PLUGIN_DIR"
 printf '  Engine:        %s\n' "$ENGINE_ROOT"
 printf '  SwiftBar:      %s\n' "$SWIFTBAR_APP"
 printf '\n'
-printf 'Look at the top-right menu bar for 🎨 Skin.\n'
+printf 'Look at the top-right menu bar for the DreamSkin mark and the Skin status.\n'
 printf 'If missing: SwiftBar → Preferences → Plugin Folder → %s\n' "$PLUGIN_DIR"

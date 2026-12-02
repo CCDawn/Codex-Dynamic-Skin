@@ -1,3 +1,4 @@
+using CodexDreamSkin.Manager;
 using System.Globalization;
 
 namespace DreamSkin.ThemeManager;
@@ -38,8 +39,8 @@ internal sealed class ManagerForm : Form
     private readonly Label valueLabel = new() { AutoSize = true };
     private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(560, 0) };
     private readonly TrackBar slider = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, LargeChange = 10, Dock = DockStyle.Fill, AutoSize = false, Height = 44 };
-    private readonly Button follow = new() { AutoSize = true };
-    private readonly Button delete = new() { AutoSize = true };
+    private readonly ActionButton follow = new(ActionGlyph.Reset) { AutoSize = true };
+    private readonly ActionButton delete = new(ActionGlyph.Trash) { AutoSize = true };
     private readonly ListBox themes = new() { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, DisplayMember = nameof(ThemeRow.Title) };
     private readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 1500 };
     private readonly System.Windows.Forms.Timer saveTimer = new() { Interval = 250 };

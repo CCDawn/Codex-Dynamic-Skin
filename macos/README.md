@@ -45,7 +45,7 @@ contributors, diagnostics, and legacy deployments.
 
 # 5) Legacy only: install the old SwiftBar menu (do not enable it beside the native app)
 ./Install\ Menu\ Bar.command
-# Look for 🎨 Skin in the top-right menu bar
+# Look for the DreamSkin mark and the Skin status in the top-right menu bar
 ```
 
 Install location after step 2:
@@ -70,6 +70,15 @@ Gothic Void Crusade preset. It is retained for existing offline workflows;
 prefer the DMG for ordinary users, and do not share a source checkout or an
 archive containing the excluded Arina reference files. Do not ship only
 CSS/images.
+
+### App icon artwork
+
+`menubar-app/Resources/DreamSkin.png` is the 1024 × 1024 transparent render of
+`docs/images/dreamskin-mark.svg` from the full repository. When the mark changes,
+export it at that size and replace the PNG. From the repository root, one way to
+regenerate it is `rsvg-convert -w 1024 -h 1024 docs/images/dreamskin-mark.svg -o macos/menubar-app/Resources/DreamSkin.png`.
+The macOS build uses the checked-in PNG to produce the ICNS at all required sizes.
+The native and SwiftBar menu bars use the 18-point monochrome silhouette of the mark.
 
 ## How it works (security boundary)
 

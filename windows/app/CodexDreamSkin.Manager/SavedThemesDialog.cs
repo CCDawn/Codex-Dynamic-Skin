@@ -16,8 +16,8 @@ internal sealed class SavedThemesDialog : Form
   private readonly ListBox _themes = new();
   private readonly TextBox _nameBox = new();
   private readonly Label _statusLabel = new();
-  private readonly Button _applyButton = new();
-  private readonly Button _saveButton = new();
+  private readonly ActionButton _applyButton = new(ActionGlyph.Apply);
+  private readonly ActionButton _saveButton = new(ActionGlyph.SavedThemes);
   private bool _busy;
 
   public SavedThemesDialog(DreamSkinService service, CancellationToken cancellationToken)
@@ -123,7 +123,7 @@ internal sealed class SavedThemesDialog : Form
       BackColor = Canvas,
       Padding = new Padding(0, 4, 0, 0),
     };
-    var closeButton = new Button { DialogResult = DialogResult.Cancel, Width = 92, Height = 34 };
+    var closeButton = new ActionButton(ActionGlyph.Close) { DialogResult = DialogResult.Cancel, Width = 92, Height = 34 };
     ConfigureButton(closeButton, "关闭", false);
     closeButton.AccessibleName = "关闭已保存主题窗口";
     ConfigureButton(_applyButton, "应用主题", true);

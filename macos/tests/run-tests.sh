@@ -63,11 +63,6 @@ if /usr/bin/grep -R -n --include='*.sh' -E '/usr/bin/osascript[[:space:]]+-e[[:s
   printf 'Dynamic AppleScript must be passed through argv, not interpolated into osascript -e.\n' >&2
   exit 1
 fi
-if ! /usr/bin/grep -F -q 'sfimage=paintpalette.fill' \
-  "$ROOT/menubar/codex_dream_skin.10s.sh"; then
-  printf 'SwiftBar menu title must retain the Dream Skin palette icon.\n' >&2
-  exit 1
-fi
 if ! /usr/bin/grep -F -q 'flag: "wx"' "$ROOT/scripts/write-theme.mjs"; then
   printf 'Theme writes must create randomized temporary files exclusively.\n' >&2
   exit 1
@@ -300,6 +295,33 @@ cleanup_tests() {
   /bin/rm -rf "$TMP"
 }
 trap cleanup_tests EXIT
+
+# The installed SwiftBar script is copied away from the engine. Exercise that
+# layout with a mock engine so reloads never read or write the real user state.
+SWIFTBAR_PLUGIN="$TMP/swiftbar/codex_dream_skin.10s.sh"
+SWIFTBAR_ENGINE="$TMP/swiftbar-engine"
+/bin/mkdir -p "$TMP/swiftbar" "$SWIFTBAR_ENGINE/scripts"
+/bin/cp "$ROOT/menubar/codex_dream_skin.10s.sh" "$SWIFTBAR_PLUGIN"
+swiftbar_header() {
+  local output
+  output="$(HOME="$TMP/swiftbar-home" CODEX_DREAM_SKIN_ENGINE="$1" /bin/bash "$SWIFTBAR_PLUGIN")"
+  printf '%s\n' "${output%%$'\n'*}"
+}
+SWIFTBAR_INVALID_HEADER="$(swiftbar_header 'invalid|path')"
+SWIFTBAR_MISSING_HEADER="$(swiftbar_header "$SWIFTBAR_ENGINE")"
+printf '%s\n' '#!/bin/bash' > "$SWIFTBAR_ENGINE/scripts/start-dream-skin-macos.sh"
+printf '%s\n' '#!/bin/bash' 'printf "label=Skin ON\nsession=active\n"' \
+  > "$SWIFTBAR_ENGINE/scripts/status-dream-skin-macos.sh"
+/bin/chmod +x "$SWIFTBAR_ENGINE/scripts/"*.sh
+SWIFTBAR_ACTIVE_HEADER="$(swiftbar_header "$SWIFTBAR_ENGINE")"
+SWIFTBAR_TEMPLATE="${SWIFTBAR_INVALID_HEADER#"Skin ? | templateImage="}"
+case "$SWIFTBAR_TEMPLATE" in
+  iVBORw0KGgo*) ;;
+  *) printf 'SwiftBar error status is missing the DreamSkin template image.\n' >&2; exit 1 ;;
+esac
+[ "$SWIFTBAR_MISSING_HEADER" = "Skin ? | templateImage=$SWIFTBAR_TEMPLATE" ] &&
+  [ "$SWIFTBAR_ACTIVE_HEADER" = "Skin ON | templateImage=$SWIFTBAR_TEMPLATE" ] \
+  || { printf 'SwiftBar statuses use different DreamSkin template images.\n' >&2; exit 1; }
 
 # Standalone archives flatten macos/ to their root. Prompt guides and NOTICE
 # must describe that layout and must not claim that Windows assets are bundled.

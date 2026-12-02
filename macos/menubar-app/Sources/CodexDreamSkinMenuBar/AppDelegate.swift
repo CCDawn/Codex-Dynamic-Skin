@@ -205,25 +205,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     menu.autoenablesItems = false
     statusItem.menu = menu
     guard let button = statusItem.button else { return }
-    // 菜单栏模板剪影：与 dreamskin.cc favicon 同源的品牌 mark
-    // （圆角方描边 + 墨色对角半区）。模板图仅黑 + 透明，青点在
-    // 此尺寸下省略，避免糊成噪点。
+    // Use the two light trails from dreamskin-mark.svg as a monochrome template.
     let mark = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
-      let inset = rect.insetBy(dx: 1, dy: 1)
-      let rounded = NSBezierPath(roundedRect: inset, xRadius: 5.2, yRadius: 5.2)
-      NSColor.black.setStroke()
-      rounded.lineWidth = 1.4
-      rounded.stroke()
-      NSGraphicsContext.current?.saveGraphicsState()
-      rounded.addClip()
-      let diagonal = NSBezierPath()
-      diagonal.move(to: NSPoint(x: inset.minX, y: inset.maxY))
-      diagonal.line(to: NSPoint(x: inset.maxX, y: inset.minY))
-      diagonal.line(to: NSPoint(x: inset.maxX, y: inset.maxY))
-      diagonal.close()
+      func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+        NSPoint(x: rect.minX + (x - 3) * rect.width / 27,
+                y: rect.minY + (y - 3) * rect.height / 27)
+      }
+      let light = NSBezierPath()
+      light.move(to: point(4.3, 24.1))
+      light.curve(to: point(16.5, 12), controlPoint1: point(10.4, 22), controlPoint2: point(10.4, 14.2))
+      light.curve(to: point(27.7, 5.4), controlPoint1: point(19.9, 10.8), controlPoint2: point(24.6, 11.8))
+      light.curve(to: point(17.7, 17.2), controlPoint1: point(26.7, 12.5), controlPoint2: point(23.7, 16.4))
+      light.curve(to: point(4.3, 24.1), controlPoint1: point(12, 18), controlPoint2: point(11.7, 23.7))
+      light.close()
+
+      let trail = NSBezierPath()
+      trail.move(to: point(5, 27.4))
+      trail.curve(to: point(18.6, 20.3), controlPoint1: point(11.8, 26.5), controlPoint2: point(13.4, 21))
+      trail.curve(to: point(26, 15.8), controlPoint1: point(22.1, 19.8), controlPoint2: point(24.4, 18))
+      trail.curve(to: point(18.3, 24.2), controlPoint1: point(24.9, 20.3), controlPoint2: point(22.4, 23))
+      trail.curve(to: point(5, 27.4), controlPoint1: point(13.7, 25.5), controlPoint2: point(10.6, 29.3))
+      trail.close()
       NSColor.black.setFill()
-      diagonal.fill()
-      NSGraphicsContext.current?.restoreGraphicsState()
+      light.fill()
+      trail.fill()
       return true
     }
     mark.isTemplate = true

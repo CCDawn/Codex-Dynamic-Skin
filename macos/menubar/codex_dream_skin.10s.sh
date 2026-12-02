@@ -10,6 +10,14 @@
 
 set +e
 
+# 18 px black-and-transparent DreamSkin silhouette, matching the native status item.
+# Embed the PNG so the plugin can still show it when the engine is missing.
+DREAMSKIN_TEMPLATE='iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAA5UlEQVR4AczR2RHCMAwEUENjQGVAZVAaep5R0OQiHB9kspYt7a7kZN9+9PyN0TEuBO3biW5hdA98bGSKweQdI0IgTjj3abYYIadQdAbaSyzXQH/XvhFBiju5LCYZTOTXjJjgjGGS0zi5ZHQuRN2BeBf5nKRyZv8agq6haSIDYNbiySvH9vnOTUSMQZzdiTVwXXDOGu5kIiSdmYgEcqCBM6G6OCAnQtBRF6RqopYCed9JzFyPaaTARFRgagp7OeYMRLkJ0khBZ2DgGmlAbI+ziGp0CBaYjBheGoSmv9WIARBDJ2xdHgAAAP//SlcZggAAAAZJREFUAwAo1zIl/VZPPAAAAABJRU5ErkJggg=='
+
+print_menu_bar_title() {
+  printf '%s | templateImage=%s\n' "$1" "$DREAMSKIN_TEMPLATE"
+}
+
 menu_text() {
   LC_ALL=C /usr/bin/printf '%s' "$1" \
     | LC_ALL=C /usr/bin/tr '\000-\037\177|' ' ' \
@@ -32,7 +40,7 @@ if [ ! -d "$ENGINE/scripts" ]; then
   [ -d "$HERE/../scripts" ] && ENGINE="$(cd "$HERE/.." && pwd -P)"
 fi
 if ! swiftbar_attribute_path_safe "$ENGINE"; then
-  echo "Skin ? | sfimage=paintpalette.fill"
+  print_menu_bar_title 'Skin ?'
   echo "---"
   echo "Engine path contains unsupported SwiftBar characters"
   exit 0
@@ -55,7 +63,7 @@ IMAGES_DIR="$STATE_ROOT/images"
 /bin/mkdir -p "$THEMES_ROOT" "$IMAGES_DIR" 2>/dev/null
 
 if [ ! -x "$START" ] && [ ! -x "$APPLY" ]; then
-  echo "Skin ? | sfimage=paintpalette.fill"
+  print_menu_bar_title 'Skin ?'
   echo "---"
   echo "Engine missing"
   exit 0
@@ -88,7 +96,7 @@ OPERATION_MESSAGE_MENU_LINE="$(menu_text "$OPERATION_MESSAGE_LINE")"
 BUSY="false"
 case "$OPERATION_LINE" in applying|pausing) BUSY="true" ;; esac
 
-echo "$TITLE | sfimage=paintpalette.fill"
+print_menu_bar_title "$TITLE"
 echo "---"
 if [ "$OPERATION_LINE" = "applying" ]; then
   /usr/bin/printf '%s\n' "正在应用: ${THEME_MENU_LINE:-(未设置)} | color=#3568a8"
