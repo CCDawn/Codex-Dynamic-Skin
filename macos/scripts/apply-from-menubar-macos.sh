@@ -152,6 +152,18 @@ if [ "$code" -eq 20 ]; then
   exit 0
 fi
 
+# Exit 21 is reserved for "Codex is showing its sign-in screen". The log tail
+# would only point at injector-error.log, which cannot help here. The message is
+# also written to stderr: the native menu bar app shows the last lines of this
+# script's output in its own failure alert, and would otherwise fall back to
+# "check that Codex is installed".
+if [ "$code" -eq 21 ]; then
+  alert "$(dreamskin_text login_required_alert)"
+  progress "$(dreamskin_text login_required)"
+  printf '%s\n' "$(dreamskin_text login_required_alert)" >&2
+  exit "$code"
+fi
+
 if [ "$code" -eq 0 ]; then
   progress "$(dreamskin_text apply_complete)"
   exit 0

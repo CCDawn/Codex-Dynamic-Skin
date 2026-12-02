@@ -60,6 +60,14 @@ dreamskin_text() {
     en:switching_theme) /usr/bin/printf '%s' 'Switching theme' ;;
     zh:apply_unconfirmed) /usr/bin/printf '%s' '应用失败，应用结果未确认' ;;
     en:apply_unconfirmed) /usr/bin/printf '%s' 'Apply failed; the result is unconfirmed' ;;
+    zh:login_required) /usr/bin/printf '%s' 'Codex 尚未登录，请先在 Codex 窗口中登录，再重新应用皮肤' ;;
+    en:login_required) /usr/bin/printf '%s' 'Codex is not signed in. Sign in inside the Codex window, then apply the skin again' ;;
+    zh:login_required_alert) /usr/bin/printf '%s' 'Codex 正停在登录页，暂时无法应用皮肤。
+
+请先在 Codex 窗口中登录，然后重新点「应用」。' ;;
+    en:login_required_alert) /usr/bin/printf '%s' 'Codex is showing its sign-in screen, so the skin cannot be applied yet.
+
+Sign in inside the Codex window, then click Apply again.' ;;
     zh:applying_skin) /usr/bin/printf '%s' '正在应用皮肤' ;;
     en:applying_skin) /usr/bin/printf '%s' 'Applying skin' ;;
     zh:cancelled_unchanged) /usr/bin/printf '%s' '操作已取消，原皮肤保持不变' ;;
