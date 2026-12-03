@@ -154,18 +154,18 @@ function Write-DreamSkinState {
   $script:stateWritten = $true
 }
 function Invoke-DreamSkinNative {
-  param([string]$FilePath, [object[]]$ArgumentList, [switch]$DiscardStderr)
+  param([string]$FilePath, [object[]]$ArgumentList, [switch]$DiscardStderr, [switch]$SeparateStderr)
   if ($ArgumentList -contains '--verify') {
     $script:verifyCalls += 1
-    return [pscustomobject]@{ ExitCode = 2; Output = @('{"pass":false}') }
+    return [pscustomobject]@{ ExitCode = 2; Output = @('{"pass":false}'); ErrorOutput = @() }
   }
   if ($ArgumentList -contains '--once') {
     $script:onceCalls += 1
-    return [pscustomobject]@{ ExitCode = 2; Output = @('{"mode":"once","targets":[]}') }
+    return [pscustomobject]@{ ExitCode = 2; Output = @('{"mode":"once","targets":[]}'); ErrorOutput = @() }
   }
   if ($ArgumentList -contains '--remove') {
     $script:removeCalls += 1
-    return [pscustomobject]@{ ExitCode = 0; Output = @() }
+    return [pscustomobject]@{ ExitCode = 0; Output = @(); ErrorOutput = @() }
   }
   throw 'The startup fixture received an unexpected native command.'
 }
