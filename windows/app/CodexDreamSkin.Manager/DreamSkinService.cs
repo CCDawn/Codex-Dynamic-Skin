@@ -29,9 +29,9 @@ internal sealed class DreamSkinService : IDisposable
     if (!status.WatcherRunning && status.CodexRunning)
     {
       if (ConfirmCodexRestart?.Invoke(
-          "Codex 需要重启一次以启用动态壁纸，未保存的输入可能丢失。现在重启吗？") != true)
+          ManagerLanguage.Text("Codex 需要重启一次以启用动态壁纸，未保存的输入可能丢失。现在重启吗？", "Codex must restart once to enable dynamic wallpapers. Unsaved input may be lost. Restart now?")) != true)
       {
-        throw new OperationCanceledException("已取消启动；Codex 未发生更改。");
+        throw new OperationCanceledException(ManagerLanguage.Text("已取消启动；Codex 未发生更改。", "Startup cancelled. Codex was not changed."));
       }
       arguments.Add("-RestartExisting");
     }
@@ -41,7 +41,7 @@ internal sealed class DreamSkinService : IDisposable
       cancellationToken,
       captureOutput: true,
       timeoutMilliseconds: PowerShellRunner.StartTimeoutMilliseconds);
-    result.ThrowIfFailed("启动 Codex 动态壁纸");
+    result.ThrowIfFailed(ManagerLanguage.Text("启动 Codex 动态壁纸", "Start Codex Dynamic Skin"));
   }
 
   public Task<bool> RestoreActiveSceneAsync(CancellationToken cancellationToken = default)
@@ -68,7 +68,7 @@ internal sealed class DreamSkinService : IDisposable
   {
     if (!File.Exists(path) || !WallpaperCatalog.IsSupported(path))
     {
-      throw new InvalidOperationException("请选择有效的 PNG、JPEG、WebP、MP4 或 WebM 文件。");
+      throw new InvalidOperationException(ManagerLanguage.Text("请选择有效的 PNG、JPEG、WebP、MP4 或 WebM 文件。", "Select a valid PNG, JPEG, WebP, MP4, or WebM file."));
     }
 
     await RunWallpaperChangeAsync(async () =>
@@ -79,7 +79,7 @@ internal sealed class DreamSkinService : IDisposable
         arguments.AddRange(new[] { "-FramingSourcePath", framingSourcePath });
       }
       var result = await ApplyNonSceneCommandAsync(
-        WithFraming(arguments, framing), "切换壁纸", cancellationToken);
+        WithFraming(arguments, framing), ManagerLanguage.Text("切换壁纸", "Switch wallpaper"), cancellationToken);
       if (!GetStatus().WatcherRunning)
       {
         await StartAsync(cancellationToken);
@@ -94,12 +94,12 @@ internal sealed class DreamSkinService : IDisposable
     var result = await RunManagerCommandAsync(
       new[] { "-Action", "ListWallpaperEngine" },
       cancellationToken);
-    result.ThrowIfFailed("读取 Wallpaper Engine 本地壁纸");
+    result.ThrowIfFailed(ManagerLanguage.Text("读取 Wallpaper Engine 本地壁纸", "Load local Wallpaper Engine wallpapers"));
     using var response = JsonDocument.Parse(result.StandardOutput);
     if (!response.RootElement.TryGetProperty("items", out var items) ||
         items.ValueKind != JsonValueKind.Array)
     {
-      throw new InvalidOperationException("Wallpaper Engine 壁纸列表响应无效。");
+      throw new InvalidOperationException(ManagerLanguage.Text("Wallpaper Engine 壁纸列表响应无效。", "The Wallpaper Engine wallpaper list response is invalid."));
     }
     return items.EnumerateArray().Select(ParseWallpaperEngineItem).ToArray();
   }
@@ -116,16 +116,16 @@ internal sealed class DreamSkinService : IDisposable
   {
     if (string.IsNullOrWhiteSpace(mediaPath))
     {
-      throw new ArgumentException("Wallpaper Engine 媒体路径不能为空。", nameof(mediaPath));
+      throw new ArgumentException(ManagerLanguage.Text("Wallpaper Engine 媒体路径不能为空。", "The Wallpaper Engine media path cannot be empty."), nameof(mediaPath));
     }
     return await RunWallpaperChangeAsync(async () =>
     {
-      const string operation = "应用 Wallpaper Engine 本地壁纸";
+      var operation = ManagerLanguage.Text("应用 Wallpaper Engine 本地壁纸", "Apply the local Wallpaper Engine wallpaper");
       ProcessResult result;
       if (string.Equals(Path.GetFileName(mediaPath), "scene.pkg", StringComparison.OrdinalIgnoreCase))
       {
         var scenePath = await ResolveScenePathAsync(new[] { "-Path", mediaPath }, cancellationToken)
-          ?? throw new InvalidOperationException("未找到 Wallpaper Engine 场景源。");
+          ?? throw new InvalidOperationException(ManagerLanguage.Text("未找到 Wallpaper Engine 场景源。", "The Wallpaper Engine scene source could not be found."));
         result = await ApplySceneStreamAsync(
           scenePath, WithFraming(new[] { "-Action", "UseSceneStream" }, framing), operation, cancellationToken);
       }
@@ -157,7 +157,7 @@ internal sealed class DreamSkinService : IDisposable
     string mediaPath, Exception origin, WallpaperFraming? framing, CancellationToken cancellationToken)
   {
     var previewPath = FindWallpaperEngineScenePreview(mediaPath)
-      ?? throw new InvalidOperationException($"{origin.Message}；也未找到可回退的静态预览图。", origin);
+      ?? throw new InvalidOperationException(ManagerLanguage.Text($"{origin.Message}；也未找到可回退的静态预览图。", $"{origin.Message} A fallback preview image could not be found."), origin);
     return ApplyWallpaperCoreAsync(previewPath, framing, cancellationToken, mediaPath);
   }
 
@@ -195,12 +195,12 @@ internal sealed class DreamSkinService : IDisposable
     CancellationToken cancellationToken = default)
   {
     var result = await RunManagerCommandAsync(new[] { "-Action", "ListThemes" }, cancellationToken);
-    result.ThrowIfFailed("读取已保存主题");
+    result.ThrowIfFailed(ManagerLanguage.Text("读取已保存主题", "Load saved themes"));
     using var response = JsonDocument.Parse(result.StandardOutput);
     if (!response.RootElement.TryGetProperty("themes", out var themes) ||
         themes.ValueKind != JsonValueKind.Array)
     {
-      throw new InvalidOperationException("主题列表响应无效。");
+      throw new InvalidOperationException(ManagerLanguage.Text("主题列表响应无效。", "The theme list response is invalid."));
     }
     return themes.EnumerateArray().Select(ParseSavedTheme).ToArray();
   }
@@ -211,13 +211,13 @@ internal sealed class DreamSkinService : IDisposable
   {
     if (string.IsNullOrWhiteSpace(name))
     {
-      throw new ArgumentException("主题名称不能为空。", nameof(name));
+      throw new ArgumentException(ManagerLanguage.Text("主题名称不能为空。", "The theme name cannot be empty."), nameof(name));
     }
     return await RunWallpaperChangeAsync(async () =>
     {
       var result = await RunManagerCommandAsync(
         new[] { "-Action", "SaveTheme", "-Name", name.Trim() }, cancellationToken);
-      result.ThrowIfFailed("保存当前主题");
+      result.ThrowIfFailed(ManagerLanguage.Text("保存当前主题", "Save the current theme"));
       return ParseThemeResult(result.StandardOutput);
     }, cancellationToken);
   }
@@ -234,11 +234,11 @@ internal sealed class DreamSkinService : IDisposable
   {
     if (string.IsNullOrWhiteSpace(themeId))
     {
-      throw new ArgumentException("主题标识不能为空。", nameof(themeId));
+      throw new ArgumentException(ManagerLanguage.Text("主题标识不能为空。", "The theme identifier cannot be empty."), nameof(themeId));
     }
     return await RunWallpaperChangeAsync(async () =>
     {
-      const string operation = "应用已保存主题";
+      var operation = ManagerLanguage.Text("应用已保存主题", "Apply the saved theme");
       var selection = new[] { "-ThemeId", themeId };
       var scenePath = await ResolveScenePathAsync(selection, cancellationToken);
       var arguments = WithFraming(new[] { "-Action", "UseTheme", "-ThemeId", themeId }, framing);
@@ -278,7 +278,7 @@ internal sealed class DreamSkinService : IDisposable
     string[] selection, CancellationToken cancellationToken)
   {
     var result = await RunManagerCommandAsync(new[] { "-Action", "GetFraming" }.Concat(selection), cancellationToken);
-    result.ThrowIfFailed("读取画面设置");
+    result.ThrowIfFailed(ManagerLanguage.Text("读取画面设置", "Load framing settings"));
     using var response = JsonDocument.Parse(result.StandardOutput);
     return WallpaperFraming.Read(response.RootElement);
   }
@@ -309,7 +309,7 @@ internal sealed class DreamSkinService : IDisposable
     {
       var result = await RunManagerCommandAsync(
         new[] { "-Action", "SetReveal", "-Percent", percent.ToString() }, cancellationToken);
-      result.ThrowIfFailed("调整壁纸透出程度");
+      result.ThrowIfFailed(ManagerLanguage.Text("调整壁纸透出程度", "Adjust wallpaper reveal"));
       return result;
     }, cancellationToken);
   }
@@ -330,7 +330,7 @@ internal sealed class DreamSkinService : IDisposable
     var themeId = await GetActiveThemeIdAsync(cancellationToken);
     if (string.IsNullOrWhiteSpace(themeId))
     {
-      throw new InvalidOperationException("当前没有已应用的动态壁纸主题，请先应用一个壁纸。");
+      throw new InvalidOperationException(ManagerLanguage.Text("当前没有已应用的动态壁纸主题，请先应用一个壁纸。", "Apply a wallpaper before adjusting its panel transparency."));
     }
     var preferencesPath = ThemePreferencesPath;
     JsonObject root;
@@ -436,7 +436,7 @@ internal sealed class DreamSkinService : IDisposable
       }
       var result = await RunManagerCommandAsync(
         new[] { "-Action", paused ? "Pause" : "Resume" }, cancellationToken);
-      result.ThrowIfFailed(paused ? "暂停皮肤" : "恢复皮肤");
+      result.ThrowIfFailed(paused ? ManagerLanguage.Text("暂停皮肤", "Pause the skin") : ManagerLanguage.Text("恢复皮肤", "Resume the skin"));
       if (paused)
       {
         await StopSceneStreamAsync();
@@ -453,9 +453,9 @@ internal sealed class DreamSkinService : IDisposable
       if (GetStatus().CodexRunning)
       {
         if (ConfirmCodexRestart?.Invoke(
-            "恢复官方外观将关闭 Codex、移除动态壁纸，然后重新打开官方应用。是否继续？") != true)
+            ManagerLanguage.Text("恢复官方外观将关闭 Codex、移除动态壁纸，然后重新打开官方应用。是否继续？", "Restoring the official appearance will close Codex, remove the wallpaper, and reopen the official app. Continue?")) != true)
         {
-          throw new OperationCanceledException("已取消恢复；Codex 未发生更改。");
+          throw new OperationCanceledException(ManagerLanguage.Text("已取消恢复；Codex 未发生更改。", "Restore cancelled. Codex was not changed."));
         }
         arguments.Add("-ForceRestart");
       }
@@ -464,7 +464,7 @@ internal sealed class DreamSkinService : IDisposable
         arguments,
         cancellationToken,
         timeoutMilliseconds: PowerShellRunner.RestoreTimeoutMilliseconds);
-      result.ThrowIfFailed("恢复 Codex 官方外观");
+      result.ThrowIfFailed(ManagerLanguage.Text("恢复 Codex 官方外观", "Restore the official Codex appearance"));
       await StopSceneStreamAsync();
       return result;
     }, cancellationToken);
@@ -524,6 +524,10 @@ internal sealed class DreamSkinService : IDisposable
             idElement.ValueKind == JsonValueKind.String)
         {
           activeThemeId = idElement.GetString();
+        }
+        if (activeTheme is not null)
+        {
+          activeTheme = ManagerLanguage.ThemeDisplayName(activeThemeId, activeTheme);
         }
         if (theme.RootElement.TryGetProperty("image", out var imageElement))
         {
@@ -620,7 +624,7 @@ internal sealed class DreamSkinService : IDisposable
     CancellationToken cancellationToken)
   {
     var result = await RunManagerCommandAsync(new[] { "-Action", "ResolveScene" }.Concat(selection), cancellationToken);
-    result.ThrowIfFailed("读取 Wallpaper Engine 场景来源");
+    result.ThrowIfFailed(ManagerLanguage.Text("读取 Wallpaper Engine 场景来源", "Load the Wallpaper Engine scene source"));
     using var response = JsonDocument.Parse(result.StandardOutput);
     var path = response.RootElement.GetProperty("scenePath");
     return path.ValueKind == JsonValueKind.Null ? null : path.GetString();
@@ -635,7 +639,7 @@ internal sealed class DreamSkinService : IDisposable
     }
     await ApplySceneStreamAsync(
       scenePath, new[] { "-Action", "UseSceneStream", "-RefreshActiveScene" },
-      "恢复 Wallpaper Engine 场景", cancellationToken);
+      ManagerLanguage.Text("恢复 Wallpaper Engine 场景", "Restore the Wallpaper Engine scene"), cancellationToken);
     return true;
   }
 
@@ -708,9 +712,10 @@ internal sealed class DreamSkinService : IDisposable
 
   private static SavedTheme ParseSavedTheme(JsonElement element)
   {
+    var id = RequireJsonString(element, "themeId", "id");
     return new SavedTheme(
-      RequireJsonString(element, "themeId", "id"),
-      RequireJsonString(element, "name"),
+      id,
+      ManagerLanguage.ThemeDisplayName(id, RequireJsonString(element, "name")),
       ParseWallpaperKind(RequireJsonString(element, "mediaType")));
   }
 
@@ -719,7 +724,7 @@ internal sealed class DreamSkinService : IDisposable
     if (!element.TryGetProperty("length", out var lengthElement) || !lengthElement.TryGetInt64(out var length) ||
         length < 1)
     {
-      throw new InvalidOperationException("Wallpaper Engine 条目缺少有效的媒体大小。");
+      throw new InvalidOperationException(ManagerLanguage.Text("Wallpaper Engine 条目缺少有效的媒体大小。", "The Wallpaper Engine item has an invalid media size."));
     }
     return new WallpaperEngineItem(
       RequireJsonString(element, "workshopId"),
@@ -747,7 +752,7 @@ internal sealed class DreamSkinService : IDisposable
     {
       return value.GetString()!;
     }
-    throw new InvalidOperationException($"主题响应缺少有效字段：{property}。");
+    throw new InvalidOperationException(ManagerLanguage.Text($"主题响应缺少有效字段：{property}。", $"The theme response is missing a valid field: {property}."));
   }
 
   private static WallpaperKind ParseWallpaperKind(string mediaType) =>
@@ -757,7 +762,7 @@ internal sealed class DreamSkinService : IDisposable
         ? WallpaperKind.Scene
       : mediaType.Equals("image", StringComparison.OrdinalIgnoreCase)
         ? WallpaperKind.Image
-        : throw new InvalidOperationException($"主题响应包含未知媒体类型：{mediaType}。");
+        : throw new InvalidOperationException(ManagerLanguage.Text($"主题响应包含未知媒体类型：{mediaType}。", $"The theme response contains an unknown media type: {mediaType}."));
 
   private static bool IsAnyProcessRunning(string processName)
   {

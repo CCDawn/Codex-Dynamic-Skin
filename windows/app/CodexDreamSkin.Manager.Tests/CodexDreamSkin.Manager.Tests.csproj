@@ -9,6 +9,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../shared/ManagerLanguage.cs" Link="ManagerLanguage.cs" />
     <Compile Include="../CodexDreamSkin.Manager/GlobalUsings.cs" Link="GlobalUsings.cs" />
     <Compile Include="../CodexDreamSkin.Manager/ManagerLayout.cs" Link="ManagerLayout.cs" />
     <Compile Include="../CodexDreamSkin.Manager/Models.cs" Link="Models.cs" />

@@ -45,7 +45,7 @@ internal sealed class SceneStreamHost : IDisposable
     {
       if (!process.Start())
       {
-        throw new InvalidOperationException("场景渲染器未能启动。");
+        throw new InvalidOperationException(ManagerLanguage.Text("场景渲染器未能启动。", "Could not start the scene renderer."));
       }
       _process = process;
       var errorLines = new Queue<string>();
@@ -82,9 +82,9 @@ internal sealed class SceneStreamHost : IDisposable
         var error = SnapshotErrorLines(errorLines, errorLock);
         if (string.IsNullOrWhiteSpace(error))
         {
-          error = "场景渲染器未在 30 秒内提供有效的回环流。";
+          error = ManagerLanguage.Text("场景渲染器未在 30 秒内提供有效的回环流。", "The scene renderer did not provide a valid loopback stream within 30 seconds.");
         }
-        throw new InvalidOperationException($"场景渲染器启动失败：{error.Trim()}");
+        throw new InvalidOperationException(ManagerLanguage.Text($"场景渲染器启动失败：{error.Trim()}", $"Could not start the scene renderer: {error.Trim()}"));
       }
       await ValidateStreamLivenessAsync(streamUrl, cancellationToken);
       _ = DrainAsync(process.StandardOutput);
@@ -108,18 +108,18 @@ internal sealed class SceneStreamHost : IDisposable
     if (!File.Exists(fullScenePath) ||
         !Path.GetFileName(fullScenePath).Equals("scene.pkg", StringComparison.OrdinalIgnoreCase))
     {
-      throw new InvalidOperationException("Wallpaper Engine 场景文件无效。");
+      throw new InvalidOperationException(ManagerLanguage.Text("Wallpaper Engine 场景文件无效。", "The Wallpaper Engine scene file is invalid."));
     }
     var projectDirectory = Path.GetDirectoryName(fullScenePath)
-      ?? throw new InvalidOperationException("Wallpaper Engine 场景目录无效。");
+      ?? throw new InvalidOperationException(ManagerLanguage.Text("Wallpaper Engine 场景目录无效。", "The Wallpaper Engine scene directory is invalid."));
     var workshopRoot = Directory.GetParent(projectDirectory)?.FullName
-      ?? throw new InvalidOperationException("Wallpaper Engine Workshop 目录无效。");
+      ?? throw new InvalidOperationException(ManagerLanguage.Text("Wallpaper Engine Workshop 目录无效。", "The Wallpaper Engine Workshop directory is invalid."));
     if (!Path.GetFileName(projectDirectory).All(char.IsDigit) ||
         !workshopRoot.EndsWith(
           Path.Combine("steamapps", "workshop", "content", "431960"),
           StringComparison.OrdinalIgnoreCase))
     {
-      throw new InvalidOperationException("场景文件不在受支持的 Wallpaper Engine Workshop 目录中。");
+      throw new InvalidOperationException(ManagerLanguage.Text("场景文件不在受支持的 Wallpaper Engine Workshop 目录中。", "The scene file is outside a supported Wallpaper Engine Workshop directory."));
     }
 
     var steamApps = Directory.GetParent(
@@ -133,7 +133,7 @@ internal sealed class SceneStreamHost : IDisposable
     if (string.IsNullOrWhiteSpace(assetsPath) || !Directory.Exists(assetsPath) ||
         !Directory.EnumerateDirectories(assetsPath).Any())
     {
-      throw new InvalidOperationException("未找到 Wallpaper Engine assets 目录，请确认 Wallpaper Engine 已安装。");
+      throw new InvalidOperationException(ManagerLanguage.Text("未找到 Wallpaper Engine assets 目录，请确认 Wallpaper Engine 已安装。", "The Wallpaper Engine assets directory could not be found. Check that Wallpaper Engine is installed."));
     }
 
     var startInfo = new ProcessStartInfo
@@ -243,33 +243,33 @@ internal sealed class SceneStreamHost : IDisposable
           response.StatusCode != HttpStatusCode.PartialContent)
       {
         throw new InvalidOperationException(
-          $"场景流不可用：回环流服务返回了 HTTP {(int)response.StatusCode}。");
+          ManagerLanguage.Text($"场景流不可用：回环流服务返回了 HTTP {(int)response.StatusCode}。", $"The scene stream is unavailable. The loopback server returned HTTP {(int)response.StatusCode}."));
       }
       await using var payload = await response.Content.ReadAsStreamAsync(timeout.Token);
       receivedBytes = await payload.ReadAsync(new byte[1024], timeout.Token);
     }
     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
     {
-      throw new InvalidOperationException("场景流不可用：回环流服务未在 5 秒内返回数据。");
+      throw new InvalidOperationException(ManagerLanguage.Text("场景流不可用：回环流服务未在 5 秒内返回数据。", "The scene stream is unavailable. The loopback server did not return data within 5 seconds."));
     }
     catch (HttpRequestException exception)
     {
-      throw new InvalidOperationException($"场景流不可用：回环流服务无响应（{exception.Message}）。");
+      throw new InvalidOperationException(ManagerLanguage.Text($"场景流不可用：回环流服务无响应（{exception.Message}）。", $"The scene stream is unavailable. The loopback server did not respond ({exception.Message})."));
     }
     catch (IOException exception)
     {
-      throw new InvalidOperationException($"场景流不可用：回环流数据读取失败（{exception.Message}）。");
+      throw new InvalidOperationException(ManagerLanguage.Text($"场景流不可用：回环流数据读取失败（{exception.Message}）。", $"Could not read data from the loopback scene stream ({exception.Message})."));
     }
     if (receivedBytes < 1)
     {
-      throw new InvalidOperationException("场景流不可用：回环流服务未返回任何视频数据。");
+      throw new InvalidOperationException(ManagerLanguage.Text("场景流不可用：回环流服务未返回任何视频数据。", "The scene stream is unavailable. The loopback server did not return any video data."));
     }
     await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
     var currentLength = GetStreamFileLength();
     if (currentLength <= 0 || currentLength <= readyLength)
     {
       throw new InvalidOperationException(
-        "场景渲染器已就绪但未产出任何视频数据，可能 Wallpaper Engine 安装不完整。");
+        ManagerLanguage.Text("场景渲染器已就绪但未产出任何视频数据，可能 Wallpaper Engine 安装不完整。", "The scene renderer was ready, but produced no video data. The Wallpaper Engine installation may be incomplete."));
     }
   }
 
@@ -297,18 +297,20 @@ internal sealed class SceneStreamHost : IDisposable
   private static string ResolveViewerPath(string stateRoot)
   {
     var configured = Environment.GetEnvironmentVariable("CODEX_DREAM_SKIN_SCENE_VIEWER");
+    var stateViewerDirectory = Path.Combine(stateRoot, "scene-runtime");
     var candidates = new[]
     {
       configured,
-      Path.Combine(stateRoot, "scene-runtime", "SceneViewer.exe"),
+      Path.Combine(stateViewerDirectory, "SceneViewer.exe"),
       Path.Combine(AppContext.BaseDirectory, "scene-runtime", "SceneViewer.exe"),
     };
     var viewerPath = candidates.FirstOrDefault(path =>
       path is not null && !string.IsNullOrWhiteSpace(path) && File.Exists(Path.GetFullPath(path)));
     return viewerPath is null
       ? throw new InvalidOperationException(
-        "未安装场景渲染侧车。请将 SceneViewer.exe 放到 " +
-        Path.Combine(stateRoot, "scene-runtime") + "。")
+        ManagerLanguage.Text(
+          $"未安装场景渲染侧车。请将 SceneViewer.exe 放到 {stateViewerDirectory}。",
+          $"The scene renderer is missing. Place SceneViewer.exe in {stateViewerDirectory}."))
       : Path.GetFullPath(viewerPath);
   }
 

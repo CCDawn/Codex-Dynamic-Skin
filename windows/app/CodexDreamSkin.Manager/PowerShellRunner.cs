@@ -14,8 +14,10 @@ internal sealed record ProcessResult(int ExitCode, string StandardOutput, string
       return;
     }
 
-    var detail = string.IsNullOrWhiteSpace(StandardError) ? StandardOutput : StandardError;
-    throw new InvalidOperationException($"{operation}失败（{ExitCode}）：{Tail(detail)}");
+    var detail = Tail(string.IsNullOrWhiteSpace(StandardError) ? StandardOutput : StandardError);
+    throw new InvalidOperationException(ManagerLanguage.Text(
+      $"{operation}失败（{ExitCode}）：{detail}",
+      $"{operation} failed (exit code {ExitCode}): {detail}"));
   }
 
   internal static string Tail(string text)
@@ -76,7 +78,9 @@ internal sealed class PowerShellRunner
       "powershell.exe");
     if (!File.Exists(_powershellPath))
     {
-      throw new FileNotFoundException("找不到 Windows PowerShell 5.1。", _powershellPath);
+      throw new FileNotFoundException(
+        ManagerLanguage.Text("找不到 Windows PowerShell 5.1。", "Windows PowerShell 5.1 could not be found."),
+        _powershellPath);
     }
   }
 
@@ -111,6 +115,7 @@ internal sealed class PowerShellRunner
       startInfo.ArgumentList.Add(argument);
     }
 
+    startInfo.Environment["DREAMSKIN_LANG"] = ManagerLanguage.EnvironmentValue;
     var nodeDirectory = Path.GetDirectoryName(_runtime.NodePath)!;
     startInfo.Environment["PATH"] = nodeDirectory + Path.PathSeparator +
       (startInfo.Environment.TryGetValue("PATH", out var path) ? path : Environment.GetEnvironmentVariable("PATH"));
@@ -146,10 +151,12 @@ internal sealed class PowerShellRunner
     {
       await KillProcessTreeAsync(process).ConfigureAwait(false);
       await AwaitDrain(outputTask, errorTask).ConfigureAwait(false);
-      throw new InvalidOperationException(
-        $"powershell 未在 {TimeSpan.FromMilliseconds(timeoutMilliseconds).TotalSeconds:0} 秒内退出，已强制结束。"
-        + $" stdout 尾部：{ProcessResult.Tail(outputBuffer.ToString())}"
-        + $" stderr 尾部：{ProcessResult.Tail(errorBuffer.ToString())}");
+      var timeoutSeconds = TimeSpan.FromMilliseconds(timeoutMilliseconds).TotalSeconds;
+      var stdout = ProcessResult.Tail(outputBuffer.ToString());
+      var stderr = ProcessResult.Tail(errorBuffer.ToString());
+      throw new InvalidOperationException(ManagerLanguage.Text(
+        $"PowerShell 未在 {timeoutSeconds:0} 秒内退出，已强制结束。 stdout 尾部：{stdout} stderr 尾部：{stderr}",
+        $"PowerShell was stopped after it failed to exit within {timeoutSeconds:0} seconds. End of stdout: {stdout} End of stderr: {stderr}"));
     }
 
     // The child exited; its streams normally reach EOF immediately. If some

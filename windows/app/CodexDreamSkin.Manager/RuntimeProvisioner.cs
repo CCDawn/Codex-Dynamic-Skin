@@ -81,7 +81,7 @@ internal sealed class RuntimeProvisioner
       var path = Path.Combine(RuntimeRoot, relativePath);
       if (!File.Exists(path) || new FileInfo(path).Length == 0)
       {
-        throw new InvalidOperationException($"嵌入运行时文件缺失：{relativePath}");
+        throw new InvalidOperationException(ManagerLanguage.Text($"嵌入运行时文件缺失：{relativePath}", $"Missing embedded runtime file: {relativePath}"));
       }
     }
   }
@@ -89,10 +89,10 @@ internal sealed class RuntimeProvisioner
   private void ExtractAtomically(string resourceName, string destination)
   {
     using var resource = _assembly.GetManifestResourceStream(resourceName)
-      ?? throw new InvalidOperationException($"EXE 缺少嵌入资源：{resourceName}");
+      ?? throw new InvalidOperationException(ManagerLanguage.Text($"EXE 缺少嵌入资源：{resourceName}", $"The executable is missing an embedded resource: {resourceName}"));
 
     var directory = Path.GetDirectoryName(destination)
-      ?? throw new InvalidOperationException("嵌入资源目标目录无效。");
+      ?? throw new InvalidOperationException(ManagerLanguage.Text("嵌入资源目标目录无效。", "The destination directory for embedded resources is invalid."));
     EnsureSafeDirectory(directory, StateRoot);
 
     if (File.Exists(destination) && StreamsMatch(resource, destination))
@@ -155,7 +155,7 @@ internal sealed class RuntimeProvisioner
     if (!fullPath.Equals(fullRoot, StringComparison.OrdinalIgnoreCase) &&
         !fullPath.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
     {
-      throw new InvalidOperationException($"运行时目录越过受管根目录：{fullPath}");
+      throw new InvalidOperationException(ManagerLanguage.Text($"运行时目录越过受管根目录：{fullPath}", $"The runtime directory is outside the managed root: {fullPath}"));
     }
 
     var current = fullPath;
@@ -166,7 +166,7 @@ internal sealed class RuntimeProvisioner
         var attributes = File.GetAttributes(current);
         if ((attributes & FileAttributes.ReparsePoint) != 0)
         {
-          throw new InvalidOperationException($"运行时目录包含重解析点：{current}");
+          throw new InvalidOperationException(ManagerLanguage.Text($"运行时目录包含重解析点：{current}", $"The runtime directory contains a reparse point: {current}"));
         }
       }
 

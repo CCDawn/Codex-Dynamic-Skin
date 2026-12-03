@@ -4,7 +4,8 @@ param(
   [switch]$LaunchTray,
   [switch]$ShowWindow,
   [switch]$Uninstall,
-  [switch]$Silent
+  [switch]$Silent,
+  [ValidateSet('en-US', 'zh-CN')][string]$SetupLanguage
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,10 +13,52 @@ $payloadRoot = Join-Path $PSScriptRoot 'payload'
 $payloadScripts = Join-Path $payloadRoot 'scripts'
 $commonPath = Join-Path $payloadScripts 'common-windows.ps1'
 $themePath = Join-Path $payloadScripts 'theme-windows.ps1'
+$localizationPath = Join-Path $payloadScripts 'localization-windows.ps1'
 $stateRoot = Join-Path $env:LOCALAPPDATA 'CodexDreamSkin'
 $startupShortcut = Join-Path ([Environment]::GetFolderPath('Startup')) 'Codex 动态壁纸.lnk'
 $legacyStartupShortcut = Join-Path ([Environment]::GetFolderPath('Startup')) 'Codex Dream Skin.lnk'
 $managerMaintenance = $null
+
+$bootstrapLanguage = if ($SetupLanguage) {
+  $SetupLanguage
+} elseif ([System.Globalization.CultureInfo]::CurrentUICulture.Name -match '^zh(?:-|$)') {
+  'zh-CN'
+} else {
+  'en-US'
+}
+
+$bootstrapMessages = @{
+  'en-US' = @{
+    Title = 'Codex Dynamic Skin'
+    SetupTitle = 'Codex Dynamic Skin Setup'
+    CloseCodex = 'Close Codex before installing or updating Codex Dynamic Skin.'
+    RetrySetup = 'Codex is currently running. Close it, then click Retry to continue setup.'
+    SetupCancelled = 'Setup was cancelled because Codex is still running.'
+    InvalidAction = 'Choose exactly one installer bootstrap action.'
+    IncompletePayload = 'The installer payload is incomplete. Download Setup.exe again.'
+    MissingRestoreEngine = 'The installed restore engine is missing. Reinstall Codex Dynamic Skin, then uninstall again so Codex can be restored safely.'
+    MissingNode = 'The installer payload is missing its bundled Node.js runtime. Download Setup.exe again.'
+    InvalidPayloadVersion = 'The installer payload version is invalid ({0}). Download Setup.exe again.'
+    NewerVersionInstalled = 'A newer Codex Dynamic Skin v{0} is already installed. Download that version or newer instead of downgrading to v{1}.'
+    IncompleteRuntime = 'Runtime installation did not commit a complete managed engine.'
+    MissingManager = 'The wallpaper manager is missing. Reinstall Codex Dynamic Skin.'
+  }
+  'zh-CN' = @{
+    Title = 'Codex 动态壁纸'
+    SetupTitle = 'Codex 动态壁纸安装程序'
+    CloseCodex = '请先关闭 Codex，再安装或更新 Codex 动态壁纸。'
+    RetrySetup = 'Codex 正在运行。请先关闭 Codex，再点击“重试”继续安装。'
+    SetupCancelled = 'Codex 仍在运行，安装已取消。'
+    InvalidAction = '只能选择一项安装程序操作。'
+    IncompletePayload = '安装包不完整。请重新下载 Setup.exe。'
+    MissingRestoreEngine = '缺少已安装的恢复引擎。请重新安装 Codex 动态壁纸后再卸载，以便安全恢复 Codex。'
+    MissingNode = '安装包缺少内置的 Node.js 运行时。请重新下载 Setup.exe。'
+    InvalidPayloadVersion = '安装包版本无效（{0}）。请重新下载 Setup.exe。'
+    NewerVersionInstalled = '已安装较新的 Codex 动态壁纸 v{0}。请下载该版本或更新版本，避免降级到 v{1}。'
+    IncompleteRuntime = '运行时安装未能写入完整的受管引擎。'
+    MissingManager = '缺少壁纸管理器。请重新安装 Codex 动态壁纸。'
+  }
+}
 
 function Show-DreamSkinBootstrapMessage {
   param(
@@ -31,7 +74,7 @@ function Show-DreamSkinBootstrapMessage {
   }
   [void][System.Windows.Forms.MessageBox]::Show(
     $Message,
-    'Codex 动态壁纸',
+    $bootstrapMessages[$bootstrapLanguage].Title,
     [System.Windows.Forms.MessageBoxButtons]::OK,
     $icon
   )
@@ -42,27 +85,31 @@ function Wait-DreamSkinCodexClosedForSetup {
     $registered = @(Get-DreamSkinRegisteredCodexInstalls)
     $running = @($registered | Where-Object { (Get-DreamSkinCodexProcesses -Codex $_).Count -gt 0 })
     if ($running.Count -eq 0) { return }
-    if ($Silent) { throw 'Close Codex before installing or updating Codex Dynamic Skin.' }
+    if ($Silent) { throw $bootstrapMessages[$bootstrapLanguage].CloseCodex }
     Add-Type -AssemblyName System.Windows.Forms
     $choice = [System.Windows.Forms.MessageBox]::Show(
-      'Codex is currently running. Close it, then click Retry to continue setup.',
-      'Codex 动态壁纸 安装程序',
+      $bootstrapMessages[$bootstrapLanguage].RetrySetup,
+      $bootstrapMessages[$bootstrapLanguage].SetupTitle,
       [System.Windows.Forms.MessageBoxButtons]::RetryCancel,
       [System.Windows.Forms.MessageBoxIcon]::Information
     )
     if ($choice -ne [System.Windows.Forms.DialogResult]::Retry) {
-      throw 'Setup was cancelled because Codex is still running.'
+      throw $bootstrapMessages[$bootstrapLanguage].SetupCancelled
     }
   }
 }
 
 try {
+  if (-not $SetupLanguage -and (Test-Path -LiteralPath $localizationPath -PathType Leaf)) {
+    . $localizationPath
+    $bootstrapLanguage = Resolve-DreamSkinLanguage -StateRoot $stateRoot
+  }
   if ($Install -and ($LaunchTray -or $Uninstall)) {
-    throw 'Choose exactly one installer bootstrap action.'
+    throw $bootstrapMessages[$bootstrapLanguage].InvalidAction
   }
   if (-not (Test-Path -LiteralPath $commonPath -PathType Leaf) -or
     -not (Test-Path -LiteralPath $themePath -PathType Leaf)) {
-    throw 'The installer payload is incomplete.'
+    throw $bootstrapMessages[$bootstrapLanguage].IncompletePayload
   }
   . $commonPath
   . $themePath
@@ -75,7 +122,7 @@ try {
     $restoreRequired = (Test-Path -LiteralPath $engine.Root -PathType Container) -or
       (Test-Path -LiteralPath (Join-Path $stateRoot 'config.before-dream-skin.toml') -PathType Leaf)
     if ($restoreRequired -and -not (Test-Path -LiteralPath $engine.Restore -PathType Leaf)) {
-      throw 'The installed restore engine is missing. Reinstall Codex Dynamic Skin, then uninstall again so Codex can be restored safely.'
+      throw $bootstrapMessages[$bootstrapLanguage].MissingRestoreEngine
     }
     if ($restoreRequired) {
       $restoreParameters = @{
@@ -100,18 +147,18 @@ try {
   $payloadNodeLicense = Join-Path $payloadRoot 'runtime\node\LICENSE'
   if (-not (Test-Path -LiteralPath $payloadNode -PathType Leaf) -or
     -not (Test-Path -LiteralPath $payloadNodeLicense -PathType Leaf)) {
-    throw 'The installer payload is missing its bundled Node.js runtime. Re-download Setup.exe.'
+    throw $bootstrapMessages[$bootstrapLanguage].MissingNode
   }
   $payloadVersion = ([System.IO.File]::ReadAllText((Join-Path $payloadRoot 'VERSION'))).Trim()
   if ($payloadVersion -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
-    throw "The installer payload version is invalid: $payloadVersion"
+    throw ($bootstrapMessages[$bootstrapLanguage].InvalidPayloadVersion -f $payloadVersion)
   }
   $installedVersion = if (Test-Path -LiteralPath $engine.Version -PathType Leaf) {
     ([System.IO.File]::ReadAllText($engine.Version)).Trim()
   } else { '' }
   if ($installedVersion -cmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' -and
     ([version]$installedVersion) -gt ([version]$payloadVersion)) {
-    throw "A newer Codex Dynamic Skin v$installedVersion is already installed. Download that version or newer instead of downgrading to v$payloadVersion."
+    throw ($bootstrapMessages[$bootstrapLanguage].NewerVersionInstalled -f $installedVersion, $payloadVersion)
   }
   $backupExists = Test-Path -LiteralPath (Join-Path $stateRoot 'config.before-dream-skin.toml') -PathType Leaf
   $requiredEngineFiles = @(
@@ -169,21 +216,21 @@ try {
     })
     if ($committedVersion -cne $payloadVersion -or $missingEngineFiles.Count -gt 0 -or
       -not (Test-Path -LiteralPath (Join-Path $stateRoot 'config.before-dream-skin.toml') -PathType Leaf)) {
-      throw 'Runtime installation did not commit a complete managed engine.'
+      throw $bootstrapMessages[$bootstrapLanguage].IncompleteRuntime
     }
   }
 
   if ($LaunchTray) {
-  $managerPath = Join-Path (Join-Path (Split-Path -Parent $PSCommandPath) 'payload') 'CodexDreamSkinManager.exe'
-  if (-not (Test-Path -LiteralPath $managerPath -PathType Leaf)) {
-    throw 'The wallpaper manager is missing. Reinstall Codex Dynamic Skin.'
+    $managerPath = Join-Path $payloadRoot 'CodexDreamSkinManager.exe'
+    if (-not (Test-Path -LiteralPath $managerPath -PathType Leaf)) {
+      throw $bootstrapMessages[$bootstrapLanguage].MissingManager
+    }
+    if ($ShowWindow) {
+      Start-Process -FilePath $managerPath | Out-Null
+    } else {
+      Start-Process -FilePath $managerPath -ArgumentList '--minimized' | Out-Null
+    }
   }
-  if ($ShowWindow) {
-    Start-Process -FilePath $managerPath | Out-Null
-  } else {
-    Start-Process -FilePath $managerPath -ArgumentList '--minimized' | Out-Null
-  }
-}
 } catch {
   Show-DreamSkinBootstrapMessage -Message $_.Exception.Message -Kind Error
   Write-Error $_

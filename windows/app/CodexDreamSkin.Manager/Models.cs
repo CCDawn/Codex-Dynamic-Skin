@@ -36,9 +36,9 @@ internal sealed record WallpaperItem(
 {
   public string TypeLabel => Kind switch
   {
-    WallpaperKind.Video => "动态壁纸",
-    WallpaperKind.Scene => "场景壁纸",
-    _ => "静态壁纸",
+    WallpaperKind.Video => ManagerLanguage.Text("动态壁纸", "Video wallpaper"),
+    WallpaperKind.Scene => ManagerLanguage.Text("场景壁纸", "Scene wallpaper"),
+    _ => ManagerLanguage.Text("静态壁纸", "Static wallpaper"),
   };
   public string SourceLabel => Source == WallpaperSource.WallpaperEngine
     ? $"Wallpaper Engine · {TypeLabel}"
@@ -52,9 +52,9 @@ internal sealed record SavedTheme(string Id, string Name, WallpaperKind Kind)
 {
   public string TypeLabel => Kind switch
   {
-    WallpaperKind.Video => "动态壁纸",
-    WallpaperKind.Scene => "场景壁纸",
-    _ => "静态壁纸",
+    WallpaperKind.Video => ManagerLanguage.Text("动态壁纸", "Video wallpaper"),
+    WallpaperKind.Scene => ManagerLanguage.Text("场景壁纸", "Scene wallpaper"),
+    _ => ManagerLanguage.Text("静态壁纸", "Static wallpaper"),
   };
 
   public override string ToString() => $"{Name} · {TypeLabel}";
@@ -72,9 +72,9 @@ internal sealed record WallpaperEngineItem(
 {
   public string TypeLabel => Kind switch
   {
-    WallpaperKind.Video => "动态壁纸",
-    WallpaperKind.Scene => "场景壁纸",
-    _ => "静态壁纸",
+    WallpaperKind.Video => ManagerLanguage.Text("动态壁纸", "Video wallpaper"),
+    WallpaperKind.Scene => ManagerLanguage.Text("场景壁纸", "Scene wallpaper"),
+    _ => ManagerLanguage.Text("静态壁纸", "Static wallpaper"),
   };
 
   public string SizeLabel => Length >= 1024L * 1024L
@@ -96,21 +96,21 @@ internal sealed record DreamSkinStatus(
 {
   public string Summary => Paused
     ? CodexRunning
-      ? "Codex 已打开 · 壁纸已暂停"
-      : "Codex 未打开 · 壁纸已暂停"
+      ? ManagerLanguage.Text("Codex 已打开 · 壁纸已暂停", "Codex is open · Wallpaper paused")
+      : ManagerLanguage.Text("Codex 未打开 · 壁纸已暂停", "Codex is closed · Wallpaper paused")
     : WatcherRunning
       ? CodexRunning
-        ? "Codex 已连接 · 壁纸运行中"
-        : "Codex 未打开 · 壁纸服务运行中"
+        ? ManagerLanguage.Text("Codex 已连接 · 壁纸运行中", "Codex connected · Wallpaper running")
+        : ManagerLanguage.Text("Codex 未打开 · 壁纸服务运行中", "Codex is closed · Wallpaper service running")
       : CodexRunning
-        ? "Codex 已打开 · 壁纸未启动"
-        : "Codex 未打开 · 壁纸未启动";
+        ? ManagerLanguage.Text("Codex 已打开 · 壁纸未启动", "Codex is open · Wallpaper stopped")
+        : ManagerLanguage.Text("Codex 未打开 · 壁纸未启动", "Codex is closed · Wallpaper stopped");
 
   public string CurrentWallpaperLabel => !string.IsNullOrWhiteSpace(ActiveTheme)
     ? ActiveTheme
     : !string.IsNullOrWhiteSpace(MediaPath)
       ? Path.GetFileNameWithoutExtension(MediaPath)
-      : "未设置";
+      : ManagerLanguage.Text("未设置", "None selected");
 }
 
 internal sealed class AppSettings

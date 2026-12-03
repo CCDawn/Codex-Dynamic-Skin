@@ -17,11 +17,11 @@ internal static class AutoStartManager
   public static void SetEnabled(bool enabled)
   {
     using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath, true)
-      ?? throw new InvalidOperationException("无法打开当前用户启动项。");
+      ?? throw new InvalidOperationException(ManagerLanguage.Text("无法打开当前用户启动项。", "Could not open the current user's startup entries."));
     if (enabled)
     {
       var executable = Environment.ProcessPath
-        ?? throw new InvalidOperationException("无法确定管理器 EXE 路径。");
+        ?? throw new InvalidOperationException(ManagerLanguage.Text("无法确定管理器 EXE 路径。", "Could not resolve the manager executable path."));
       key.SetValue(ValueName, $"\"{executable}\" --minimized", RegistryValueKind.String);
     }
     else

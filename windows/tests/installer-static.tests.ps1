@@ -52,6 +52,13 @@ if ($definition.Contains('ssPostInstall')) {
   throw 'Installer initialization must not rely on non-fatal ssPostInstall exceptions.'
 }
 foreach ($requiredDefinition in @(
+  'AppId={{DCCDAF1A-9ACD-4AAB-B55B-DF17EB2CDA2E}',
+  'AppName={cm:ProductName}',
+  'AppVerName={cm:ProductName} {#AppVersion}',
+  'AppPublisher={cm:ProductPublisher}',
+  'UninstallDisplayName={cm:ProductName}',
+  'DefaultDirName={localappdata}\Programs\CodexDreamSkin',
+  'DefaultGroupName={#AppName}',
   'PrivilegesRequired=lowest',
   'ArchitecturesAllowed=x64compatible',
   'ChangesAssociations=yes',
@@ -59,22 +66,30 @@ foreach ($requiredDefinition in @(
   'Source: "{#StageRoot}\payload\*"',
   'DestDir: "{app}\payload"',
   'Flags: unchecked',
+  'GroupDescription: "{cm:AutoStartProgramGroupDescription}"',
+  'Description: "{cm:LaunchProgram,{cm:ProductName}}"',
   'Flags: nowait postinstall skipifsilent',
   'english.ConfirmUninstall=Uninstall will close Codex',
   'Name: "chinesesimplified"; MessagesFile: "{#StageRoot}\languages\ChineseSimplified.isl"',
   'chinesesimplified.ConfirmUninstall=',
+  'english.ProductName=Codex Dynamic Skin',
+  'chinesesimplified.ProductName=Codex 动态壁纸',
+  'english.BootstrapLanguage=en-US',
+  'chinesesimplified.BootstrapLanguage=zh-CN',
   '-ExecutionPolicy RemoteSigned',
+  "' -SetupLanguage ' + CustomMessage('BootstrapLanguage')",
   'procedure CurStepChanged(CurStep: TSetupStep);',
   "if CurStep <> ssInstall then",
   "ExtractTemporaryFiles('{tmp}\setup-bootstrap.ps1');",
   "ExtractTemporaryFiles('{tmp}\payload\*');",
   "RunBootstrap(TemporaryBootstrap, '-Install', WizardSilent, ExitCode)",
-  "RaiseException('Codex Dynamic Skin initialization could not be started.');",
+  "RaiseException(CustomMessage('InitializationStartFailed'));",
+  "RaiseException(FmtMessage(CustomMessage('InitializationFailed'), [IntToStr(ExitCode)]));",
   'procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);',
   'if CurUninstallStep <> usUninstall then',
   "RunBootstrap(ExpandConstant('{app}\setup-bootstrap.ps1'), '-Uninstall', True, ExitCode)",
-  "'Codex Dynamic Skin could not restore Codex (exit code ' +",
-  "IntToStr(ExitCode) + '). No installed files were removed.'",
+  "RaiseException(CustomMessage('RestorationStartFailed'));",
+  "RaiseException(FmtMessage(CustomMessage('RestorationFailed'), [IntToStr(ExitCode)]));",
   '[Registry]',
   'Root: HKCU; Subkey: "Software\Classes\dreamskin"',
   'ValueName: "URL Protocol"; ValueData: ""',
@@ -85,6 +100,25 @@ foreach ($requiredDefinition in @(
   if (-not $definition.Contains($requiredDefinition)) {
     throw "Inno Setup definition is missing a release safety contract: $requiredDefinition"
   }
+}
+foreach ($key in @(
+  'ProductName', 'ProductPublisher', 'BootstrapLanguage', 'StartupTaskDescription',
+  'InitializationStartFailed', 'InitializationFailed', 'RestorationStartFailed', 'RestorationFailed'
+)) {
+  foreach ($language in @('english', 'chinesesimplified')) {
+    $prefix = [regex]::Escape("$language.$key=")
+    $entries = [regex]::Matches($definition, "(?m)^$prefix([^\r\n]+)")
+    if ($entries.Count -ne 1) {
+      throw "Inno Setup must have one $language translation for $key."
+    }
+    if ($key -in @('InitializationFailed', 'RestorationFailed') -and
+      -not $entries[0].Groups[1].Value.Contains('%1')) {
+      throw "The $language $key translation must retain the bootstrap exit code."
+    }
+  }
+}
+if ($definition -match '(?m)^Filename: [^\r\n]*-LaunchTray -SetupLanguage') {
+  throw 'Launching the manager after setup must continue to follow the manager locale preference.'
 }
 if ($definition.Contains('Root: HKLM') -or
   $definition.Contains('dreamskin://apply?url=') -or
@@ -141,7 +175,7 @@ $runBootstrapIndex = $definition.IndexOf(
   [System.StringComparison]::Ordinal
 )
 $uninstallFailureIndex = $definition.LastIndexOf(
-  "'Codex Dynamic Skin could not restore Codex (exit code ' +",
+  "RaiseException(FmtMessage(CustomMessage('RestorationFailed'), [IntToStr(ExitCode)]));",
   [System.StringComparison]::Ordinal
 )
 if ($uninstallStepIndex -lt 0 -or $runBootstrapIndex -le $uninstallStepIndex -or
@@ -220,6 +254,21 @@ foreach ($requiredRepairContract in @(
 )) {
   if (-not $bootstrap.Contains($requiredRepairContract)) {
     throw "Installer same-version repair coverage is missing: $requiredRepairContract"
+  }
+}
+
+foreach ($binding in @(
+  "[ValidateSet('en-US', 'zh-CN')][string]`$SetupLanguage",
+  'Resolve-DreamSkinLanguage -StateRoot $stateRoot',
+  '$bootstrapMessages[$bootstrapLanguage].SetupTitle',
+  '$bootstrapMessages[$bootstrapLanguage].RetrySetup',
+  'Codex is currently running. Close it, then click Retry to continue setup.',
+  'Codex 正在运行。请先关闭 Codex，再点击“重试”继续安装。',
+  'Codex 动态壁纸.lnk',
+  'Codex Dream Skin.lnk'
+)) {
+  if (-not $bootstrap.Contains($binding)) {
+    throw "Installer bootstrap locale or startup compatibility contract is missing: $binding"
   }
 }
 
