@@ -5,7 +5,6 @@ namespace CodexDreamSkin.Manager;
 internal static class Program
 {
   private const string MutexName = @"Local\CodexDreamSkin.Manager";
-  private const string ProductName = "Codex 动态壁纸";
 
   [STAThread]
   private static int Main(string[] args)
@@ -22,8 +21,10 @@ internal static class Program
     if (!createdNew && !args.Contains("--self-test", StringComparer.OrdinalIgnoreCase))
     {
       MessageBox.Show(
-        $"{ProductName}已经在运行，请查看任务栏托盘。",
-        ProductName,
+        ManagerLanguage.Text(
+          "Codex 动态壁纸已经在运行，请查看任务栏托盘。",
+          "Codex Dynamic Skin is already running. Open it from the system tray."),
+        ManagerLanguage.ProductName,
         MessageBoxButtons.OK,
         MessageBoxIcon.Information);
       return 0;
@@ -40,9 +41,45 @@ internal static class Program
       }
 
       var settings = new SettingsStore();
-      var service = new DreamSkinService(runtime);
+      using var service = new DreamSkinService(runtime);
       var minimized = args.Contains("--minimized", StringComparer.OrdinalIgnoreCase);
-      Application.Run(new MainForm(service, settings, minimized));
+      Rectangle? previousBounds = null;
+      var previousState = FormWindowState.Normal;
+      var searchText = string.Empty;
+      string? selectedWallpaper = null;
+      while (true)
+      {
+        using var form = new MainForm(service, settings, minimized)
+        {
+          RestoreSceneOnShow = previousBounds is null,
+          SearchText = searchText,
+          InitialWallpaperPath = selectedWallpaper,
+        };
+        if (previousBounds is { } bounds)
+        {
+          form.StartPosition = FormStartPosition.Manual;
+          form.Bounds = bounds;
+          form.WindowState = previousState;
+        }
+        var reopenBounds = form.Bounds;
+        var reopenState = form.WindowState;
+        form.FormClosing += (_, _) =>
+        {
+          reopenState = form.WindowState;
+          reopenBounds = reopenState == FormWindowState.Normal ? form.Bounds : form.RestoreBounds;
+          searchText = form.SearchText;
+          selectedWallpaper = form.SelectedWallpaperPath;
+        };
+        Application.Run(form);
+        if (form.RequestedLanguage is not { } language)
+        {
+          break;
+        }
+        ManagerLanguage.RefreshSelection(language);
+        previousBounds = reopenBounds;
+        previousState = reopenState;
+        minimized = false;
+      }
       return 0;
     }
     catch (Exception exception)
@@ -62,8 +99,10 @@ internal static class Program
       }
 
       MessageBox.Show(
-        $"启动失败：{exception.Message}\r\n\r\n日志：{logPath}",
-        ProductName,
+        ManagerLanguage.Text(
+          $"启动失败：{exception.Message}\r\n\r\n日志：{logPath}",
+          $"Could not start: {exception.Message}\r\n\r\nLog: {logPath}"),
+        ManagerLanguage.ProductName,
         MessageBoxButtons.OK,
         MessageBoxIcon.Error);
       return 1;

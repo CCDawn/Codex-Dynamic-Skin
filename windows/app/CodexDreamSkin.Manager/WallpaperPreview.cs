@@ -34,7 +34,7 @@ internal sealed class WallpaperPreview : ElementHost
 
   public WallpaperPreview()
   {
-    AccessibleName = "壁纸预览与裁切画布";
+    AccessibleName = ManagerLanguage.Text("壁纸预览与裁切画布", "Wallpaper preview and crop canvas");
     _canvas.Children.Add(_image);
     _surface.Children.Add(_canvas);
     _surface.Children.Add(_placeholder);
@@ -45,7 +45,7 @@ internal sealed class WallpaperPreview : ElementHost
     _surface.MouseLeftButtonUp += (_, _) => EndDrag();
     _surface.LostMouseCapture += (_, _) => _drag = null;
     Child = _surface;
-    ShowStatus("请选择壁纸");
+    ShowStatus(ManagerLanguage.Text("请选择壁纸", "Select a wallpaper"));
   }
 
   public bool HasMedia => !_mediaSize.IsEmpty;
@@ -88,7 +88,7 @@ internal sealed class WallpaperPreview : ElementHost
   public void ShowVideo(string path)
   {
     var uri = new Uri(path, UriKind.Absolute);
-    ShowStatus("正在加载视频…");
+    ShowStatus(ManagerLanguage.Text("正在加载视频…", "Loading video…"));
     var video = new WpfControls.MediaElement
     {
       LoadedBehavior = WpfControls.MediaState.Manual,
@@ -109,7 +109,7 @@ internal sealed class WallpaperPreview : ElementHost
       }
       else if (ReferenceEquals(_video, video))
       {
-        ShowStatus("视频预览没有可用的画面");
+        ShowStatus(ManagerLanguage.Text("视频预览没有可用的画面", "No frames available for this video preview"));
       }
     };
     video.MediaEnded += (_, _) =>
@@ -124,7 +124,7 @@ internal sealed class WallpaperPreview : ElementHost
     {
       if (ReferenceEquals(_video, video))
       {
-        ShowStatus("当前系统无法解码此视频");
+        ShowStatus(ManagerLanguage.Text("当前系统无法解码此视频", "This system cannot decode the video"));
       }
     };
     video.Source = uri;
@@ -140,7 +140,7 @@ internal sealed class WallpaperPreview : ElementHost
     using var stream = File.OpenRead(path);
     if (stream.Length is <= 0 or > 10 * 1024 * 1024)
     {
-      throw new InvalidDataException("壁纸图片必须在 10 MiB 以内。");
+      throw new InvalidDataException(ManagerLanguage.Text("壁纸图片必须在 10 MiB 以内。", "Wallpaper images must be 10 MiB or smaller."));
     }
     return DecodeImage(stream);
   }
@@ -168,7 +168,7 @@ internal sealed class WallpaperPreview : ElementHost
     if (image.PixelWidth > 16384 || image.PixelHeight > 16384 ||
         (long)image.PixelWidth * image.PixelHeight > 50_000_000)
     {
-      throw new InvalidDataException("壁纸图片超过像素上限。");
+      throw new InvalidDataException(ManagerLanguage.Text("壁纸图片超过像素上限。", "The wallpaper image exceeds the pixel limit."));
     }
     var orientation = (image.Metadata as BitmapMetadata)?.GetQuery("/app1/ifd/{ushort=274}");
     var transform = orientation switch

@@ -14,7 +14,7 @@
     <RootNamespace>CodexDreamSkin.Manager</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\..\assets\codex-dream-skin.ico</ApplicationIcon>
-    <Version>1.9.1</Version>
+    <Version>1.9.2</Version>
     <Product>Codex 动态壁纸</Product>
     <Description>One-click wallpaper manager for the official Codex Windows app.</Description>
     <Authors>CCDawn</Authors>
@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\shared\ActionButton.cs" Link="ActionButton.cs" />
+    <Compile Include="..\..\shared\ManagerLanguage.cs" Link="ManagerLanguage.cs" />
     <EmbeddedResource Include="$(ApplicationIcon)" LogicalName="CodexDreamSkin.Brand.ico" />
     <EmbeddedResource Include="..\..\assets\blank.png" LogicalName="DreamSkin.Engine.assets.blank.png" />
     <EmbeddedResource Include="..\..\assets\compat-profile-client.mjs" LogicalName="DreamSkin.Engine.assets.compat-profile-client.mjs" />

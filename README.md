@@ -60,14 +60,14 @@
 - **一键式 Windows 管理器**：浏览、搜索、预览和切换壁纸，调整壁纸浓度与面板透明度，暂停或恢复官方外观；界面按 DPI 自适应缩放。
 - **图片变主题**：导入喜欢的 PNG、JPEG 或 WebP，自动适配全窗背景与内容可读性。
 - **可恢复、可审计**：不改官方二进制；随时停止注入并恢复 Codex 官方外观。
-- **Windows + macOS**：Windows 提供中文安装包与自包含 EXE，macOS 提供菜单栏 Studio 与安装脚本。
+- **Windows + macOS**：Windows 提供中英文安装向导与自包含 EXE，macOS 提供菜单栏 Studio 与安装脚本。
 
 ## Windows：30 秒开始
 
 **方式一：安装包（推荐）**
 
 1. 从 [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest) 下载最新的 `CodexDreamSkin-Setup-vX.Y.Z.exe`。
-2. 双击安装：中文向导，按当前用户安装，不需要管理员权限，内置 Node.js 运行时；可勾选开机自启。
+2. 双击安装。安装向导支持简体中文和英文，按当前用户安装，无需管理员权限。安装包内置 Node.js，可选开机自启。
 3. 从开始菜单「Codex 动态壁纸」启动，或勾选后由开机自启的托盘接管。
 
 **方式二：单文件管理器 EXE**

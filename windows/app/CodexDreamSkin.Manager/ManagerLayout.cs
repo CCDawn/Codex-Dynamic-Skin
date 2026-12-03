@@ -11,7 +11,7 @@ internal static class ManagerLayout
   internal static (int Sidebar, int Preview) SidePaneWidths(int width, int dpi)
   {
     return (
-      Math.Clamp(width * 18 / 100, Scale(166, dpi), Scale(224, dpi)),
+      Math.Clamp(width * 18 / 100, Scale(176, dpi), Scale(224, dpi)),
       Math.Clamp(width * 28 / 100, Scale(248, dpi), Scale(352, dpi)));
   }
 
