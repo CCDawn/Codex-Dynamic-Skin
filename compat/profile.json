@@ -1,17 +1,17 @@
 {
   "schema": "dreamskin-compat-profile/1",
-  "revision": 1,
-  "issuedAt": "2026-10-14T02:37:42.950Z",
-  "expiresAt": "2027-04-12T02:37:42.950Z",
+  "revision": 2,
+  "issuedAt": "2026-12-02T03:49:45.359Z",
+  "expiresAt": "2027-05-31T03:49:45.359Z",
   "minClient": "1.7.2",
   "selectors": [
     {
       "key": "shell-main",
-      "selector": "main:is(.main-surface, [data-app-shell-main-surface], [class*=\"_MainContentSurface_\"])",
+      "selector": "main:is(.main-surface, [data-app-shell-main-surface], [class*=\"MainContentSurface\"])",
       "tier": "L1",
       "scope": "all",
       "required": true,
-      "notes": "全局主表面。26.727.40816 提供 data-app-shell-main-surface，并使用 _MainContentSurface_ CSS Module；保留旧类兼容历史版本，前缀只限定在 main 元素。mac 设置页缺失（win 存在），缺失时整页仅 L0"
+      "notes": "全局主表面。26.727.40816 提供 data-app-shell-main-surface，并使用 MainContentSurface CSS Module；保留旧类兼容历史版本，前缀只限定在 main 元素。mac 设置页缺失（win 存在），缺失时整页仅 L0"
     },
     {
       "key": "left-panel",
@@ -31,11 +31,11 @@
     },
     {
       "key": "main-content-top-fade",
-      "selector": ":is(.app-shell-main-content-top-fade, [data-app-shell-main-content-top-fade]:not(:has(*)), [class*=\"_MainContentTopFade_\"])",
+      "selector": ":is(.app-shell-main-content-top-fade, [data-app-shell-main-content-top-fade]:not(:has(*)), [class*=\"MainContentTopFade\"])",
       "tier": "L2",
       "scope": "all",
       "required": false,
-      "notes": "主区顶部渐变遮罩。26.727.40816 提供 data-app-shell-main-content-top-fade 并使用 _MainContentTopFade_ CSS Module；用于在主题背景下移除原生白色 fade。26.924 把该属性从遮罩层移到了包裹整条路由的容器上，裸属性会连带命中 thread 滚动容器与 composer，导致任意会话右栏空白（#415/#414）。属性形式因此限定为无子元素的原生遮罩层，两个旧 class 形式保持不变"
+      "notes": "主区顶部渐变遮罩。26.727.40816 提供 data-app-shell-main-content-top-fade 并使用 _MainContentTopFade_ CSS Module；用于在主题背景下移除原生白色 fade。26.924 把该属性从遮罩层移到了包裹整条路由的容器上，裸属性会连带命中 thread 滚动容器与 composer，导致任意会话右栏空白（#415/#414）。属性形式因此限定为无子元素的原生遮罩层，两个旧 class 形式保持不变。26.1106.6628 实机 CDP 读数：类名为无下划线 MainContentTopFade-<hash>，子串去下划线后新旧两式都命中"
     },
     {
       "key": "home-icon",
@@ -71,19 +71,19 @@
     },
     {
       "key": "composer-chrome",
-      "selector": ":is(.composer-surface-chrome, [class*=\"_ComposerLayoutRoot_\"], [data-composer-surface-variant][data-composer-radius-variant])",
+      "selector": ":is(.composer-surface-chrome, [class*=\"ComposerLayoutRoot\"], [data-composer-surface-variant][data-composer-radius-variant])",
       "tier": "L2",
       "scope": "home+thread",
       "required": false,
-      "notes": "输入框视觉壳。兼容旧语义类、26.814 ComposerLayoutRoot CSS Module 与稳定 surface/radius 语义属性；hash 随版本变化。win 实测存在无 composer 的 detail 路由，不可当全局锚点"
+      "notes": "输入框视觉壳。兼容旧语义类、26.814 ComposerLayoutRoot CSS Module 与稳定 surface/radius 语义属性；hash 随版本变化。win 实测存在无 composer 的 detail 路由，不可当全局锚点。26.1106.6628 实机 CDP 读数：该元素仅带单个无下划线类 ComposerLayoutRoot-<hash>、无 surface/radius 属性，子串去下划线后新旧两式都命中"
     },
     {
       "key": "composer-toolbar",
-      "selector": ":is(.composer-surface-chrome [class*=\"_footer_\"], [class*=\"_ComposerLayoutRoot_\"] [class*=\"_ComposerLayoutFooter_\"], [data-composer-surface-variant][data-composer-radius-variant] :is([data-composer-footer-responsive], [class*=\"_ComposerLayoutFooter_\"], [class*=\"_footer_\"]))",
+      "selector": ":is(.composer-surface-chrome [class*=\"_footer_\"], [class*=\"ComposerLayoutRoot\"] [class*=\"ComposerLayoutFooter\"], [data-composer-surface-variant][data-composer-radius-variant] :is([data-composer-footer-responsive], [class*=\"ComposerLayoutFooter\"], [class*=\"_footer_\"]))",
       "tier": "L2",
       "scope": "home+thread",
       "required": false,
-      "notes": "输入框工具栏；兼容旧 footer、ComposerLayoutFooter CSS Module 与 data-composer-footer-responsive，hash 随版本变化"
+      "notes": "输入框工具栏；兼容旧 footer、ComposerLayoutFooter CSS Module 与 data-composer-footer-responsive，hash 随版本变化。26.1106 起模块类名无下划线，子串同步去下划线以兼容新旧"
     },
     {
       "key": "home-utility",
@@ -132,6 +132,14 @@
       "notes": "会话滚动表面；双端活动会话快照均存在"
     },
     {
+      "key": "floating-dock",
+      "selector": "[class*=\"app-shell-panel-background\"]",
+      "tier": "L2",
+      "scope": "thread",
+      "required": false,
+      "notes": "26.1117 新增的右侧浮动停靠（侧边对话）面板容器，用户开启侧边对话时才出现。稳定锚点是外壳自带 panel-background 令牌的 Tailwind 任意值类 bg-[var(--app-shell-panel-background,var(--color-surface))]——app-shell 自定义属性族跨版本稳定、非 CSS Module hash；旧版 Codex 不渲染该类，选择器自然不命中，也不会与 bg-surface 令牌族的元素重叠。required=false：面板缺失只降级诊断，不影响结构判定。CSS 经 __DREAM_SELECTOR_FLOATING_DOCK__ 消费同一锚点：壁纸独占模式清除其原生不透明底色（v1.8.8 实测根因，唯一漏网的停靠面板绘制层），full 模式经同一令牌上主题面板材质"
+    },
+    {
       "key": "message",
       "selector": ":is([data-message-author-role], [data-local-conversation-user-anchor], [data-local-conversation-final-assistant])",
       "tier": "L2",
@@ -177,5 +185,5 @@
       "required": false
     }
   ],
-  "signature": "ed25519:vaaj1aKCGrnRXnZxgKqpIaSgr05FTvhkCwYpW/D8d2nAFPCMcIikhIrlKrM/fQW7JJOk6wDWKFrTmR3V6dx2Dw=="
+  "signature": "ed25519:tnnoWfOJc2kJOt8SCvZRtrzKKlaRu0E2YI7duCMD1NVf02PGG1kvhVjKqmZCAKZF/VZcm/dtjTvY/ijKIlbZDg=="
 }

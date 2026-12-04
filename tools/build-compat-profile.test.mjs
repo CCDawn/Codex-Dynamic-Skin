@@ -1,7 +1,9 @@
 // Tests for the maintainer-side compat profile toolchain. Everything runs on
 // throwaway keys in os.tmpdir(); .local-evidence/ and real key material are
 // never touched. The CLI paths are exercised through subprocesses so argument
-// handling and exit codes are covered end to end.
+// handling and exit codes are covered end to end. The committed
+// compat/profile.json is only read back and checked against the public keys
+// embedded in the client source.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -14,6 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { generateCompatKeypair, fingerprintSpkiDer } from "./generate-compat-keypair.mjs";
+import { buildOverrides, validateCompatProfile } from "./compat-profile-client.mjs";
 import {
   buildCompatProfile,
   canonicalJson,
@@ -238,4 +241,36 @@ test("the CLI writes a verifiable, formatted profile and is deterministic for a 
   const second = await runBuild(args);
   assert.equal(second.code, 0, second.stderr);
   assert.equal(await fs.readFile(out, "utf8"), raw);
+});
+
+test("the committed compat/profile.json is accepted by the shipped client as-is", async () => {
+  // This is the artifact every installed client fetches at startup. It was
+  // once edited without a new signature and shipped silently: the toolchain
+  // rejects tampered profiles, but nothing verified the committed file itself.
+  // Time and revision are pinned to the profile's own issue so the check does
+  // not start failing once the profile merely grows old; an expired profile is
+  // designed to fall back to the built-in contract.
+  const profile = JSON.parse(
+    await fs.readFile(path.join(REPO_ROOT, "compat", "profile.json"), "utf8"),
+  );
+  const contract = JSON.parse(
+    await fs.readFile(path.join(TOOLS_DIR, "selectors.json"), "utf8"),
+  );
+  const verdict = validateCompatProfile(profile, {
+    clientVersion: profile.minClient,
+    cachedRevision: profile.revision - 1,
+    nowMs: Date.parse(profile.issuedAt) + 1,
+    localContract: contract,
+  });
+  assert.equal(
+    verdict.ok,
+    true,
+    `compat/profile.json revision ${profile.revision} is rejected by the shipped client (${verdict.reason}); `
+      + "re-issue it with: node tools/build-compat-profile.mjs --key <private key> --revision <n+1>",
+  );
+  const overrides = buildOverrides(profile, contract);
+  assert.equal(Object.keys(overrides).length, profile.selectors.length);
+  for (const entry of profile.selectors) {
+    assert.equal(overrides[entry.key], entry.selector);
+  }
 });
