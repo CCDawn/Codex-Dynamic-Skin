@@ -1566,9 +1566,10 @@ html[data-dream-skin="active"]:has(#codex-dream-skin-media) body {
 
 /* Wallpaper-only (default): paint the image wallpaper once on the window
    body behind the official UI. Video themes keep --dream-skin-art at "none"
-   and the fixed media layer below carries the wallpaper instead. Only the
-   surface-transparency rules above turn official paint clear; colors,
-   borders, fonts and layout stay native. */
+   and the fixed media layer below carries the wallpaper instead. The
+   surface-transparency rules above turn official paint clear and the
+   card-material rules below repaint leaf cards and panels at the panel
+   slider's alpha; colors, borders, fonts and layout stay native. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] body {
   background-image: var(--dream-skin-art, none) !important;
   background-position: var(--dream-wallpaper-position, center) !important;
@@ -1602,6 +1603,24 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [data-thread-summ
   --app-shell-panel-background: transparent;
 }
 
+/* Static wallpapers have no media element: the image is painted once on body
+   and --dream-wallpaper-reveal had no consumer, so the reveal slider did
+   nothing for them once the window stopped carrying a panel tint. Cover the
+   body art with the native base surface as the reveal drops, the same blend
+   the video layer gets from its own opacity. Video themes render
+   #codex-dream-skin-media and are excluded, or the cover would dim the video
+   a second time. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:not(:has(#codex-dream-skin-media)) body::before {
+  content: "" !important;
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: -1 !important;
+  pointer-events: none !important;
+  background-color: var(--codex-base-surface, var(--color-surface, #181818)) !important;
+  background-image: none !important;
+  opacity: calc(1 - var(--dream-wallpaper-reveal, 1)) !important;
+}
+
 /* Codex 26.1106 conversation decorations. The native top fade, composer fade
    and bottom surface plate are painted with opaque surface colors; once the
    wallpaper-only contract clears the surfaces behind them they read as fog
@@ -1629,9 +1648,10 @@ html[data-dream-skin="active"] __DREAM_SELECTOR_SHELL_MAIN__ [class~="pointer-ev
 /* Codex 26.1106 conversation cards (quota banner, thread composer) keep
    official solid paint, which stays glaring white once everything behind them
    is transparent. Wallpaper-only follows the panel-transparency slider:
-   --ds-user-surface-alpha is written by the renderer but had no consumer in
-   this mode. Relative color syntax keeps the official surface hue so light
-   and dark themes both stay native; full mode keeps its themed card paint.
+   --ds-user-surface-alpha is written by the renderer when the user moves the
+   slider, and the card-material rules below resolve it into --ds-card-alpha.
+   Relative color syntax keeps the official surface hue so light and dark
+   themes both stay native; full mode keeps its themed card paint.
    26.1106 splits the composer: ComposerLayoutRoot is a square (radius 0)
    wrapper that would otherwise paint translucent white spikes behind the
    rounded card, so the wrapper clears completely and the ComposerLayoutBody
@@ -1670,7 +1690,8 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class~="bg-surfa
    that composites to roughly double the requested value and the wide shadow
    reads as a gradient band under the footer. Wallpaper-only keeps a single
    alpha layer, so the root stops blurring and stops casting, and the body
-   lets the shell fill show through. */
+   carries the card material itself (--ds-card-alpha) instead of stacking on
+   a shell fill. */
 /* Measured on 26.1111: ComposerLayoutRoot/Body are NOT descendants of the shell
    main, so any SHELL_MAIN-scoped rule here is dead code. The composer also sits
    behind a surface rule whose origin is not reachable through document.styleSheets
@@ -1686,7 +1707,7 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
 
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
 [class*="ComposerLayoutBody"][class*="ComposerLayoutBody"][class*="ComposerLayoutBody"][class*="ComposerLayoutBody"][class*="ComposerLayoutBody"][class*="ComposerLayoutBody"] {
-  background-color: rgb(26 28 31 / 0.55) !important;
+  background-color: rgb(26 28 31 / var(--ds-card-alpha)) !important;
   box-shadow:
     0 0 0 1px rgb(255 255 255 / 0.14),
     0 16px 38px rgb(0 0 0 / 0.32) !important;
@@ -1709,18 +1730,18 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="footer-"
 
 /* Measured on 26.1111 with --ds-user-surface-alpha forced 0.2 -> 0: the shell
    main shifts by ~25 levels while the sidebar and the icon rail do not move at
-   all. The sidebar therefore carries no panel layer of its own, so an earlier
-   revision painted the same alpha chain onto it. That double-painted: the shell
-   main surface already spans the full window at this alpha, so the sidebar's copy
-   composited over it (0.70 over 0.70 = 0.91) and the column read brighter than
-   the rest. Leave the painter clear and let the single shell alpha show through. */
+   all, and no descendant of the sidebar column paints anything opaque besides
+   the 0.08 selected row. The card-material rule below paints that single layer
+   on the column itself (aside.app-shell-left-panel), so these nested painters
+   must stay clear: a second alpha here would composite 0.70 over 0.70 = 0.91
+   and the column would read brighter than the rest. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] nav[class*="Navigation-"] {
   background: transparent !important;
 }
 
 /* The collapsed rail keeps its own native surface too. Same reasoning as the
-   navigation container above: clear the painter and let the single shell alpha
-   show through, otherwise the rail column composites 0.70 over 0.70. */
+   navigation container above: the column's card-material layer lives on the
+   aside, so the rail must stay clear or the column composites 0.70 over 0.70. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] aside[class*="LeftPanel-"] nav[class*="sidebar-rail"] {
   background: transparent !important;
 }
@@ -1998,18 +2019,14 @@ html[data-dream-skin="active"][data-dream-ui="full"] [role="dialog"]:has([data-t
   background: transparent !important;
 }
 
-/* Conversation cards (thread tool cards, task summaries, sticky headers) keep
-   their own official surface paint. In wallpaper-only mode those fills stay
-   fully opaque, so a 0.70 shell reads as a solid white slab next to the
-   translucent panes and the panel-transparency slider looks dead on them.
-   Route every card-level surface token through the same alpha chain the shell
-   already uses. The shell owns the single backdrop layer; cards only inherit
-   its value, and interactive controls keep their own paint. */
-/* The panel layer already lives on one full-window element (#root). Any nested
-   surface that repeats the same alpha stacks on top of it: 0.73 over 0.73 reads
-   as 0.93, which is why conversation cards looked more solid than the panes
-   around them. Clear the nested painters instead of re-applying the alpha, so
-   every row of the thread shows the same single layer. */
+/* Conversation-card surface tokens stay clear under the shell main: the card
+   material now lives on the leaf cards themselves (composer body, user
+   bubbles, summary / turn-diff / resource cards, banners), never on the
+   containers around them. */
+/* A container that repeated the leaf alpha would stack a second layer on top
+   of the card fill (0.70 over 0.70 reads as 0.91), so every nested token
+   carrier clears instead of re-applying the material. Interactive controls
+   keep their own paint. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
   __DREAM_SELECTOR_SHELL_MAIN__ [class*="bg-surface"]:not(button):not(a):not(input):not(textarea):not(select),
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
@@ -2017,24 +2034,11 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
   background-color: transparent !important;
 }
 
-/* Wallpaper-only needs exactly one frosted layer, and that layer is the outer
-   shell main. 26.1111 routes its paint through
-   [data-app-shell-focus-area] > .bg-surface, which clears it unconditionally;
-   once every other pane clears too, the window goes fully transparent and the
-   panel-transparency slider has nothing left to drive. Restore the alpha chain
-   on that single surface so the slider owns the whole window again. */
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] main.bg-surface {
-  background-color: rgb(from var(--color-surface, #ffffff) r g b /
-    var(--ds-user-surface-alpha, var(--ds-upload-panel-alpha, 0.92))) !important;
-}
-
 /* 26.1111 drops the outer shell `main.bg-surface` entirely: the live window is
-   #root > aside.app-shell-left-panel + main.MainContentSurface-*, and both paint
-   transparent. With every pane cleared the window has no frosted layer left, so
-   the panel-transparency slider drives nothing the user can see. Paint the two
-   top-level panes with the alpha chain; everything nested inside them stays
-   clear and composes over that single layer. */
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] aside.app-shell-left-panel,
+   #root > aside.app-shell-left-panel + main.MainContentSurface-*. The main
+   pane stays clear — the wallpaper is its background and the panel slider has
+   nothing to paint on the window shell; the sidebar column is handled by the
+   card-material rule below. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] main[class*="MainContentSurface"] {
   background-color: transparent !important;
 }
@@ -2050,10 +2054,10 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] main[class*="Main
    render the class, so the rule stays inert there; as in the catch-all above,
    interactive controls and overlay containers keep their own paint. The dock's
    left border frame lives on an ancestor element and its text tokens stay
-   native, so only the pane fill clears and the dock shows the single #root
-   layer like the main thread does. */
+   native, and the dock is a panel rather than a window background, so its
+   pane now carries the card material like the sidebar column does. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] __DREAM_SELECTOR_FLOATING_DOCK__:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(button):not(a):not(input):not(textarea):not(select) {
-  background-color: transparent !important;
+  background-color: rgb(from var(--color-surface, #ffffff) r g b / var(--ds-card-alpha)) !important;
 }
 
 /* Full mode keeps a real material for the same dock pane: one themed panel
@@ -2064,17 +2068,11 @@ html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_FLOATING_D
   background-color: rgb(var(--ds-panel-rgb) / var(--ds-upload-panel-alpha, 1)) !important;
 }
 
-/* Collapse the panel paint onto a single layer. 26.1111 can expose up to three
-   nested surfaces at once (shell main, aside.app-shell-left-panel,
-   main.MainContentSurface-*). Painting each of them at the slider value stacks
-   to ~0.98 and the slider reads as dead again. Paint #root once and keep every
-   pane under it clear: the wallpaper lives on body behind #root, so one alpha
-   layer is all the mode needs. */
 /* Conversation cards normally read as cards because their surface token paints
    a tint. With that paint cleared they fall back to a 0.5px ring, which is
    invisible over a wallpaper, so the thread lost every boundary. Draw an
    explicit hairline so the card outline survives the transparency contract
-   without re-adding a fill that would stack over the #root layer. */
+   without re-adding a fill that would double the card material. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
   __DREAM_SELECTOR_SHELL_MAIN__ [class*="extension:border"] {
   border: 1px solid rgb(from var(--color-border-default, #1a1c1f) r g b / 0.22) !important;
@@ -2083,49 +2081,67 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
 /* Transient overlays are the one layer that must stay readable: a menu, dialog
    or tooltip floats over the wallpaper with no pane behind it, so it keeps a
    near-solid surface instead of inheriting the panel alpha. Page containers
-   stay clear (one #root layer), overlays stay legible. */
+   stay clear, overlays stay legible. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
   :is([role="dialog"], [role="menu"], [role="listbox"], [data-ds-part="dialog"]) {
   background-color: rgb(from var(--color-surface, #ffffff) r g b / 0.98) !important;
-}
-
-/* Conversation-level tints paint a second layer on top of the single #root
-   panel: user bubbles, turn-diff headers and resource cards each carry their
-   own 0.05 tint, so one card reads part grey and part white. Clear them so
-   every conversation surface resolves to the #root alpha alone. */
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="turn-diff"],
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="resource-card"] {
-  background-color: rgb(26 28 31 / 0.06) !important;
-  box-shadow: 0 0 0 1px rgb(26 28 31 / 0.12) !important;
 }
 
 /* ds-wallpaper-only-catch-all
    Tailwind emits alpha modifiers as separate tokens (bg-surface-secondary/50),
    which `class~="bg-surface-secondary"` can never match, and conversation
    cards additionally paint their own bg-user-message / turn-diff tint. Both
-   land a second layer on top of the single #root panel, so one card reads
-   part grey and part white. Clear every surface variant and conversation
-   tint at once; interactive controls and popovers keep their own paint. */
+   land a second layer on top of the card material, so one card reads part
+   grey and part white. Clear every surface variant and conversation tint at
+   once; interactive controls and popovers keep their own paint. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="bg-surface"]:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(button):not(a):not(input):not(textarea):not(select) {
   background-color: transparent !important;
 }
 
-/* Keep the user turn distinguishable. Clearing every surface erased the only
-   cue that separated a user message from an assistant reply, so the transcript
-   collapsed into one uniform block. The tint is a content layer, not a panel
-   layer: keep it at a fixed value that survives any slider alpha, and give it
-   a hairline edge so it still reads when the wallpaper is bright. */
+/* Wallpaper-only card material. The two manager sliders split the window:
+   wallpaper reveal owns the background (the media layer's own opacity over
+   the native window base), panel transparency owns the cards and panels.
+   Resolve the slider once on the root element — user value first, then the
+   theme's explicit panel alpha, then the documented 30% default — so every
+   card and panel below composes to the same single alpha. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] {
+  --ds-card-alpha: var(--ds-user-surface-alpha, var(--ds-upload-panel-alpha, 0.70));
+}
+
+/* Panels and leaf cards carry the material themselves; their containers stay
+   clear (the catch-all above), so nothing stacks. Measured live on
+   26.1120.6357.0: the sidebar column has no opaque descendant besides the
+   0.08 selected row, [data-summary-panel-variant] sits only on the outer
+   summary card, and user bubbles never nest, so each target paints once.
+   turn-diff / resource-card matches nest 12:11 and 6:5 (card root, header,
+   file rows), so only the outermost match is painted. Relative color syntax
+   keeps the official surface hue so light and dark themes both stay native.
+   The :not() chain is the catch-all's, so a target that also carries a
+   bg-surface* class still wins, while interactive controls and overlay
+   containers keep their own paint. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] __DREAM_SELECTOR_LEFT_PANEL__,
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [data-summary-panel-variant]:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(button):not(a):not(input):not(textarea):not(select),
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="bg-user-message"]:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(button):not(a):not(input):not(textarea):not(select),
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="turn-diff"]:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(button):not(a):not(input):not(textarea):not(select):not(:is([class*="turn-diff"]) *),
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="resource-card"]:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(button):not(a):not(input):not(textarea):not(select):not(:is([class*="resource-card"]) *) {
+  background-color: rgb(from var(--color-surface, #ffffff) r g b / var(--ds-card-alpha)) !important;
+}
+
+/* Hairline edges keep every card readable against the wallpaper at any
+   slider alpha; the composer keeps its own ring and shadow above. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="bg-user-message"] {
-  background-color: rgb(26 28 31 / 0.10) !important;
   box-shadow: 0 0 0 1px rgb(26 28 31 / 0.14) !important;
 }
 
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] #root {
-  background-color: rgb(from var(--color-surface, #ffffff) r g b /
-    var(--ds-user-surface-alpha, var(--ds-upload-panel-alpha, 0.92))) !important;
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="turn-diff"]:not(:is([class*="turn-diff"]) *),
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="resource-card"]:not(:is([class*="resource-card"]) *) {
+  box-shadow: 0 0 0 1px rgb(26 28 31 / 0.12) !important;
 }
 
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] #root main,
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] #root aside.app-shell-left-panel {
-  background: transparent !important;
+/* The window itself has no tint: the wallpaper on body is the background,
+   and #root and every pane under it stay clear. Legibility of bare thread
+   text is the wallpaper reveal slider's job, not the panel slider's. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] #root,
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] #root main {
+  background-color: transparent !important;
 }

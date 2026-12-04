@@ -866,6 +866,12 @@
     // video element has been reclaimed.
     const effectiveArtUrl = posterArtUrl || artUrl;
     setStyleProperty(root, "--dream-skin-art", effectiveArtUrl ? `url("${effectiveArtUrl}")` : "none");
+    // Apply the persisted wallpaper reveal on initial mount too, not only when
+    // setWallpaperReveal() is called live, so saved media.opacity < 1 survives
+    // restarts for both video and static image wallpapers.
+    setStyleProperty(root, "--dream-wallpaper-reveal", videoConfig.wallpaperReveal.toFixed(2));
+    setStyleProperty(root, "--dream-wallpaper-cover",
+      `${Math.round((1 - videoConfig.wallpaperReveal) * 100)}%`);
     applyTheme(root, shell);
     applyArtMetadata(root);
     syncMediaElement();
