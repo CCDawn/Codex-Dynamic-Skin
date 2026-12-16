@@ -117,7 +117,10 @@ if [ "$CREATE_LAUNCHERS" = "true" ]; then
   else
     /bin/ln -sf "$SCRIPT_DIR/dreamskin.sh" "$HOME/.local/bin/dreamskin"
   fi
-  DESKTOP_EXEC="$(desktop_exec_arg "$SCRIPT_DIR/dreamskin.sh")"
+  # Same errexit hazard as the window-raise calls: a failed encoding here is
+  # a plain assignment under set -e, so it must fail with a clear message.
+  DESKTOP_EXEC="$(desktop_exec_arg "$SCRIPT_DIR/dreamskin.sh")" \
+    || fail "Could not encode the engine path for the desktop entry."
   /usr/bin/printf '%s\n' \
     '[Desktop Entry]' \
     'Type=Application' \

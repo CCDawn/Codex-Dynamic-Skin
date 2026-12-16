@@ -189,9 +189,10 @@ if [ "$DEBUG_READY" = "false" ]; then
 fi
 
 # macOS used LaunchServices activation here to reach the already-running,
-# identity-bound App. Linux starts Codex directly and needs no activation
-# step; the call is kept as a documented no-op (see above).
-activate_codex_window
+# identity-bound App. Linux raises the window best-effort instead: with no
+# wmctrl/xdotool installed the helper returns 1 to signal "no raise tool",
+# which must never abort the start flow under errexit.
+activate_codex_window || true
 
 if [ "$FOREGROUND_INJECTOR" = "true" ]; then
   exec "$NODE" "$INJECTOR" --watch --port "$PORT" --theme-dir "$THEME_DIR" \
@@ -222,9 +223,10 @@ else
   verify_code=$?
 fi
 if [ "$verify_code" -ne 0 ]; then
-  # A slow App startup may register its reopen handler after CDP. Activate the
-  # exact bundle once more before the final force-inject and verification pass.
-  activate_codex_window
+  # A slow App startup may register its reopen handler after CDP. Raise the
+  # window once more before the final force-inject and verification pass
+  # (|| true: no raise tool must not abort the start flow under errexit).
+  activate_codex_window || true
   if [ -n "$OPERATION_TOKEN" ]; then
     "$NODE" "$INJECTOR" --once --port "$PORT" --theme-dir "$THEME_DIR" --animation-settings "$ANIMATION_SETTINGS_PATH" --timeout-ms 15000 \
       --operation-token "$OPERATION_TOKEN" >/dev/null 2>&1 || true
