@@ -8,6 +8,9 @@ set -euo pipefail
 # are symlinks into the engine tree, so BASH_SOURCE may be the link path.
 SCRIPT_DIR="$(cd "$(dirname "$(/usr/bin/readlink -f "${BASH_SOURCE[0]}")")" && pwd -P)"
 . "$SCRIPT_DIR/common-linux.sh"
+# Desktop Entry Exec quoting for the autostart entry (shell quoting is not
+# valid Exec syntax).
+. "$SCRIPT_DIR/desktop-entry-linux.sh"
 
 ensure_user_scheme_handler() {
   command -v xdg-mime >/dev/null 2>&1 || return 0
@@ -166,12 +169,16 @@ dispatch() {
         /bin/rm -f "$target"
         printf ' 开机自启已关闭。\n'
       else
+        # Exec follows Desktop Entry quoting, not shell quoting: encode the
+        # engine path so spaces, quotes, backticks, dollar signs, or percent
+        # signs cannot corrupt the entry.
+        AUTOSTART_EXEC="$(desktop_exec_arg "$SCRIPT_DIR/dreamskin.sh")" || return 1
         /bin/mkdir -p "$HOME/.config/autostart"
         /usr/bin/printf '%s\n' \
           '[Desktop Entry]' \
           'Type=Application' \
           'Name=Dream Skin' \
-          "Exec=/bin/bash \"$SCRIPT_DIR/dreamskin.sh\" start" \
+          "Exec=/bin/bash $AUTOSTART_EXEC start" \
           'X-GNOME-Autostart-enabled=true' \
           > "$target"
         printf ' 开机自启已开启（%s）。\n' "$target"

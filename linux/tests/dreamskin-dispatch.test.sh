@@ -41,4 +41,23 @@ link_root="$(/bin/mktemp -d /tmp/dreamskin-symlink.XXXXXX)"
 trap '/bin/rm -rf "$link_root"' EXIT
 /bin/ln -s "$ROOT/scripts/dreamskin.sh" "$link_root/dreamskin"
 printf '0\n' | /bin/bash "$link_root/dreamskin" >/dev/null 2>&1
+# Autostart entry Exec values follow Desktop Entry quoting (not shell
+# quoting): the engine path must go through desktop_exec_arg so spaces,
+# quotes, backticks, dollar signs, or percent signs cannot corrupt the
+# entry. HOME is pointed at a temp tree so the write stays hermetic.
+/usr/bin/grep -q 'desktop_exec_arg' "$ROOT/scripts/dreamskin.sh" \
+  || { printf 'autostart entry must encode Exec via desktop_exec_arg\n' >&2; exit 1; }
+auto_root="$(/bin/mktemp -d /tmp/dreamskin-autostart.XXXXXX)"
+trap '/bin/rm -rf "$link_root" "$auto_root"' EXIT
+auto_home="$auto_root/autostart home"
+printf 'a\n0\n' | HOME="$auto_home" /bin/bash "$ROOT/scripts/dreamskin.sh" >/dev/null 2>&1
+auto_file="$auto_home/.config/autostart/codex-dream-skin.desktop"
+[ -f "$auto_file" ] || { printf 'autostart entry was not created\n' >&2; exit 1; }
+auto_exec="$(/usr/bin/grep -F 'Exec=' "$auto_file" | /usr/bin/head -n 1)"
+[ "$auto_exec" = "Exec=/bin/bash \"$ROOT/scripts/dreamskin.sh\" start" ] \
+  || { printf 'autostart Exec is not correctly quoted: %s\n' "$auto_exec" >&2; exit 1; }
+# Toggling autostart off removes the entry.
+printf 'a\n0\n' | HOME="$auto_home" /bin/bash "$ROOT/scripts/dreamskin.sh" >/dev/null 2>&1
+[ ! -f "$auto_file" ] || { printf 'autostart entry was not removed\n' >&2; exit 1; }
+
 printf 'dreamskin dispatch tests passed\n'

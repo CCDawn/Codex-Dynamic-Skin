@@ -1,10 +1,16 @@
 #!/bin/bash
 
+# Best-effort release check against this fork's GitHub repository. Any
+# degraded condition — GitHub API unreachable, invalid or rate-limited
+# response, or a latest release without Linux assets (a macOS/Windows-only
+# hotfix tag) — exits 0 silently: an update check must never block startup
+# and must never suggest installing anything it cannot verify.
+
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 . "$ROOT/scripts/localization-linux.sh"
 VERSION_PATH="$ROOT/VERSION"
-REPOSITORY="Fei-Away/Codex-Dream-Skin"
+REPOSITORY="CCDawn/Codex-Dynamic-Skin"
 RELEASE_URL="https://github.com/$REPOSITORY/releases/latest"
 JSON="false"
 INTERACTIVE="false"
@@ -20,6 +26,12 @@ done
 fail() {
   printf 'Codex Dream Skin update check: %s\n' "$*" >&2
   exit 1
+}
+
+# Local problems (broken install) still report; only remote/degraded
+# conditions are silent (quiet_exit).
+quiet_exit() {
+  exit 0
 }
 
 normalize_version() {
@@ -60,30 +72,46 @@ if [ -n "${CODEX_DREAM_SKIN_TEST_RESPONSE_FILE:-}" ]; then
     || fail "Test response does not exist."
   /bin/cp "$CODEX_DREAM_SKIN_TEST_RESPONSE_FILE" "$RESPONSE"
 else
-  /usr/bin/curl --proto '=https' --tlsv1.2 --fail --silent --show-error \
+  # curl resolves through PATH (a read-only best-effort fetch; PATH-stubbable
+  # in tests). TLS and host pinning stay in the arguments. No --show-error:
+  # a degraded check stays fully silent on both streams.
+  if ! curl --proto '=https' --tlsv1.2 --fail --silent \
     --connect-timeout 5 --max-time 12 \
     --header 'Accept: application/vnd.github+json' \
     --header 'X-GitHub-Api-Version: 2022-11-28' \
     --user-agent 'CodexDreamSkin-UpdateCheck' \
     "https://api.github.com/repos/$REPOSITORY/releases/latest" \
-    --output "$RESPONSE" \
-    || fail "Could not connect to GitHub."
+    --output "$RESPONSE"; then
+    quiet_exit
+  fi
 fi
 
 RESPONSE_BYTES="$(/usr/bin/stat -c '%s' "$RESPONSE")"
 [ "$RESPONSE_BYTES" -gt 0 ] && [ "$RESPONSE_BYTES" -le 1048576 ] \
-  || fail "GitHub returned an invalid response size."
+  || quiet_exit
 [ -n "${NODE:-}" ] && [ -x "$NODE" ] || NODE="$(command -v node 2>/dev/null || true)"
 [ -n "$NODE" ] && [ -x "$NODE" ] || fail "Node.js was not found. Install nodejs (>= 22) first."
-LATEST_TAG="$("$NODE" -e '
+# One parse pass yields the release tag plus whether the release actually
+# ships Linux packages; a fork release may be macOS/Windows-only.
+LATEST_INFO="$("$NODE" -e '
 const fs = require("node:fs");
 let tag = "";
-try { tag = String(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).tag_name || ""); } catch {}
-process.stdout.write(tag);
+let linuxAsset = "false";
+try {
+  const release = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  tag = String(release.tag_name || "");
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  linuxAsset = assets.some((asset) =>
+    /(^|[^A-Za-z])linux|\.deb/i.test(String((asset && asset.name) || ""))
+  ) ? "true" : "false";
+} catch {}
+process.stdout.write(tag + "\t" + linuxAsset);
 ' "$RESPONSE" 2>/dev/null || true)"
-[ -n "$LATEST_TAG" ] || fail "GitHub response does not contain a release tag."
-LATEST_VERSION="$(normalize_version "$LATEST_TAG")" \
-  || fail "GitHub returned an unsupported release tag: $LATEST_TAG"
+LATEST_TAG="${LATEST_INFO%%$'\t'*}"
+HAS_LINUX_ASSET="${LATEST_INFO##*$'\t'}"
+[ -n "$LATEST_TAG" ] || quiet_exit
+LATEST_VERSION="$(normalize_version "$LATEST_TAG")" || quiet_exit
+[ "$HAS_LINUX_ASSET" = "true" ] || quiet_exit
 
 UPDATE_AVAILABLE="false"
 if version_is_newer "$LATEST_VERSION" "$CURRENT_VERSION"; then

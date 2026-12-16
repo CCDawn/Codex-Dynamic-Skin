@@ -33,10 +33,13 @@ notify_outcome() {
     && notify-send "Dream Skin" "$message" >/dev/null 2>&1 || true
 }
 COMMUNITY_SUCCESS=""
+# Desktop notification copy goes through the shared localization table
+# (single-quoted trap body: the dreamskin_text calls evaluate when the trap
+# fires, after COMMUNITY_SUCCESS is final).
 trap 'cleanup
   if [ "$NOTIFICATION_MODE" = "true" ]; then
-    if [ -n "$COMMUNITY_SUCCESS" ]; then notify_outcome "已应用主题「${COMMUNITY_SUCCESS}」"
-    else notify_outcome "一键换肤失败，详见 $COMMUNITY_LOGFILE"; fi
+    if [ -n "$COMMUNITY_SUCCESS" ]; then notify_outcome "$(dreamskin_text skin_applied): ${COMMUNITY_SUCCESS}"
+    else notify_outcome "$(dreamskin_text apply_failed) ($(dreamskin_text apply_unconfirmed)): $COMMUNITY_LOGFILE"; fi
   fi' EXIT
 # apply-community-theme-linux.sh validates that the transaction root sits in
 # the reserved "$STATE_ROOT"/.community-apply-* namespace, so the template
@@ -53,7 +56,7 @@ read_package_field() {
 }
 
 if ! confirm_community_theme "$(read_package_field name)" "$(read_package_field version)"; then
-  notify_outcome "已取消，未应用主题。"
+  notify_outcome "$(dreamskin_text cancelled_unchanged)"
   NOTIFICATION_MODE="false"
   exit 0
 fi
