@@ -2,6 +2,10 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 TMP="$(/usr/bin/mktemp -d /tmp/dreamskin-codexhome.XXXXXX)"
+# Sourcing common-linux.sh must never touch the real user state tree.
+XDG_STATE_HOME="$TMP/state"
+export XDG_STATE_HOME
+/usr/bin/mkdir -p "$XDG_STATE_HOME"
 trap '/bin/rm -rf "$TMP"' EXIT
 
 # Both layers honor CODEX_HOME as the Codex data directory (config.toml

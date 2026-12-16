@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+# Isolate the shared state tree: sourcing the engine and running its menu
+# must never touch the real ~/.local/state tree.
+XDG_STATE_HOME="$(/usr/bin/mktemp -d /tmp/dreamskin-dispatch-state.XXXXXX)"
+export XDG_STATE_HOME
 . "$ROOT/scripts/dreamskin.sh" --self-test-source 2>/dev/null || true
 
 # resolve_command table
@@ -48,7 +52,7 @@ printf '0\n' | /bin/bash "$link_root/dreamskin" >/dev/null 2>&1
 /usr/bin/grep -q 'desktop_exec_arg' "$ROOT/scripts/dreamskin.sh" \
   || { printf 'autostart entry must encode Exec via desktop_exec_arg\n' >&2; exit 1; }
 auto_root="$(/bin/mktemp -d /tmp/dreamskin-autostart.XXXXXX)"
-trap '/bin/rm -rf "$link_root" "$auto_root"' EXIT
+trap '/bin/rm -rf "$link_root" "$auto_root" "$XDG_STATE_HOME"' EXIT
 auto_home="$auto_root/autostart home"
 printf 'a\n0\n' | HOME="$auto_home" /bin/bash "$ROOT/scripts/dreamskin.sh" >/dev/null 2>&1
 auto_file="$auto_home/.config/autostart/codex-dream-skin.desktop"

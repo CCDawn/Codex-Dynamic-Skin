@@ -1,10 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+# Isolate before sourcing: the guarded cases below exercise fail(), which
+# appends to START_ERROR_LOG under XDG_STATE_HOME — never the real
+# ~/.local/state tree.
+XDG_STATE_HOME="$(/usr/bin/mktemp -d /tmp/dreamskin-deploy-state.XXXXXX)"
+export XDG_STATE_HOME
 . "$ROOT/scripts/common-linux.sh"
 
 TMP="$(/usr/bin/mktemp -d /tmp/dreamskin-deploy.XXXXXX)"
-trap '/bin/rm -rf "$TMP"' EXIT
+trap '/bin/rm -rf "$TMP" "$XDG_STATE_HOME"' EXIT
 
 # User-facing installs must not hard-depend on rsync: deploy_tree_with_fallback
 # uses rsync when present and falls back to cp -a plus destination cleanup

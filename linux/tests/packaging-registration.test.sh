@@ -2,6 +2,11 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 TMP="$(/usr/bin/mktemp -d /tmp/dreamskin-registration.XXXXXX)"
+# The Node-21 rejection case runs ensure_node_runtime, whose fail() appends
+# to START_ERROR_LOG — keep that inside the temp tree.
+XDG_STATE_HOME="$TMP/state"
+export XDG_STATE_HOME
+/usr/bin/mkdir -p "$XDG_STATE_HOME"
 trap '/bin/rm -rf "$TMP"' EXIT
 . "$ROOT/scripts/desktop-entry-linux.sh"
 

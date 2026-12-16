@@ -2,10 +2,14 @@
 
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+# Isolate before sourcing: common-linux.sh helpers write failure notes under
+# XDG_STATE_HOME — never into the real ~/.local/state tree.
+XDG_STATE_HOME="$(/usr/bin/mktemp -d /tmp/dreamskin-backup-state.XXXXXX)"
+export XDG_STATE_HOME
 . "$ROOT/scripts/common-linux.sh"
 
 TMP="$(/usr/bin/mktemp -d /tmp/codex-dream-skin-backup-reader.XXXXXX)"
-trap '/bin/rm -rf "$TMP"' EXIT
+trap '/bin/rm -rf "$TMP" "$XDG_STATE_HOME"' EXIT
 THEME_BACKUP_PATH="$TMP/theme-backup.json"
 
 expect_present() {

@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+# Isolate the shared state tree: sourced helpers that fail write notes under
+# XDG_STATE_HOME, never into the real ~/.local/state tree.
+XDG_STATE_HOME="$(/usr/bin/mktemp -d /tmp/dreamskin-launch-state.XXXXXX)"
+export XDG_STATE_HOME
 . "$ROOT/scripts/linux-launch.sh"
 
 # session_type detection
@@ -112,7 +116,7 @@ case "$VIOLATIONS" in *apparmor*) exit 1 ;; esac
 # apt-cache policy, yet the official deb822 /etc/apt/sources.list.d/
 # chatgpt.sources is configured (verified on Ubuntu 24.04).
 APT_FIXTURE="$(mktemp -d /tmp/dreamskin-apt.XXXXXX)"
-trap 'rm -rf "$NV_ROOT" "$FLAGS_FILE" "$APT_FIXTURE"' EXIT
+trap 'rm -rf "$NV_ROOT" "$FLAGS_FILE" "$APT_FIXTURE" "$XDG_STATE_HOME"' EXIT
 mkdir -p "$APT_FIXTURE/sources.list.d"
 if codex_apt_sources_are_official "$APT_FIXTURE"; then exit 1; fi
 /usr/bin/printf '%s\n' 'Types: deb' \
