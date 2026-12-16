@@ -22,7 +22,11 @@ OPERATION_ACK_PATH="$STATE_ROOT/operation-control-ack.json"
 THEME_BACKUP_PATH="$STATE_ROOT/theme-backup.json"
 THEME_DIR="$STATE_ROOT/theme"
 ANIMATION_SETTINGS_PATH="$STATE_ROOT/animation.json"
-CONFIG_PATH="$HOME/.codex/config.toml"
+# The Codex data directory follows CODEX_HOME when the caller (or the desktop
+# app's own launcher unit) sets it; ~/.codex stays the default otherwise. The
+# skin only ever reads/writes config.toml inside this directory.
+CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
+CONFIG_PATH="$CODEX_HOME/config.toml"
 ELECTRON_FLAGS_PATH="$STATE_ROOT/electron-flags.conf"
 INJECTOR_LOG="$STATE_ROOT/injector.log"
 INJECTOR_ERROR_LOG="$STATE_ROOT/injector-error.log"
@@ -252,14 +256,50 @@ seed_bundled_presets() {
   done
 }
 
+# Stage the fork's built-in default theme (assets/theme.json) as the active
+# theme. The upstream Linux port force-applied a community preset on first
+# run and pinned appearanceTheme into config.toml; the fork contract instead
+# starts from the bundled default (appearance "none": the skin does not touch
+# the app's own appearance settings, so no pin is written), and community
+# presets only ever activate through an explicit user selection.
+stage_default_theme_from_assets() {
+  local assets_dir="$PROJECT_ROOT/assets"
+  local assets_theme="$assets_dir/theme.json"
+  [ -f "$assets_theme" ] || fail "Built-in default theme is missing: $assets_theme"
+  local default_id=""
+  default_id="$(LC_ALL=C /usr/bin/sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$assets_theme" | /usr/bin/head -n 1)"
+  case "$default_id" in
+    ''|.*|*[!A-Za-z0-9._-]*) fail "Built-in default theme has an invalid id: $default_id" ;;
+  esac
+  [ "${#default_id}" -le 80 ] || fail "Built-in default theme id is too long."
+  local default_image=""
+  default_image="$(LC_ALL=C /usr/bin/sed -n 's/.*"image"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$assets_theme" | /usr/bin/head -n 1)"
+  case "$default_image" in
+    ''|*/*) fail "Built-in default theme has an invalid image reference." ;;
+  esac
+  [ -f "$assets_dir/$default_image" ] || fail "Built-in default theme image is missing: $assets_dir/$default_image"
+  local dest="$STATE_ROOT/themes/$default_id"
+  # Copy image first, theme.json last: the staged theme.json is the commit
+  # marker, mirroring the switch-theme publish order.
+  if [ ! -f "$dest/theme.json" ]; then
+    /bin/mkdir -p "$dest"
+    /bin/chmod 700 "$dest"
+    /bin/cp "$assets_dir/$default_image" "$dest/$default_image"
+    [ ! -f "$assets_dir/theme.css" ] || /bin/cp "$assets_dir/theme.css" "$dest/theme.css"
+    /bin/cp "$assets_theme" "$dest/theme.json"
+    /bin/chmod 600 "$dest"/* 2>/dev/null || true
+  fi
+  "$SCRIPT_DIR/switch-theme-linux.sh" --id "$default_id" --no-apply >/dev/null
+}
+
 # First-run lazy seed for package installs. The tar.gz installer seeds bundled
 # presets at install time (install-dream-skin-linux.sh), but the deb postinst
 # must not: it runs as root and would write into root's state tree. The start
 # flow therefore calls this after ensure_state_root and before it needs a
 # staged active theme. Idempotent and safe to call repeatedly: it seeds only
 # when the theme library holds no preset pack with a theme.json, stages the
-# default preset only when no active theme is staged, and never touches
-# user-made custom-* packs.
+# built-in default theme only when no active theme is staged, and never
+# touches user-made custom-* packs.
 ensure_first_run_theme() {
   ensure_state_root
   local themes_root="$STATE_ROOT/themes"
@@ -273,8 +313,32 @@ ensure_first_run_theme() {
   done
   [ "$seeded" = "true" ] || seed_bundled_presets
   if [ ! -f "$THEME_DIR/theme.json" ]; then
-    "$SCRIPT_DIR/switch-theme-linux.sh" --id preset-gothic-void-crusade --no-apply >/dev/null
+    stage_default_theme_from_assets
   fi
+}
+
+# Copy an engine tree for deployment, excluding packaging-only entries. rsync
+# is the precise path when installed; systems without it fall back to cp -a
+# plus destination cleanup, so a user-facing install never hard-depends on
+# rsync. Excludes are identical for both paths: .git/, .DS_Store, release/,
+# runtime/.
+deploy_tree_with_fallback() {
+  local source_root="$1"
+  local destination="$2"
+  # DREAMSKIN_FORCE_RSYNC_FALLBACK=1 exercises the cp -a path on machines
+  # that do have rsync (test hook; production callers never set it).
+  if [ "${DREAMSKIN_FORCE_RSYNC_FALLBACK:-}" != "1" ] && command -v rsync >/dev/null 2>&1; then
+    /usr/bin/rsync -a \
+      --exclude '.git/' \
+      --exclude '.DS_Store' \
+      --exclude 'release/' \
+      --exclude 'runtime/' \
+      "$source_root/" "$destination/"
+    return 0
+  fi
+  /bin/cp -a "$source_root/." "$destination/"
+  /bin/rm -rf "$destination/.git" "$destination/release" "$destination/runtime"
+  /usr/bin/find "$destination" -type f -name '.DS_Store' -delete 2>/dev/null || true
 }
 
 codex_main_pids() {

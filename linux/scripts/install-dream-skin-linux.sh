@@ -25,12 +25,9 @@ deploy_project() {
   local previous="$INSTALL_ROOT.previous.$$"
   /bin/rm -rf "$temporary"
   /bin/mkdir -p "$temporary"
-  /usr/bin/rsync -a \
-    --exclude '.git/' \
-    --exclude '.DS_Store' \
-    --exclude 'release/' \
-    --exclude 'runtime/' \
-    "$PROJECT_ROOT/" "$temporary/"
+  # User-facing install path: never a hard rsync dependency. The shared
+  # helper falls back to cp -a plus destination cleanup when rsync is absent.
+  deploy_tree_with_fallback "$PROJECT_ROOT" "$temporary"
   /bin/chmod 700 "$temporary"/scripts/*.sh 2>/dev/null || true
   /bin/rm -rf "$previous"
   if [ -e "$INSTALL_ROOT" ]; then /bin/mv "$INSTALL_ROOT" "$previous"; fi
@@ -92,21 +89,21 @@ fi
 require_linux_runtime
 ensure_state_root
 codex_is_running && fail "Close Codex before installation so config.toml cannot be rewritten while the app is saving it."
-seed_bundled_presets
-if [ ! -f "$THEME_DIR/theme.json" ]; then
-  "$SCRIPT_DIR/switch-theme-linux.sh" --id preset-gothic-void-crusade --no-apply >/dev/null
-else
-  # Re-stage official presets so metadata upgrades (e.g. the #183 appearance
-  # pin) reach an active copy staged by an older engine.
-  ACTIVE_THEME_ID="$("$NODE" -e '
+# Seeds bundled presets and stages the fork's built-in default theme
+# (assets/theme.json, appearance "none") when nothing is active yet. The
+# upstream Linux port instead forced a community preset on every install;
+# here presets only activate through explicit user selection.
+ensure_first_run_theme
+# Re-stage official presets so metadata upgrades (e.g. the #183 appearance
+# pin) reach an active copy staged by an older engine.
+ACTIVE_THEME_ID="$("$NODE" -e '
 const fs = require("node:fs");
 let id = "";
 try { id = String(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).id ?? ""); } catch {}
 process.stdout.write(/^preset-[A-Za-z0-9_-]{1,72}$/.test(id) ? id : "");
 ' "$THEME_DIR/theme.json")"
-  if [ -n "$ACTIVE_THEME_ID" ] && [ -d "$STATE_ROOT/themes/$ACTIVE_THEME_ID" ]; then
-    "$SCRIPT_DIR/switch-theme-linux.sh" --id "$ACTIVE_THEME_ID" --no-apply >/dev/null
-  fi
+if [ -n "$ACTIVE_THEME_ID" ] && [ -d "$STATE_ROOT/themes/$ACTIVE_THEME_ID" ]; then
+  "$SCRIPT_DIR/switch-theme-linux.sh" --id "$ACTIVE_THEME_ID" --no-apply >/dev/null
 fi
 [ -f "$CONFIG_PATH" ] || fail "Codex config not found: $CONFIG_PATH. Launch Codex once, close it, and rerun the installer."
 "$NODE" "$INJECTOR" --check-payload --theme-dir "$THEME_DIR" >/dev/null
