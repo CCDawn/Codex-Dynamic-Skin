@@ -93,7 +93,7 @@ Thanks to @<contributor> for <contribution> ([#<number>](https://github.com/Fei-
 
 ## Downloads and installation
 
-[Download vX.Y.Z](https://github.com/Fei-Away/Codex-Dream-Skin/releases/tag/vX.Y.Z) · [macOS installation](https://github.com/Fei-Away/Codex-Dream-Skin/blob/vX.Y.Z/docs/install-macos.md) · [Windows installation](https://github.com/Fei-Away/Codex-Dream-Skin/blob/vX.Y.Z/docs/install-windows.md)
+[Download vX.Y.Z](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/tag/vX.Y.Z) · [macOS installation](https://github.com/Fei-Away/Codex-Dream-Skin/blob/vX.Y.Z/docs/install-macos.md) · [Windows installation](https://github.com/Fei-Away/Codex-Dream-Skin/blob/vX.Y.Z/docs/install-windows.md)
 ```
 
 ## 发布时执行

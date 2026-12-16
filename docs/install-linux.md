@@ -22,7 +22,7 @@ Dream Skin 在 Linux 上直接启动官方 Codex / ChatGPT 桌面应用并通过
 
 ### 方式一：`.deb`（推荐，需要 sudo）
 
-1. 在 GitHub 的 [Releases](https://github.com/Fei-Away/Codex-Dream-Skin/releases) 下载最新的
+1. 在 GitHub 的 [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases) 下载最新的
    `codex-dream-skin_<version>_amd64.deb`。`SHA256SUMS.txt` 是可选的完整性校验文件。
 2. 安装（推荐，apt 会自动解析依赖）：
    `sudo apt install ./codex-dream-skin_<version>_amd64.deb`。
