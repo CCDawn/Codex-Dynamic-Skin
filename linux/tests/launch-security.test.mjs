@@ -55,3 +55,119 @@ test("CDP listener inspection rejects wildcard and mixed binds", () => {
   assert.notEqual(shell('listeners_are_loopback "$1"', local + "\n" + wildcard).status, 0);
   assert.notEqual(shell('listeners_are_loopback "$1"', "").status, 0);
 });
+
+test("the launcher forwards CODEX_DREAM_SKIN_USER_DATA_DIR as --user-data-dir", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-udd-"));
+  const recorder = path.join(root, "record.sh");
+  const argsFile = path.join(root, "args.txt");
+  // The stub "app" records its argv one per line, then exits.
+  await fs.writeFile(recorder, '#!/bin/bash\nprintf "%s\\n" "$@" >> "$RECORD_ARGS_FILE"\n', { mode: 0o755 });
+  const profile = path.join(root, "my profile");
+  // All state (logs, error log, Electron flags file) stays inside the temp
+  // tree; the stub environment is exported explicitly so the nohup'd child
+  // inherits it deterministically.
+  const hermetic = (dir) => (
+    `APP_LOG='${dir}/a.log'; APP_ERROR_LOG='${dir}/b.log'; ` +
+    `ELECTRON_FLAGS_PATH='${dir}/flags.conf'; STATE_ROOT='${dir}/state'; ` +
+    `START_ERROR_LOG='${dir}/state/start-error.log'; mkdir -p '${dir}/state'; ` +
+    "export APP_LOG APP_ERROR_LOG ELECTRON_FLAGS_PATH STATE_ROOT START_ERROR_LOG; "
+  );
+  try {
+    const withUdd = shell(
+      hermetic(root) +
+      'CODEX_EXE="$1"; export CODEX_EXE; ' +
+      'CODEX_DREAM_SKIN_USER_DATA_DIR="$2"; export CODEX_DREAM_SKIN_USER_DATA_DIR; ' +
+      'DISPLAY="$3"; export DISPLAY; RECORD_ARGS_FILE="$4"; export RECORD_ARGS_FILE; ' +
+      'launch_codex_with_cdp 9335; sleep 0.4',
+      recorder, profile, ":99", argsFile,
+    );
+    assert.equal(withUdd.status, 0, withUdd.stderr);
+    const args = (await fs.readFile(argsFile, "utf8")).split("\n");
+    assert.ok(args.includes(`--user-data-dir=${profile}`), args.join(" "));
+    assert.ok(args.includes("--remote-debugging-address=127.0.0.1"), args.join(" "));
+    assert.ok(args.includes("--remote-debugging-port=9335"), args.join(" "));
+    assert.ok(!args.some((arg) => arg.startsWith("--user-data-dir=") && arg !== `--user-data-dir=${profile}`));
+
+    // Without the variable the flag must not appear at all.
+    await fs.rm(argsFile, { force: true });
+    const withoutUdd = shell(
+      hermetic(root) +
+      'unset CODEX_DREAM_SKIN_USER_DATA_DIR; ' +
+      'CODEX_EXE="$1"; export CODEX_EXE; DISPLAY="$2"; export DISPLAY; ' +
+      'RECORD_ARGS_FILE="$3"; export RECORD_ARGS_FILE; ' +
+      'launch_codex_with_cdp 9335; sleep 0.4',
+      recorder, ":99", argsFile,
+    );
+    assert.equal(withoutUdd.status, 0, withoutUdd.stderr);
+    const plainArgs = (await fs.readFile(argsFile, "utf8")).split("\n");
+    assert.ok(!plainArgs.some((arg) => arg.startsWith("--user-data-dir=")), plainArgs.join(" "));
+
+    // A newline in the profile directory is rejected before launch.
+    const bad = shell(
+      hermetic(root) +
+      'CODEX_EXE="$1"; export CODEX_EXE; ' +
+      'CODEX_DREAM_SKIN_USER_DATA_DIR=$\'bad\\nprofile\'; export CODEX_DREAM_SKIN_USER_DATA_DIR; ' +
+      'DISPLAY=":99"; export DISPLAY; launch_codex_with_cdp 9335',
+      recorder,
+    );
+    assert.notEqual(bad.status, 0);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("launching without any display server fails fast with a clear error", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-display-"));
+  const recorder = path.join(root, "record.sh");
+  await fs.writeFile(recorder, '#!/bin/bash\nprintf "%s\\n" "$@" >> "$RECORD_ARGS_FILE"\n', { mode: 0o755 });
+  const hermetic = (dir) => (
+    `APP_LOG='${dir}/a.log'; APP_ERROR_LOG='${dir}/b.log'; ` +
+    `ELECTRON_FLAGS_PATH='${dir}/flags.conf'; STATE_ROOT='${dir}/state'; ` +
+    `START_ERROR_LOG='${dir}/state/start-error.log'; mkdir -p '${dir}/state'; ` +
+    "export APP_LOG APP_ERROR_LOG ELECTRON_FLAGS_PATH STATE_ROOT START_ERROR_LOG; "
+  );
+  try {
+    // No DISPLAY, no WAYLAND_DISPLAY, X11 session default: fail closed.
+    const x11 = shell(
+      hermetic(root) +
+      'unset DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE; ' +
+      'CODEX_EXE="$1"; export CODEX_EXE; launch_codex_with_cdp 9335',
+      recorder,
+    );
+    assert.notEqual(x11.status, 0);
+    assert.match(x11.stderr, /DISPLAY/);
+    // Wayland session with neither socket nor X11 fallback: fail closed.
+    const wayland = shell(
+      hermetic(root) +
+      'unset DISPLAY WAYLAND_DISPLAY; XDG_SESSION_TYPE=wayland; export XDG_SESSION_TYPE; ' +
+      'CODEX_EXE="$1"; export CODEX_EXE; launch_codex_with_cdp 9335',
+      recorder,
+    );
+    assert.notEqual(wayland.status, 0);
+    assert.match(wayland.stderr, /WAYLAND_DISPLAY|DISPLAY/);
+    // Plain launches (restore --restart-codex) enforce the same rule.
+    const normal = shell(
+      hermetic(root) +
+      'unset DISPLAY WAYLAND_DISPLAY; ' +
+      'CODEX_EXE="$1"; export CODEX_EXE; launch_codex_normally',
+      recorder,
+    );
+    assert.notEqual(normal.status, 0);
+    // A Wayland socket alone is enough: the stub app must have launched.
+    const waylandArgsFile = path.join(root, "wayland-args.txt");
+    const waylandOk = shell(
+      hermetic(root) +
+      'unset DISPLAY; XDG_SESSION_TYPE=wayland; export XDG_SESSION_TYPE; ' +
+      'WAYLAND_DISPLAY=wayland-0; export WAYLAND_DISPLAY; ' +
+      'CODEX_EXE="$1"; export CODEX_EXE; RECORD_ARGS_FILE="$2"; export RECORD_ARGS_FILE; ' +
+      'launch_codex_with_cdp 9335; sleep 0.4',
+      recorder, waylandArgsFile,
+    );
+    assert.equal(waylandOk.status, 0, waylandOk.stderr);
+    const waylandArgs = (await fs.readFile(waylandArgsFile, "utf8")).split("\n");
+    assert.ok(waylandArgs.includes("--ozone-platform=wayland"), waylandArgs.join(" "));
+    assert.ok(waylandArgs.includes("--enable-wayland-ime"), waylandArgs.join(" "));
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

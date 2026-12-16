@@ -78,6 +78,38 @@ codex_origin_is_official() {
     | /usr/bin/grep -Eq '(^|[[:space:]])https://platform\.openai\.com/codex/|(^|[[:space:]])https://([a-z0-9.-]+\.)?oaistatic\.com/codex-app-prod/'
 }
 
+# Pure helper: is the official repository present in the apt source
+# definitions themselves? Real installs that have not run `apt update` yet
+# show only /var/lib/dpkg/status in apt-cache policy output, so the policy
+# check alone would fail-closed on a legitimate machine. Accepts both
+# formats apt supports: one-line .list entries (the URI is a
+# whitespace-delimited token, same anchoring as the policy regex) and
+# deb822 .sources stanzas (anchored on the URIs: key, so a description or
+# comment cannot smuggle the pattern). The first argument defaults to
+# /etc/apt; tests pass a fixture directory instead.
+codex_apt_sources_are_official() {
+  local apt_dir="${1:-/etc/apt}"
+  local file="" line="" uri_lines=""
+  local candidates=()
+  if [ -f "$apt_dir/sources.list" ]; then candidates+=("$apt_dir/sources.list"); fi
+  for file in "$apt_dir"/sources.list.d/*.list; do
+    if [ -f "$file" ]; then candidates+=("$file"); fi
+  done
+  for file in "${candidates[@]}"; do
+    while IFS= read -r line; do
+      case "$line" in *'#'*) line="${line%%#*}" ;; esac
+      if codex_origin_is_official "$line"; then return 0; fi
+    done < "$file"
+  done
+  for file in "$apt_dir"/sources.list.d/*.sources; do
+    if [ -f "$file" ]; then
+      uri_lines="$(LC_ALL=C /usr/bin/sed -n 's/^[[:space:]]*URIs:[[:space:]]*//p' "$file")" || true
+      if [ -n "$uri_lines" ] && codex_origin_is_official "$uri_lines"; then return 0; fi
+    fi
+  done
+  return 1
+}
+
 installed_codex_origin_is_official() {
   local policy_output="${1:-}" installed_version="${2:-}"
   [ -n "$installed_version" ] || return 1
@@ -88,6 +120,14 @@ installed_codex_origin_is_official() {
     active { print }
   ')"
   codex_origin_is_official "$version_policy"
+}
+
+# Pure helper: filter dpkg -V output down to regular-file violations. Only
+# missing or content-modified regular files fail the install; conffile lines
+# carry a standalone "c" flag column and local admin edits to those are
+# expected. Empty input (fully clean verify) yields no output.
+dpkg_verify_regular_file_violations() {
+  LC_ALL=C /usr/bin/printf '%s\n' "${1:-}" | /usr/bin/awk 'NF && $2 != "c"'
 }
 
 listeners_are_loopback() {
@@ -201,12 +241,24 @@ verify_codex_install() {
       [ -x /usr/bin/apt-cache ] || fail "apt-cache is required to verify the installed Codex package."
       policy_output="$(LC_ALL=C /usr/bin/apt-cache policy "$CODEX_PACKAGE" 2>/dev/null)" || fail "Could not read Codex package origin metadata."
       installed_version="$(/usr/bin/dpkg-query -W -f='${Version}' "$CODEX_PACKAGE" 2>/dev/null)" || fail "Could not read the installed Codex version."
+      # Primary evidence: the installed version is served by the official
+      # repository per apt-cache policy. Fallback: the official repository is
+      # configured in the apt source definitions (covers installs that have
+      # not fetched package lists yet, where policy shows only the local
+      # dpkg status entry).
       installed_codex_origin_is_official "$policy_output" "$installed_version" \
+        || codex_apt_sources_are_official \
         || fail "The installed Codex version is not available from the official OpenAI repository. Restore or reinstall the official app before continuing."
-      local integrity_output=""
-      integrity_output="$(/usr/bin/dpkg -V "$CODEX_PACKAGE" 2>/dev/null)" || fail "Could not verify Codex package integrity."
-      if [ -n "$integrity_output" ]; then
-        fail "The installed Codex package files fail the dpkg integrity check. Reinstall the official app before continuing."
+      local integrity_output="" integrity_rc=0
+      # dpkg -V exits 0 (clean) or 1 (differences found); anything else means
+      # the verify itself failed and must fail closed.
+      integrity_output="$(/usr/bin/dpkg -V "$CODEX_PACKAGE" 2>/dev/null)" || integrity_rc=$?
+      case "$integrity_rc" in
+        0|1) ;;
+        *) fail "Could not verify Codex package integrity." ;;
+      esac
+      if [ -n "$(dpkg_verify_regular_file_violations "$integrity_output")" ]; then
+        fail "The installed Codex package files fail the dpkg integrity check (modified or missing regular files). Reinstall the official app before continuing."
       fi
       ;;
     appimage|binary)
@@ -283,9 +335,40 @@ electron_flags_lines() {
   assemble_renderer_flags "$session" "$nvidia" "$override"
 }
 
+# Is there a display server this launch can attach to? DISPLAY /
+# XAUTHORITY / WAYLAND_DISPLAY are taken from the caller's environment
+# unchanged. When they are missing (SSH without forwarding, a systemd user
+# unit outside a graphical session), fail fast with one clear error instead
+# of a 45-second CDP timeout followed by a generic log pointer.
+require_display_for_launch() {
+  local session="${1:-x11}"
+  case "$session" in
+    wayland)
+      if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; then return 0; fi
+      fail "No display session is available (WAYLAND_DISPLAY and DISPLAY are both unset). Launch the app from a desktop session, or set WAYLAND_DISPLAY (or DISPLAY) and its authentication file for non-interactive runs."
+      ;;
+    *)
+      if [ -n "${DISPLAY:-}" ]; then return 0; fi
+      fail "No X11 display is available (DISPLAY is unset). Launch the app from a desktop session, or set DISPLAY and XAUTHORITY for non-interactive runs."
+      ;;
+  esac
+}
+
 launch_codex_with_cdp() {
   local port="$1"
   local flags=""
+  local user_data_dir="${CODEX_DREAM_SKIN_USER_DATA_DIR:-}"
+  local extra_args=()
+  # The official desktop app ignores userData changes after startup, so a
+  # custom profile directory must arrive on the command line. Optional: the
+  # variable stays unset for the default per-user profile.
+  case "$user_data_dir" in
+    *$'\n'*) fail "CODEX_DREAM_SKIN_USER_DATA_DIR must not contain newlines." ;;
+  esac
+  if [ -n "$user_data_dir" ]; then
+    extra_args=(--user-data-dir="$user_data_dir")
+  fi
+  require_display_for_launch "$(session_type_of "${XDG_SESSION_TYPE:-}" "${WAYLAND_DISPLAY:-}")"
   : > "$APP_LOG"
   : > "$APP_ERROR_LOG"
   flags="$(electron_flags_lines)" || return 1
@@ -294,6 +377,7 @@ launch_codex_with_cdp() {
   ( set -f
     /usr/bin/nohup "$CODEX_EXE" \
       $flags \
+      ${extra_args+"${extra_args[@]}"} \
       --remote-debugging-address=127.0.0.1 \
       --remote-debugging-port="$port" \
       >>"$APP_LOG" 2>>"$APP_ERROR_LOG" &
@@ -301,6 +385,7 @@ launch_codex_with_cdp() {
 }
 
 launch_codex_normally() {
+  require_display_for_launch "$(session_type_of "${XDG_SESSION_TYPE:-}" "${WAYLAND_DISPLAY:-}")"
   /usr/bin/nohup "$CODEX_EXE" >>"$APP_LOG" 2>>"$APP_ERROR_LOG" &
 }
 

@@ -88,4 +88,59 @@ codex_candidate_is_binary /bin/bash \
   || { printf 'ELF detection rejected a real binary\n' >&2; exit 1; }
 /bin/rm -f "$LAUNCHER_STUB"
 
+# dpkg -V integrity rule: only missing or modified REGULAR files fail.
+# Conffile lines carry a standalone "c" flag column (the official chatgpt
+# package ships /etc/apparmor.d/chatgpt as a conffile) and must pass; empty
+# output passes; a modified binary or a missing file fails.
+[ -z "$(dpkg_verify_regular_file_violations '')" ]
+[ -z "$(dpkg_verify_regular_file_violations '??5?????? c /etc/apparmor.d/chatgpt')" ]
+VIOLATIONS="$(dpkg_verify_regular_file_violations '??5??????  /usr/lib/chatgpt/ChatGPT')"
+case "$VIOLATIONS" in *'/usr/lib/chatgpt/ChatGPT'*) ;; *) exit 1 ;; esac
+VIOLATIONS="$(dpkg_verify_regular_file_violations 'missing     /usr/lib/chatgpt/ChatGPT')"
+case "$VIOLATIONS" in *'missing'*) ;; *) exit 1 ;; esac
+VIOLATIONS="$(dpkg_verify_regular_file_violations '??5?????? c /etc/apparmor.d/chatgpt
+??5??????  /usr/lib/chatgpt/ChatGPT
+??5?????? c /etc/other')"
+case "$VIOLATIONS" in
+  *'/usr/lib/chatgpt/ChatGPT'*) ;;
+  *) exit 1 ;;
+esac
+case "$VIOLATIONS" in *apparmor*) exit 1 ;; esac
+
+# Official origin must also be accepted from apt source definitions: real
+# installs that have not run `apt update` show only /var/lib/dpkg/status in
+# apt-cache policy, yet the official deb822 /etc/apt/sources.list.d/
+# chatgpt.sources is configured (verified on Ubuntu 24.04).
+APT_FIXTURE="$(mktemp -d /tmp/dreamskin-apt.XXXXXX)"
+trap 'rm -rf "$NV_ROOT" "$FLAGS_FILE" "$APT_FIXTURE"' EXIT
+mkdir -p "$APT_FIXTURE/sources.list.d"
+if codex_apt_sources_are_official "$APT_FIXTURE"; then exit 1; fi
+/usr/bin/printf '%s\n' 'Types: deb' \
+  'URIs: https://persistent.oaistatic.com/codex-app-prod/linux/deb' \
+  'Suites: stable' 'Components: main' \
+  > "$APT_FIXTURE/sources.list.d/chatgpt.sources"
+if ! codex_apt_sources_are_official "$APT_FIXTURE"; then exit 1; fi
+/bin/rm -f "$APT_FIXTURE/sources.list.d/chatgpt.sources"
+# A hostile repo must not authenticate itself by smuggling the official host
+# pattern into a URI path/query (scheme+host anchoring).
+/usr/bin/printf '%s\n' 'URIs: https://evil.example.com/repo?mirror=https://persistent.oaistatic.com/codex-app-prod/' \
+  > "$APT_FIXTURE/sources.list.d/evil.sources"
+if codex_apt_sources_are_official "$APT_FIXTURE"; then exit 1; fi
+/bin/rm -f "$APT_FIXTURE/sources.list.d/evil.sources"
+/usr/bin/printf '%s\n' 'deb [arch=amd64 signed-by=/k.gpg] https://persistent.oaistatic.com/codex-app-prod/linux/deb stable main' \
+  > "$APT_FIXTURE/sources.list.d/chatgpt.list"
+if ! codex_apt_sources_are_official "$APT_FIXTURE"; then exit 1; fi
+/bin/rm -f "$APT_FIXTURE/sources.list.d/chatgpt.list"
+/usr/bin/printf '%s\n' '# commented https://persistent.oaistatic.com/codex-app-prod/linux/deb line' \
+  > "$APT_FIXTURE/sources.list"
+if codex_apt_sources_are_official "$APT_FIXTURE"; then exit 1; fi
+/usr/bin/printf '%s\n' 'deb https://platform.openai.com/codex/debian stable main' > "$APT_FIXTURE/sources.list"
+if ! codex_apt_sources_are_official "$APT_FIXTURE"; then exit 1; fi
+
+# verify_codex_install wiring guards: the deb path must fall back to the
+# configured apt sources when policy lacks package lists, and the integrity
+# verdict must come from the regular-file violation filter (conffiles pass).
+/usr/bin/grep -Fq 'codex_apt_sources_are_official \' "$ROOT/scripts/linux-launch.sh"
+/usr/bin/grep -Fq 'dpkg_verify_regular_file_violations "$integrity_output"' "$ROOT/scripts/linux-launch.sh"
+
 printf 'linux-launch tests passed\n'

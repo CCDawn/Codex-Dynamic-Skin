@@ -1,5 +1,42 @@
 #!/bin/bash
 
+# Apply the Dream Skin and launch the official desktop app with a loopback
+# CDP endpoint. Safe to run non-interactively (SSH, systemd --user): stdin is
+# never required. The restart consent prompt only appears on an interactive
+# terminal; non-interactive callers that need a restart pass
+# --restart-existing explicitly, otherwise the run fails closed with a clear
+# message.
+#
+# Environment taken from the caller (never invented here):
+#   DISPLAY / XAUTHORITY / WAYLAND_DISPLAY / XDG_SESSION_TYPE
+#       Display server selection; ozone platform follows XDG_SESSION_TYPE
+#       (x11 is the default). Missing display variables fail fast on launch
+#       with one clear error.
+#   CODEX_HOME
+#       Codex data directory the skin reads/writes (config.toml); unset
+#       means ~/.codex. Forwarded unchanged to the app.
+#   CODEX_DREAM_SKIN_USER_DATA_DIR (optional)
+#       Forwarded to the app as --user-data-dir. The official desktop app
+#       only honors user-data-dir from the command line, so this is the only
+#       way to give a custom Chromium profile a non-interactive launch.
+#   CODEX_DREAM_SKIN_BRING_TO_FRONT (optional)
+#       Passed through unchanged; the injector layer decides whether the
+#       window may be raised (default: never steal focus).
+#
+# systemd --user unit sketches (paths assume the deb layout):
+#   # one-shot apply, then exit:
+#   [Service]
+#   Type=oneshot
+#   Environment=CODEX_HOME=%h/.local/share/codex-desktop-skin/codex-home
+#   Environment=CODEX_DREAM_SKIN_USER_DATA_DIR=%h/.local/share/codex-desktop-skin/chromium-profile
+#   ExecStart=%E/systemd/scripts/start-dream-skin-linux.sh
+#   # long-lived injector instead of a one-shot:
+#   #   Type=simple
+#   #   ExecStart=%E/.../start-dream-skin-linux.sh --foreground-injector
+# Inside a graphical login the user@.service session provides DISPLAY/
+# WAYLAND_DISPLAY/XAUTHORITY/XDG_SESSION_TYPE automatically; SSH runs must
+# export them (and XAUTHORITY) explicitly.
+
 set -Eeuo pipefail
 . "$(cd "$(dirname "$0")" && pwd -P)/common-linux.sh"
 OPERATION_TOKEN=""

@@ -88,18 +88,23 @@ injector_identity_matches() {
   [ -n "$actual_start" ] && [ "$actual_start" = "$expected_start" ]
 }
 
-# Codex process: cheap name match only. Linux installs expose codex-desktop
-# or chatgpt-desktop (deb or AppImage); the official deb's /usr/bin/chatgpt
-# symlink resolves through the codex-launcher sh wrapper to the ChatGPT ELF,
-# so both process names appear depending on how the app was started. The
-# precise /proc exe identity check lives in common-linux.sh for scripts that
-# can afford the process scan.
-if /usr/bin/pgrep -x codex-desktop >/dev/null 2>&1 \
-  || /usr/bin/pgrep -x chatgpt-desktop >/dev/null 2>&1 \
-  || /usr/bin/pgrep -x codex-launcher >/dev/null 2>&1 \
-  || /usr/bin/pgrep -x ChatGPT >/dev/null 2>&1 \
-  || /usr/bin/pgrep -x codex >/dev/null 2>&1 \
-  || /usr/bin/pgrep -x chatgpt >/dev/null 2>&1; then
+# Codex process: exact comm-name match only. The official chatgpt deb's main
+# process name is ChatGPT (the ELF at /usr/lib/chatgpt/ChatGPT); legacy
+# package names codex-desktop / chatgpt-desktop stay covered as fallbacks for
+# older installs and AppImage builds. The generic names codex / chatgpt /
+# codex-launcher are deliberately NOT matched: "codex" is also the OpenAI
+# CLI's process name, so a running CLI would falsely report the desktop app,
+# and interpreted launchers never keep their own comm name anyway (a shebang
+# script's comm is its interpreter). Kill/attribution decisions never use
+# this flag; they verify /proc/<pid>/exe paths in common-linux.sh.
+# pgrep resolves through PATH (read-only probe, testable with a stub).
+codex_desktop_running() {
+  pgrep -x ChatGPT >/dev/null 2>&1 \
+    || pgrep -x codex-desktop >/dev/null 2>&1 \
+    || pgrep -x chatgpt-desktop >/dev/null 2>&1
+}
+
+if codex_desktop_running; then
   CODEX_RUNNING="true"
 fi
 
