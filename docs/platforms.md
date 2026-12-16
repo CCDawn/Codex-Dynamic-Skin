@@ -49,9 +49,19 @@ Windows 普通启动、失败回滚与恢复重开均从已注册的 `OpenAI.Cod
 
 Linux 由 `dreamskin.sh`（交互菜单）直接启动已发现的官方 Codex 可执行文件；渲染参数按会话
 类型自动装配（Wayland 附加 `--enable-wayland-ime`，检测到 NVIDIA 驱动时强制 X11）。deb 安装
-的 Codex 在每次启动前校验 apt 源溯源（`platform.openai.com/codex` / `*.oaistatic.com/codex-app-prod`）
-与 `dpkg -V` 包完整性；AppImage / PATH 二进制安装需要一次性确认（见 `docs/install-linux.md`）。
-安装来源不是官方仓库的 Codex 会被拒绝换肤。
+的 Codex 在每次启动前用 `apt-cache policy` 核对已装版本由官方 OpenAI 仓库提供
+（`platform.openai.com/codex` / `*.oaistatic.com/codex-app-prod`），并用 `dpkg -V` 核对
+包完整性；AppImage / PATH 二进制安装需要一次性确认（见 `docs/install-linux.md`）。
+该校验挡不住携带相同版本号的重新打包；手工安装官方 deb 但未配置官方 apt 源的机器会
+按 fail closed 拒绝换肤，边界细节见 `docs/install-linux.md`。
+
+Linux 已知差异与未验证项（截至 2026-12-16，chatgpt deb 26.1212.41730 实测）：没有
+Windows / macOS 那样的图形管理器或托盘，控制面是 `dreamskin` 终端菜单；无视频壁纸，
+兼容 profile 未接入 Linux；部分菜单字符串为中文硬编码。默认 CDP 端口固定 `9335`，
+只绑定 `127.0.0.1`，注入器是后台 `node injector.mjs --watch`。设置页入口只在原生
+应用菜单，设置页与深色主题路由未在 Linux 实测；composer「+」菜单弹层与侧栏「更多」
+菜单不在选择器合同覆盖内。主题热切换（CDP 存活路径）从固定外观主题切到无固定外观
+主题时，旧的 `appearanceTheme` 钉住会保留到 Codex 下一次冷启动才移除。
 
 ## 能力矩阵
 
@@ -62,7 +72,7 @@ Linux 由 `dreamskin.sh`（交互菜单）直接启动已发现的官方 Codex �
 | 安装脚本 | ✅ | ✅ | ✅ |
 | 启动 + 注入 | ✅ | ✅ | ✅ |
 | 一键恢复 | ✅ | ✅ | ✅ |
-| 实机 verify / 截图 | ✅ | ✅ | ⚠️ 冒烟验证（发现 / 验签 / 状态），无整窗截图 |
+| 实机 verify / 截图 | ✅ | ✅ | ✅ 冒烟验证 + `verify-dream-skin-linux.sh --screenshot` 整窗截图（2026-12-16 chatgpt deb 实测）；设置页与深色路由未实测 |
 | 用户选图定制 | ✅ | ✅（系统托盘「更换背景图」） | ✅（菜单「更换背景图」） |
 | 本地主题保存 / 切换 | ✅（菜单栏） | ✅（系统托盘） | ✅（菜单） |
 | 普通 `.zip` 主题导入 | ✅（菜单栏） | ✅（系统托盘） | ✅（菜单） |

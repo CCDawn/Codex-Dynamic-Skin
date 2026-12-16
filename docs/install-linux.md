@@ -40,9 +40,10 @@ Dream Skin 在 Linux 上直接启动官方 Codex / ChatGPT 桌面应用并通过
 网站一键换肤还需要 `zenity` 显示本地确认对话框（同样列为推荐依赖）；缺少图形确认程序
 且没有交互终端时会取消应用，不会静默切换主题。
 
-deb 安装时不预置主题库。第一次启动 `dreamskin` 时会自动播种内置预设主题并预选
-Gothic Void Crusade，无需手动准备；想要其他主题时再手动导入（菜单 4）。之后日常用
-菜单 1 一键启动。
+deb 安装时不预置主题库。第一次启动 `dreamskin` 时会把内置预设主题播种进主题库，并把
+内置默认主题「默认（无壁纸）」（空白壁纸、不改外观）设为活动主题，无需手动准备；
+想用其他预设时在菜单 5 里选择应用（或 `dreamskin theme apply <id>`），也可手动导入
+（菜单 4）。之后日常用菜单 1 一键启动。
 
 ### 方式二：`tar.gz`（不需要 root）
 
@@ -57,15 +58,17 @@ Gothic Void Crusade，无需手动准备；想要其他主题时再手动导入�
 
    不需要 root：引擎安装到 `~/.local/share/codex-dream-skin`，并创建
    `~/.local/bin/dreamskin` 命令、应用菜单入口和 `x-scheme-handler/dreamskin` 协议注册。
-   安装器还会把内置预设主题放进你的主题库并预选 Gothic Void Crusade。解压出来的目录
-   在安装完成后可以删除。
+   安装器还会把内置预设主题放进你的主题库，并把内置默认主题「默认（无壁纸）」设为
+   活动主题。解压出来的目录在安装完成后可以删除。
 3. 在终端运行 `dreamskin` 打开菜单。如果提示找不到命令，把
    `export PATH="$HOME/.local/bin:$PATH"` 加入 `~/.profile`、`~/.bashrc` 或 `~/.zshrc`
    （或重新登录一次）。
 
-tar.gz 用户需要自装依赖：`nodejs`（>= 22）与 `curl`（启动探测与检查更新需要）；`unzip`
-（导入主题 ZIP 需要）；`libnotify-bin`（网站一键换肤的结果桌面通知需要）；`rsync`
-（安装脚本用）一般已随系统预装。
+tar.gz 用户需要自装依赖：`nodejs`（>= 22）与 `curl`（启动探测与检查更新需要）；`file`
+（启动时按 ELF 头识别官方二进制需要）；`iproute2` 与 `procps`（回环端口与进程检查需要）；
+`unzip`（导入主题 ZIP 需要）；`xdg-utils`（协议注册与打开主题目录需要）；`libnotify-bin`
+（网站一键换肤的结果桌面通知需要）；`rsync`（安装脚本优先使用，缺失时自动退回 `cp -a`）
+一般已随系统预装。
 从浏览器一键换肤还需要 `zenity`，用于确认具体主题后才应用。
 
 ## 日常使用
@@ -92,7 +95,7 @@ tar.gz 用户需要自装依赖：`nodejs`（>= 22）与 `curl`（启动探测�
 
 | 命令 | 作用 |
 |------|------|
-| `dreamskin start` | 启动 Codex 并应用当前主题；可用 `--renderer wayland` 或 `--renderer x11` 强制渲染后端，`--restart-existing` 重启已运行的 Codex，`--allow-unsigned` 一次性信任 AppImage/二进制 Codex（见下方「AppImage 与二进制安装」） |
+| `dreamskin start` | 启动 Codex 并应用当前主题；`--port N` 指定起始端口（冲突时自动顺延），`--renderer wayland` 或 `--renderer x11` 强制渲染后端，`--restart-existing` 重启已运行的 Codex，`--allow-unsigned` 一次性信任 AppImage/二进制 Codex（见下方「AppImage 与二进制安装」） |
 | `dreamskin pause` | 暂停换肤 |
 | `dreamskin restore` | 恢复官方外观并正常重启 Codex（同菜单 7） |
 | `dreamskin import` | 导入主题 ZIP（交互式输入路径） |
@@ -105,7 +108,7 @@ tar.gz 用户需要自装依赖：`nodejs`（>= 22）与 `curl`（启动探测�
 | `dreamskin theme list` | 列出已保存主题 |
 | `dreamskin theme apply <id>` | 应用某个已保存主题 |
 | `dreamskin autostart` | 切换开机自启（无参数；运行一次开启，再运行一次关闭） |
-| `dreamskin status` / `doctor` | 状态 / 诊断信息 |
+| `dreamskin status` / `doctor` | 状态 / 诊断信息；加 `--deep` 才会实际探测 CDP 端口，默认输出的 `cdp=false` 只表示未探测 |
 | `dreamskin update` | 检查 GitHub Releases 更新 |
 | `dreamskin folder` / `gallery` / `studio` | 打开主题文件夹 / Gallery / 在线 Studio |
 
@@ -113,6 +116,23 @@ tar.gz 用户需要自装依赖：`nodejs`（>= 22）与 `curl`（启动探测�
 
 应用菜单里的“Dream Skin”入口会打开终端交互菜单；网站的一键换肤使用单独隐藏的
 `dreamskin://` 协议处理器。当前 Linux 版未提供常驻图形托盘或原生文件选择器。
+
+启动过程会把 Codex 窗口尽力前置以便做可见性校验：装有 `wmctrl` 或 `xdotool` 任一即可；
+两者都没有时只是不抬窗，不会报错。弹窗提示同样看场景：只有交互终端里才会出现
+zenity 对话框；SSH、systemd 等非交互调用只会尽力发桌面通知并在 stderr 输出一行，
+永远不会卡在看不见的对话框上。重启已运行的 Codex 需要交互确认，非交互调用必须显式
+传 `--restart-existing`（该参数只在运行中的 Codex 没有可验证的换肤端点时才重启）。
+
+### 环境变量
+
+启动流程从调用环境读取（不会自己发明）：`CODEX_HOME` 指定 Codex 数据目录，皮肤只读写
+其中的 `config.toml`（默认 `~/.codex`）；`CODEX_DREAM_SKIN_USER_DATA_DIR`（可选）作为
+`--user-data-dir` 传给应用，为换肤实例指定独立 Chromium profile——官方应用只在命令行
+接受该参数（`start-dream-skin-linux.sh` 头部注释里有 systemd 示例）。设置该变量后，
+引擎只探测、停止、重启运行在这个 profile 上的 Codex 实例，可与另一个使用不同 profile
+的桌面实例共存；所有启动路径（包括 `dreamskin restore`）都沿用该变量。`DISPLAY`、
+`WAYLAND_DISPLAY`、`XDG_SESSION_TYPE` 等显示变量原样透传，非交互环境下缺失时启动会
+直接报错并说明缺什么。
 
 ### 动画背景
 
@@ -184,9 +204,14 @@ manifest、图片与 Safe CSS 校验。换肤开始前，当前皮肤必须已�
 
 ## AppImage 与二进制安装
 
-Dream Skin 优先使用官方 apt 源安装的 Codex：启动前会校验包的仓库来源
-（`platform.openai.com/codex` 或 `*.oaistatic.com/codex-app-prod`）并用 `dpkg -V` 检查
-包文件完整性；来源不是官方仓库的安装会被拒绝换肤。AppImage（放在 `~/Applications/`，
+Dream Skin 优先使用官方 apt 源安装的 Codex：启动前用 `apt-cache policy` 核对已安装
+版本确实由官方 OpenAI 仓库提供（`platform.openai.com/codex` 或
+`*.oaistatic.com/codex-app-prod`），并用 `dpkg -V` 检查包文件完整性。仅当本机从未
+拉取过任何软件源列表（policy 只剩 `/var/lib/dpkg/status` 一行）时，才退而接受
+「apt 源配置里确有官方仓库 + `dpkg -V` 通过」。两点边界如实说明：`dpkg -V` 对照的是
+包内自带的 md5sums，挡不住携带相同版本号的重新打包；手工安装官方 deb 但未配置官方
+apt 源的机器会被故意拒绝（fail closed）——按本页开头的方式改用官方 apt 仓库安装即可。
+AppImage（放在 `~/Applications/`，
 或通过 `CODEX_APP_IMAGE` 指定）也能被发现，但下载文件没有仓库签名可溯源。出于安全，
 换肤前需要一次性确认该文件是官方下载：核对来源后运行一次
 `dreamskin start --allow-unsigned`，工具会记录该文件的 SHA-256 审批（模式 0600，存于
@@ -261,3 +286,40 @@ Codex 再按菜单 1；或直接运行 `dreamskin start --restart-existing` 让�
 开发者和高级用户可直接运行 [`linux/scripts/`](../linux/scripts/) 下的脚本（菜单入口为
 `dreamskin.sh`，安装入口为 `install-dream-skin-linux.sh`）；普通用户应优先使用 Release
 安装包。
+
+## 免登录 + 本地模型（可选，非官方用法）
+
+以下为社区实测配方：非官方用法，与 OpenAI 无关，仅供本地试验；官方登录流程不受影响。
+
+Codex 桌面应用从 `CODEX_HOME` 目录读取 `config.toml`；只要其中声明了自定义模型供应商，
+应用无需 ChatGPT 登录即可启动。建一个全新目录，写入最小 `config.toml`：
+
+```toml
+approval_policy = "never"
+sandbox_mode = "read-only"
+model_provider = "local-llama"
+model = "<本地模型名>"
+
+[model_providers.local-llama]
+name = "Local llama.cpp"
+base_url = "http://127.0.0.1:<port>/v1"
+wire_api = "responses"
+```
+
+顶层键必须位于第一个 `[table]` 表头之前。`approval_policy = "never"` 与
+`sandbox_mode = "read-only"` 用于让免登录实例不再弹审批提示。建议同时设置
+`CODEX_DREAM_SKIN_USER_DATA_DIR` 指向独立 Chromium profile，让该实例与真实 `~/.codex`
+和默认 profile 完全隔离（`dreamskin restore` 也会沿用同样的变量重启）。
+
+已知坑：llama.cpp 自带服务器会用 HTTP 400（"Cannot determine type of 'item'"）拒绝
+应用的请求——应用把工具定义作为 `additional_tools` 类型的 input item 发送，llama.cpp
+不认识该类型；加一个小型翻译代理把这些条目丢弃后纯聊天可用（已实测），代价是本地
+模型没有工具可用。
+
+启动示例：
+
+```bash
+CODEX_HOME="$HOME/.local/share/codex-desktop-skin/codex-home" \
+CODEX_DREAM_SKIN_USER_DATA_DIR="$HOME/.local/share/codex-desktop-skin/chromium-profile" \
+dreamskin start
+```

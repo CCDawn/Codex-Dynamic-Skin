@@ -197,15 +197,15 @@ terminal menu (no graphical tray yet).
 | MP4 / WebM live wallpapers | ✅ | — | — |
 | Wallpaper Engine scene streams | ✅ | — | — |
 | Community theme ZIPs (Safe CSS) | ✅ | ✅ | ✅ |
-| Bilingual tray / UI (EN / 中文) | ✅ | ✅ | ✅ terminal menu |
-| Graphical theme manager | ✅ Setup + standalone EXE | ✅ Menu-bar Studio | ✅ terminal menu |
+| Bilingual tray / UI (EN / 中文) | ✅ | ✅ | — terminal menu (menu is Chinese; progress messages bilingual) |
+| Graphical theme manager | ✅ Setup + standalone EXE | ✅ Menu-bar Studio | — terminal menu instead |
 | Wallpaper search and preview | ✅ | ✅ | — |
 | Save and switch themes | ✅ | ✅ | ✅ |
 | Wallpaper-only mode (100% official UI) | ✅ default | ✅ default | ✅ default |
 | Wallpaper reveal slider | ✅ | — | — |
 | Panel transparency (frosted-glass cards) | ✅ | — | — |
 | Pause injection / restore stock appearance | ✅ | ✅ | ✅ |
-| Built-in ambient effects (aurora / starfield) | — | — | ✅ opt-in via theme |
+| Built-in ambient effects (aurora / starfield) | — | — | ✅ opt-in via menu |
 | Modifies official app files | **Never** | **Never** | **Never** |
 
 ## Real results
