@@ -7,7 +7,8 @@ namespace CodexDreamSkin.Manager;
 
 internal sealed class MainForm : Form
 {
-  private const string DisplayName = "Codex 动态壁纸";
+  private static string DisplayName => ManagerLanguage.ProductName;
+  private static string Copy(string chinese, string english) => ManagerLanguage.Text(chinese, english);
   private static readonly Color Canvas = Color.FromArgb(17, 19, 24);
   private static readonly Color Surface = Color.FromArgb(25, 28, 35);
   private static readonly Color SurfaceRaised = Color.FromArgb(34, 38, 47);
@@ -53,6 +54,8 @@ internal sealed class MainForm : Form
   private readonly Label _messageLabel = new();
   private readonly Label _libraryPathLabel = new();
   private readonly CheckBox _autoStartCheckBox = new();
+  private readonly ActionButton _languageButton = new(ActionGlyph.Settings) { Enabled = false };
+  private readonly ContextMenuStrip _languageMenu = new();
   private readonly WallpaperPreview _preview = new();
   private readonly Panel _previewSlot = new();
   private readonly Label _previewHeading = new();
@@ -86,7 +89,18 @@ internal sealed class MainForm : Form
   private bool _busy;
   private bool _allowExit;
   private bool _initializing = true;
+  private bool _languageReady;
   private bool _pauseRequested;
+
+  public LanguagePreference? RequestedLanguage { get; private set; }
+  public bool RestoreSceneOnShow { get; init; } = true;
+  public string? InitialWallpaperPath { get; init; }
+  public string? SelectedWallpaperPath => _selectedWallpaper?.Path;
+  public string SearchText
+  {
+    get => _searchBox.Text;
+    init => _searchBox.Text = value;
+  }
 
   public MainForm(DreamSkinService service, SettingsStore settingsStore, bool minimized)
   {
@@ -131,23 +145,37 @@ internal sealed class MainForm : Form
 
     Shown += async (_, _) =>
     {
-      _initializing = false;
       _autoStartCheckBox.Checked = AutoStartManager.IsEnabled();
-      try
+      _initializing = false;
+      if (RestoreSceneOnShow)
       {
-        await _service.RestoreActiveSceneAsync(_lifetime.Token);
-      }
-      catch (OperationCanceledException exception)
-      {
-        ShowMessage(exception.Message, false);
-      }
-      catch (Exception exception)
-      {
-        ShowError(exception);
+        try
+        {
+          await _service.RestoreActiveSceneAsync(_lifetime.Token);
+        }
+        catch (OperationCanceledException exception)
+        {
+          ShowMessage(exception.Message, false);
+        }
+        catch (Exception exception)
+        {
+          ShowError(exception);
+        }
       }
       RefreshStatus();
       await ReloadLibraryAsync();
+      if (IsDisposed)
+      {
+        return;
+      }
+      if (InitialWallpaperPath is { } path && _libraryGrid.Controls.Cast<Control>().FirstOrDefault(
+          control => control.Tag is WallpaperItem item && StringComparer.OrdinalIgnoreCase.Equals(item.Path, path)) is { Tag: WallpaperItem selected } card)
+      {
+        SelectWallpaper(selected, card, showPreview: false);
+      }
       _statusTimer.Start();
+      _languageReady = true;
+      _languageButton.Enabled = !_busy && !_editingCrop;
       if (minimized)
       {
         Hide();
@@ -158,7 +186,7 @@ internal sealed class MainForm : Form
 
   protected override void Dispose(bool disposing)
   {
-    if (disposing)
+    if (disposing && !IsDisposed)
     {
       _lifetime.Cancel();
       _libraryLoad?.Cancel();
@@ -166,12 +194,12 @@ internal sealed class MainForm : Form
       _statusTimer.Dispose();
       _searchTimer.Dispose();
       _toolTip.Dispose();
+      _languageMenu.Dispose();
       var trayMenu = _trayIcon.ContextMenuStrip;
       _trayIcon.Dispose();
       trayMenu?.Dispose();
       _trayGlyph.Dispose();
       _appIcon.Dispose();
-      _service.Dispose();
       _lifetime.Dispose();
       _libraryLoad?.Dispose();
     }
@@ -228,19 +256,19 @@ internal sealed class MainForm : Form
     _statusLabel.ForeColor = TextMuted;
     _statusLabel.TextAlign = ContentAlignment.MiddleLeft;
     _statusLabel.Margin = new Padding(0);
-    _statusLabel.Text = "正在读取状态\r\n当前壁纸：正在读取";
+    _statusLabel.Text = Copy("正在读取状态\r\n当前壁纸：正在读取", "Reading status\r\nCurrent wallpaper: Loading");
     _statusLabel.AutoEllipsis = true;
-    _statusLabel.AccessibleName = "Codex 和动态壁纸运行状态";
+    _statusLabel.AccessibleName = Copy("Codex 和动态壁纸运行状态", "Codex and wallpaper status");
     headerTable.Controls.Add(_statusLabel, 1, 1);
 
-    ConfigureButton(_startButton, "启动 / 重新应用", true);
+    ConfigureButton(_startButton, Copy("启动 / 重新应用", "Start / Reapply"), true);
     _startButton.Size = new Size(150, 42);
     _startButton.Anchor = AnchorStyles.None;
-    _startButton.AccessibleName = "启动或重新应用 Codex 动态壁纸";
+    _startButton.AccessibleName = Copy("启动或重新应用 Codex 动态壁纸", "Start or reapply Codex Dynamic Skin");
     _startButton.Click += async (_, _) => await RunOperationAsync(
-      "正在启动 Codex 动态壁纸…",
+      Copy("正在启动 Codex 动态壁纸…", "Starting Codex Dynamic Skin…"),
       () => _service.StartAsync(_lifetime.Token),
-      "Codex 动态壁纸已启动。");
+      Copy("Codex 动态壁纸已启动。", "Codex Dynamic Skin has started."));
     headerTable.Controls.Add(_startButton, 2, 0);
     headerTable.SetRowSpan(_startButton, 2);
 
@@ -260,7 +288,7 @@ internal sealed class MainForm : Form
       AutoScroll = true,
       BackColor = Surface,
     };
-    var libraryHeading = CreateLabel("壁纸库", 10f, FontStyle.Bold, TextMuted);
+    var libraryHeading = CreateLabel(Copy("壁纸库", "Wallpaper library"), 10f, FontStyle.Bold, TextMuted);
     libraryHeading.Dock = DockStyle.Top;
     libraryHeading.Height = 28;
     left.Controls.Add(libraryHeading);
@@ -270,21 +298,21 @@ internal sealed class MainForm : Form
     _libraryPathLabel.ForeColor = TextPrimary;
     _libraryPathLabel.Text = CompactPath(_settings.LibraryPath);
     _libraryPathLabel.AutoEllipsis = true;
-    _libraryPathLabel.AccessibleName = "当前壁纸库路径";
+    _libraryPathLabel.AccessibleName = Copy("当前壁纸库路径", "Current wallpaper library path");
     _toolTip.SetToolTip(_libraryPathLabel, _settings.LibraryPath);
     left.Controls.Add(_libraryPathLabel);
     left.Controls.SetChildIndex(_libraryPathLabel, 0);
 
-    ConfigureButton(_importButton, "添加壁纸", true);
+    ConfigureButton(_importButton, Copy("添加壁纸", "Add wallpaper"), true);
     _importButton.Dock = DockStyle.Top;
     _importButton.Height = 40;
-    _importButton.AccessibleName = "添加图片或视频壁纸";
+    _importButton.AccessibleName = Copy("添加图片或视频壁纸", "Add an image or video wallpaper");
     _importButton.Click += async (_, _) => await ImportWallpapersAsync();
     left.Controls.Add(_importButton);
     left.Controls.SetChildIndex(_importButton, 0);
 
     var chooseFolderButton = new ActionButton(ActionGlyph.ChangeLibrary);
-    ConfigureButton(chooseFolderButton, "更换壁纸库", false);
+    ConfigureButton(chooseFolderButton, Copy("更换壁纸库", "Change library"), false);
     chooseFolderButton.Dock = DockStyle.Top;
     chooseFolderButton.Height = 38;
     chooseFolderButton.Click += async (_, _) => await ChooseLibraryAsync();
@@ -292,7 +320,7 @@ internal sealed class MainForm : Form
     left.Controls.SetChildIndex(chooseFolderButton, 0);
 
     var openFolderButton = new ActionButton(ActionGlyph.OpenFolder);
-    ConfigureButton(openFolderButton, "打开文件夹", false);
+    ConfigureButton(openFolderButton, Copy("打开文件夹", "Open folder"), false);
     openFolderButton.Dock = DockStyle.Top;
     openFolderButton.Height = 38;
     openFolderButton.Margin = new Padding(0, 8, 0, 0);
@@ -300,31 +328,31 @@ internal sealed class MainForm : Form
     left.Controls.Add(openFolderButton);
     left.Controls.SetChildIndex(openFolderButton, 0);
 
-    var actionsHeading = CreateLabel("控制", 10f, FontStyle.Bold, TextMuted);
+    var actionsHeading = CreateLabel(Copy("控制", "Controls"), 10f, FontStyle.Bold, TextMuted);
     actionsHeading.Dock = DockStyle.Top;
     actionsHeading.Height = 44;
     actionsHeading.Padding = new Padding(0, 18, 0, 0);
     left.Controls.Add(actionsHeading);
     left.Controls.SetChildIndex(actionsHeading, 0);
 
-    ConfigureButton(_pauseButton, "暂停皮肤", false);
+    ConfigureButton(_pauseButton, Copy("暂停皮肤", "Pause skin"), false);
     _pauseButton.Dock = DockStyle.Top;
     _pauseButton.Height = 38;
     _pauseButton.Click += async (_, _) =>
     {
       var nextPaused = !_pauseRequested;
       await RunOperationAsync(
-        nextPaused ? "正在暂停皮肤…" : "正在恢复皮肤…",
+        nextPaused ? Copy("正在暂停皮肤…", "Pausing skin…") : Copy("正在恢复皮肤…", "Resuming skin…"),
         () => _service.SetPausedAsync(nextPaused, _lifetime.Token),
-        nextPaused ? "皮肤已暂停。" : "皮肤已恢复。");
+        nextPaused ? Copy("皮肤已暂停。", "Skin paused.") : Copy("皮肤已恢复。", "Skin resumed."));
     };
     left.Controls.Add(_pauseButton);
     left.Controls.SetChildIndex(_pauseButton, 0);
 
-    ConfigureButton(_themesButton, "已保存主题", false);
+    ConfigureButton(_themesButton, Copy("已保存主题", "Saved themes"), false);
     _themesButton.Dock = DockStyle.Top;
     _themesButton.Height = 38;
-    _themesButton.AccessibleName = "管理已保存主题";
+    _themesButton.AccessibleName = Copy("管理已保存主题", "Manage saved themes");
     _themesButton.Click += (_, _) => ShowSavedThemes();
     left.Controls.Add(_themesButton);
     left.Controls.SetChildIndex(_themesButton, 0);
@@ -332,21 +360,28 @@ internal sealed class MainForm : Form
     ConfigureButton(_wallpaperEngineButton, "Wallpaper Engine", false);
     _wallpaperEngineButton.Dock = DockStyle.Top;
     _wallpaperEngineButton.Height = 38;
-    _wallpaperEngineButton.AccessibleName = "选择本机已下载的 Wallpaper Engine 视频";
+    _wallpaperEngineButton.AccessibleName = Copy("选择本机已下载的 Wallpaper Engine 视频", "Choose a locally downloaded Wallpaper Engine video");
     _wallpaperEngineButton.Click += async (_, _) => await ShowWallpaperEngineAsync();
     left.Controls.Add(_wallpaperEngineButton);
     left.Controls.SetChildIndex(_wallpaperEngineButton, 0);
 
-    ConfigureButton(_restoreButton, "恢复官方外观", false, danger: true);
+    ConfigureButton(_restoreButton, Copy("恢复官方外观", "Restore Codex"), false, danger: true);
     _restoreButton.Dock = DockStyle.Top;
     _restoreButton.Height = 38;
     _restoreButton.Click += async (_, _) => await RestoreAsync();
     left.Controls.Add(_restoreButton);
     left.Controls.SetChildIndex(_restoreButton, 0);
 
+    ConfigureButton(_languageButton, "Language / 语言", false);
+    _languageButton.Dock = DockStyle.Top;
+    _languageButton.Height = 38;
+    _languageButton.Click += (_, _) => ShowLanguageMenu();
+    left.Controls.Add(_languageButton);
+    left.Controls.SetChildIndex(_languageButton, 0);
+
     _autoStartCheckBox.Dock = DockStyle.Bottom;
     _autoStartCheckBox.Height = 42;
-    _autoStartCheckBox.Text = "开机启动管理器";
+    _autoStartCheckBox.Text = Copy("开机启动管理器", "Start manager at sign-in");
     _autoStartCheckBox.ForeColor = TextMuted;
     _autoStartCheckBox.FlatStyle = FlatStyle.Flat;
     _autoStartCheckBox.CheckedChanged += (_, _) =>
@@ -360,7 +395,7 @@ internal sealed class MainForm : Form
         AutoStartManager.SetEnabled(_autoStartCheckBox.Checked);
         _settings.StartWithWindows = _autoStartCheckBox.Checked;
         _settingsStore.Save(_settings);
-        ShowMessage(_autoStartCheckBox.Checked ? "已开启开机启动。" : "已关闭开机启动。", false);
+        ShowMessage(_autoStartCheckBox.Checked ? Copy("已开启开机启动。", "The manager will start at sign-in.") : Copy("已关闭开机启动。", "Start at sign-in is off."), false);
       }
       catch (Exception exception)
       {
@@ -400,12 +435,12 @@ internal sealed class MainForm : Form
       RowCount = 1,
       Padding = new Padding(12, 0, 12, 2),
       BackColor = Surface,
-      AccessibleName = "管理器区域",
+      AccessibleName = Copy("管理器区域", "Manager sections"),
       Visible = false,
     };
     compactNavigation.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
     var tabs = new[] { new ActionButton(ActionGlyph.Settings), new ActionButton(ActionGlyph.Workshop), _previewTab };
-    var tabNames = new[] { "壁纸库与控制", "我的壁纸", "预览与应用" };
+    var tabNames = new[] { Copy("壁纸库与控制", "Library controls"), Copy("我的壁纸", "My wallpapers"), Copy("预览与应用", "Preview and apply") };
     var activePane = 1;
     var resizingPanes = false;
     for (var index = 0; index < tabs.Length; index++)
@@ -449,7 +484,7 @@ internal sealed class MainForm : Form
           tabs[index].BackColor = active ? Accent : SurfaceRaised;
           tabs[index].ForeColor = active ? Canvas : TextPrimary;
           tabs[index].FlatAppearance.MouseOverBackColor = active ? AccentHover : SurfaceHover;
-          tabs[index].AccessibleDescription = active ? "当前区域" : null;
+          tabs[index].AccessibleDescription = active ? Copy("当前区域", "Current section") : null;
         }
       }
       finally
@@ -490,14 +525,14 @@ internal sealed class MainForm : Form
       Padding = new Padding(20, 18, 12, 12),
     };
     var top = new Panel { Dock = DockStyle.Top, Height = 100, BackColor = Canvas };
-    var title = CreateLabel("我的壁纸", 17f, FontStyle.Bold, TextPrimary);
+    var title = CreateLabel(Copy("我的壁纸", "My wallpapers"), 17f, FontStyle.Bold, TextPrimary);
     title.Dock = DockStyle.Top;
     title.Height = 34;
     _librarySummary.Dock = DockStyle.Top;
     _librarySummary.Height = 26;
     _librarySummary.ForeColor = TextMuted;
     _librarySummary.AutoEllipsis = true;
-    _librarySummary.Text = "正在读取…";
+    _librarySummary.Text = Copy("正在读取…", "Loading…");
 
     var searchField = new Panel
     {
@@ -507,14 +542,18 @@ internal sealed class MainForm : Form
       Padding = new Padding(9, 6, 9, 0),
       BorderStyle = BorderStyle.FixedSingle,
     };
-    _searchBox.PlaceholderText = "搜索壁纸…";
+    _searchBox.PlaceholderText = Copy("搜索壁纸…", "Search wallpapers…");
     _searchBox.BorderStyle = BorderStyle.None;
     _searchBox.BackColor = SurfaceRaised;
     _searchBox.ForeColor = TextPrimary;
     _searchBox.Dock = DockStyle.Top;
-    _searchBox.AccessibleName = "搜索壁纸";
+    _searchBox.AccessibleName = Copy("搜索壁纸", "Search wallpapers");
     _searchBox.TextChanged += (_, _) =>
     {
+      if (_initializing)
+      {
+        return;
+      }
       _searchTimer.Stop();
       _searchTimer.Start();
     };
@@ -527,7 +566,7 @@ internal sealed class MainForm : Form
     _libraryGrid.Dock = DockStyle.Fill;
     _libraryGrid.AutoScroll = true;
     _libraryGrid.BackColor = Canvas;
-    _libraryGrid.AccessibleName = "壁纸列表";
+    _libraryGrid.AccessibleName = Copy("壁纸列表", "Wallpaper list");
     _libraryGrid.Resize += (_, _) => LayoutLibraryCards();
     _libraryGrid.DpiChangedAfterParent += (_, _) => LayoutLibraryCards();
     EnableDoubleBuffering(_libraryGrid);
@@ -551,7 +590,7 @@ internal sealed class MainForm : Form
       AutoScroll = true,
       BackColor = Surface,
     };
-    _previewHeading.Text = "预览与应用";
+    _previewHeading.Text = Copy("预览与应用", "Preview and apply");
     _previewHeading.Font = new Font(Font.FontFamily, 15f, FontStyle.Bold);
     _previewHeading.ForeColor = TextPrimary;
     _previewHeading.Dock = DockStyle.Top;
@@ -581,18 +620,18 @@ internal sealed class MainForm : Form
     _selectionTitle.Padding = new Padding(0, 10, 0, 0);
     _selectionTitle.Font = new Font(Font.FontFamily, 12f, FontStyle.Bold);
     _selectionTitle.ForeColor = TextPrimary;
-    _selectionTitle.Text = "请选择一张壁纸";
+    _selectionTitle.Text = Copy("请选择一张壁纸", "Select a wallpaper");
     _selectionTitle.AutoEllipsis = true;
 
     _selectionMeta.Dock = DockStyle.Top;
     _selectionMeta.Height = 32;
     _selectionMeta.ForeColor = TextMuted;
     _selectionMeta.AutoEllipsis = true;
-    _selectionMeta.Text = "支持 PNG、JPEG、WebP、MP4、WebM";
+    _selectionMeta.Text = Copy("支持 PNG、JPEG、WebP、MP4、WebM", "PNG, JPEG, WebP, MP4, WebM");
 
     var cropControls = BuildCropTools();
 
-    ConfigureButton(_applyButton, "应用到 Codex", true);
+    ConfigureButton(_applyButton, Copy("应用到 Codex", "Apply to Codex"), true);
     _applyButton.Dock = DockStyle.Top;
     _applyButton.Height = 44;
     _applyButton.TabIndex = 2;
@@ -600,7 +639,7 @@ internal sealed class MainForm : Form
     _applyButton.Click += async (_, _) => await ApplySelectedAsync();
     _previewActions.Controls.AddRange([_applyButton, cropControls, _designButton, _selectionMeta, _selectionTitle]);
 
-    var revealHeading = CreateLabel("主题透明度 · 壁纸浓度", 10f, FontStyle.Bold, TextMuted);
+    var revealHeading = CreateLabel(Copy("主题透明度 · 壁纸浓度", "Wallpaper visibility"), 10f, FontStyle.Bold, TextMuted);
     revealHeading.Dock = DockStyle.Top;
     revealHeading.Height = 34;
     revealHeading.Padding = new Padding(0, 10, 0, 0);
@@ -611,7 +650,7 @@ internal sealed class MainForm : Form
     _revealLabel.Height = 24;
     _revealLabel.ForeColor = TextPrimary;
     _revealLabel.AutoEllipsis = true;
-    _revealLabel.Text = "100% · 完全透明（原始壁纸）";
+    _revealLabel.Text = Copy("100% · 完全透明（原始壁纸）", "100% · Full wallpaper");
     panel.Controls.Add(_revealLabel);
     panel.Controls.SetChildIndex(_revealLabel, 0);
 
@@ -624,14 +663,14 @@ internal sealed class MainForm : Form
     _revealSlider.TickFrequency = 10;
     _revealSlider.SmallChange = 5;
     _revealSlider.LargeChange = 10;
-    _revealSlider.AccessibleName = "主题透明度，壁纸浓度：零为壁纸不透出，一百为完全显示原始壁纸";
+    _revealSlider.AccessibleName = Copy("主题透明度，壁纸浓度：零为壁纸不透出，一百为完全显示原始壁纸", "Wallpaper visibility: zero hides the wallpaper and one hundred shows it in full");
     _revealSlider.Scroll += (_, _) => UpdateRevealLabel();
     _revealSlider.MouseUp += async (_, _) => await CommitRevealAsync();
     _revealSlider.KeyUp += async (_, _) => await CommitRevealAsync();
     panel.Controls.Add(_revealSlider);
     panel.Controls.SetChildIndex(_revealSlider, 0);
 
-    var panelHeading = CreateLabel("面板透明度 · 界面磨玻璃", 10f, FontStyle.Bold, TextMuted);
+    var panelHeading = CreateLabel(Copy("面板透明度 · 界面磨玻璃", "Panel transparency"), 10f, FontStyle.Bold, TextMuted);
     panelHeading.Dock = DockStyle.Top;
     panelHeading.Height = 34;
     panelHeading.Padding = new Padding(0, 10, 0, 0);
@@ -642,7 +681,7 @@ internal sealed class MainForm : Form
     _panelLabel.Height = 24;
     _panelLabel.ForeColor = TextPrimary;
     _panelLabel.AutoEllipsis = true;
-    _panelLabel.Text = "未自定义 · 默认磨玻璃";
+    _panelLabel.Text = Copy("未自定义 · 默认磨玻璃", "Default frosted panels");
     panel.Controls.Add(_panelLabel);
     panel.Controls.SetChildIndex(_panelLabel, 0);
 
@@ -655,7 +694,7 @@ internal sealed class MainForm : Form
     _panelSlider.TickFrequency = 10;
     _panelSlider.SmallChange = 5;
     _panelSlider.LargeChange = 10;
-    _panelSlider.AccessibleName = "面板透明度，界面磨玻璃浓度：零为面板最实，一百为面板最透";
+    _panelSlider.AccessibleName = Copy("面板透明度，界面磨玻璃浓度：零为面板最实，一百为面板最透", "Panel transparency: zero is the most opaque and one hundred is the most transparent");
     _panelSlider.Scroll += (_, _) => UpdatePanelLabel();
     _panelSlider.MouseUp += async (_, _) => await CommitPanelTransparencyAsync();
     _panelSlider.KeyUp += async (_, _) => await CommitPanelTransparencyAsync();
@@ -668,7 +707,7 @@ internal sealed class MainForm : Form
     _messageLabel.ForeColor = TextMuted;
     _messageLabel.TextAlign = ContentAlignment.MiddleLeft;
     _messageLabel.AutoEllipsis = true;
-    _messageLabel.Text = "选择壁纸后可直接应用。";
+    _messageLabel.Text = Copy("选择壁纸后可直接应用。", "Select a wallpaper to apply it.");
     _toolTip.SetToolTip(_messageLabel, _messageLabel.Text);
     previewPane.Controls.Add(panel);
     previewPane.Controls.Add(_messageLabel);
@@ -681,7 +720,7 @@ internal sealed class MainForm : Form
 
   private Control BuildCropTools()
   {
-    ConfigureButton(_designButton, "调整画面", false);
+    ConfigureButton(_designButton, Copy("调整画面", "Adjust framing"), false);
     _designButton.Dock = DockStyle.Top;
     _designButton.Height = 40;
     _designButton.Click += async (_, _) => await BeginCropAsync();
@@ -694,8 +733,8 @@ internal sealed class MainForm : Form
     _cropMode.DropDownStyle = ComboBoxStyle.DropDownList;
     _cropMode.BackColor = SurfaceRaised;
     _cropMode.ForeColor = TextPrimary;
-    _cropMode.AccessibleName = "画面显示方式";
-    _cropMode.Items.AddRange(["填满窗口", "完整显示"]);
+    _cropMode.AccessibleName = Copy("画面显示方式", "Wallpaper fit");
+    _cropMode.Items.AddRange([Copy("填满窗口", "Fill window"), Copy("完整显示", "Fit entire wallpaper")]);
     _cropMode.SelectedIndexChanged += (_, _) =>
     {
       if (!_updatingCropTools)
@@ -718,7 +757,7 @@ internal sealed class MainForm : Form
     _cropZoom.TickFrequency = 50;
     _cropZoom.SmallChange = 5;
     _cropZoom.LargeChange = 25;
-    _cropZoom.AccessibleName = "缩放，100% 到 300%";
+    _cropZoom.AccessibleName = Copy("缩放，100% 到 300%", "Zoom, 100% to 300%");
     _cropZoom.ValueChanged += (_, _) =>
     {
       if (!_updatingCropTools)
@@ -732,7 +771,8 @@ internal sealed class MainForm : Form
     actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
     actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
     actions.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-    ConfigureButton(_resetCrop, "重置画面", false);
+    ConfigureButton(_resetCrop, Copy("重置画面", "Reset"), false);
+    _resetCrop.AccessibleName = Copy("重置画面", "Reset framing");
     _resetCrop.Dock = DockStyle.Fill;
     _resetCrop.Click += (_, _) =>
     {
@@ -740,7 +780,8 @@ internal sealed class MainForm : Form
       _cropResetRequested = true;
       UpdateCropTools();
     };
-    ConfigureButton(_cancelCrop, "取消并返回", false);
+    ConfigureButton(_cancelCrop, Copy("取消", "Cancel"), false);
+    _cancelCrop.AccessibleName = Copy("取消并返回", "Cancel and return");
     _cancelCrop.Dock = DockStyle.Fill;
     _cancelCrop.TabIndex = 1;
     _cancelCrop.Click += (_, _) => EndCrop();
@@ -793,7 +834,7 @@ internal sealed class MainForm : Form
     _libraryLoad?.Dispose();
     _libraryLoad = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
     var token = _libraryLoad.Token;
-    _librarySummary.Text = "正在读取壁纸库…";
+    _librarySummary.Text = Copy("正在读取壁纸库…", "Loading wallpaper library…");
     try
     {
       var libraryItems = await _catalog.LoadAsync(_settings.LibraryPath, _searchBox.Text, token);
@@ -815,8 +856,8 @@ internal sealed class MainForm : Form
         .Take(500)
         .ToArray();
       _librarySummary.Text = items.Length == 0
-        ? "暂无壁纸 · 点击左侧「添加壁纸」导入"
-        : $"共 {items.Length} 个可直接使用的壁纸";
+        ? Copy("暂无壁纸 · 点击左侧「添加壁纸」导入", "No wallpapers yet. Select Add wallpaper to import one.")
+        : Copy($"共 {items.Length} 个可直接使用的壁纸", $"{items.Length} available wallpapers");
 
       _libraryGrid.SuspendLayout();
       try
@@ -843,7 +884,7 @@ internal sealed class MainForm : Form
     }
     catch (Exception exception)
     {
-      _librarySummary.Text = "读取壁纸库失败";
+      _librarySummary.Text = Copy("读取壁纸库失败", "Could not load the wallpaper library");
       ShowError(exception);
     }
   }
@@ -956,7 +997,7 @@ internal sealed class MainForm : Form
     return card;
   }
 
-  private void SelectWallpaper(WallpaperItem item, Control card)
+  private void SelectWallpaper(WallpaperItem item, Control card, bool showPreview = true)
   {
     if (_busy || (ReferenceEquals(_selectedCard, card) && _framingReady))
     {
@@ -978,7 +1019,7 @@ internal sealed class MainForm : Form
     _selectionMeta.Text = $"{item.SourceLabel} · {item.Extension} · {item.SizeLabel}";
     _toolTip.SetToolTip(_selectionTitle, item.Name);
     _toolTip.SetToolTip(_selectionMeta, _selectionMeta.Text);
-    if (_previewTab.Visible)
+    if (showPreview && _previewTab.Visible)
     {
       _previewTab.PerformClick();
     }
@@ -1007,7 +1048,7 @@ internal sealed class MainForm : Form
     }
     catch (Exception)
     {
-      ShowMessage("无法读取已保存的画面设置。", true);
+      ShowMessage(Copy("无法读取已保存的画面设置。", "Could not load saved framing."), true);
     }
   }
 
@@ -1025,7 +1066,7 @@ internal sealed class MainForm : Form
           await LoadScenePreviewAsync(item);
           break;
         default:
-          _preview.ShowStatus("正在加载图片…");
+          _preview.ShowStatus(Copy("正在加载图片…", "Loading image…"));
           var image = await Task.Run(() => WallpaperPreview.DecodeImage(item.Path), token);
           token.ThrowIfCancellationRequested();
           _preview.ShowImage(image);
@@ -1038,7 +1079,7 @@ internal sealed class MainForm : Form
     }
     catch (Exception)
     {
-      _preview.ShowStatus("无法打开此壁纸的原始画面");
+      _preview.ShowStatus(Copy("无法打开此壁纸的原始画面", "Could not open the original wallpaper"));
     }
   }
 
@@ -1069,7 +1110,7 @@ internal sealed class MainForm : Form
     var load = CancellationTokenSource.CreateLinkedTokenSource(_selectionLoad.Token);
     _scenePreviewLoad = load;
     var token = load.Token;
-    _scenePreviewStatus = "正在渲染场景画面…";
+    _scenePreviewStatus = Copy("正在渲染场景画面…", "Rendering scene preview…");
     UpdateScenePlaceholder();
     try
     {
@@ -1084,7 +1125,7 @@ internal sealed class MainForm : Form
     }
     catch (Exception exception)
     {
-      _scenePreviewStatus = "场景画面预览不可用";
+      _scenePreviewStatus = Copy("场景画面预览不可用", "Scene preview unavailable");
       UpdateScenePlaceholder();
       if (_editingCrop)
       {
@@ -1128,7 +1169,7 @@ internal sealed class MainForm : Form
       return;
     }
     var cover = _editingCrop ? null : _sceneCover;
-    _preview.ShowStatus(cover is null ? _scenePreviewStatus : $"工坊封面\n{_scenePreviewStatus}", cover);
+    _preview.ShowStatus(cover is null ? _scenePreviewStatus : Copy($"工坊封面\n{_scenePreviewStatus}", $"Workshop cover\n{_scenePreviewStatus}"), cover);
   }
 
   private void EndCrop()
@@ -1159,7 +1200,7 @@ internal sealed class MainForm : Form
     if (_editingCrop != editing)
     {
       _editingCrop = editing;
-      _previewHeading.Text = editing ? "调整画面" : "预览与应用";
+      _previewHeading.Text = editing ? Copy("调整画面", "Adjust framing") : Copy("预览与应用", "Preview and apply");
       _resizePanes?.Invoke();
       ResizePreview();
       if (_previewSlot.Parent is ScrollableControl body)
@@ -1186,6 +1227,7 @@ internal sealed class MainForm : Form
       _cropZoom.Enabled = canAdjust && !contain;
       _resetCrop.Enabled = canAdjust;
       _cancelCrop.Enabled = !_busy;
+      _languageButton.Enabled = _languageReady && !_busy && !_editingCrop;
       _applyButton.Enabled = !_busy && _selectedWallpaper is not null && (!_editingCrop || canAdjust);
       foreach (var control in _appearanceControls)
       {
@@ -1204,10 +1246,10 @@ internal sealed class MainForm : Form
   {
     if (_editingCrop)
     {
-      var target = _usesScreenRatio ? "屏幕工作区比例" : "Codex 窗口比例";
+      var target = _usesScreenRatio ? Copy("屏幕工作区比例", "Screen work area") : Copy("Codex 窗口比例", "Codex window");
       _cropHint.Text = _draftFraming.Mode == "contain"
-        ? $"{target} · 完整显示"
-        : $"{target} · 缩放 {_cropZoom.Value}%\n可拖动画面调整位置";
+        ? Copy($"{target} · 完整显示", $"{target} · Fit entire wallpaper")
+        : Copy($"{target} · 缩放 {_cropZoom.Value}%\n可拖动画面调整位置", $"{target} · Zoom {_cropZoom.Value}%\nDrag to reposition");
     }
   }
 
@@ -1224,7 +1266,7 @@ internal sealed class MainForm : Form
     var applied = false;
     string? previewFallbackMessage = null;
     await RunOperationAsync(
-      $"正在应用 {item.Name}…",
+      Copy($"正在应用 {item.Name}…", $"Applying {item.Name}…"),
       async () =>
       {
         try
@@ -1258,11 +1300,11 @@ internal sealed class MainForm : Form
           exception is not OperationCanceledException)
         {
           await _service.ApplyWallpaperEngineSceneFallbackAsync(item.Path, exception, _lifetime.Token);
-          previewFallbackMessage = $"{exception.Message} 已回退应用该场景的静态预览图。";
+          previewFallbackMessage = Copy($"{exception.Message} 已回退应用该场景的静态预览图。", $"{exception.Message} The scene's still preview was applied instead.");
         }
         applied = true;
       },
-      $"已应用：{item.Name}");
+      Copy($"已应用：{item.Name}", $"Applied: {item.Name}"));
     if (previewFallbackMessage is not null)
     {
       MessageBox.Show(
@@ -1283,13 +1325,13 @@ internal sealed class MainForm : Form
   {
     var value = _revealSlider.Value;
     await RunOperationAsync(
-      $"正在设置主题透明度 {value}%…",
+      Copy($"正在设置主题透明度 {value}%…", $"Setting wallpaper visibility to {value}%…"),
       () => _service.SetRevealAsync(value, _lifetime.Token),
       value switch
       {
-        0 => "主题已完全不透明。",
-        100 => "主题已完全透明，正在显示原始壁纸画面。",
-        _ => $"主题透明度已设为 {value}%。"
+        0 => Copy("主题已完全不透明。", "The wallpaper is hidden."),
+        100 => Copy("主题已完全透明，正在显示原始壁纸画面。", "The full wallpaper is visible."),
+        _ => Copy($"主题透明度已设为 {value}%。", $"Wallpaper visibility set to {value}%.")
       },
       refreshLibrary: false);
   }
@@ -1298,13 +1340,13 @@ internal sealed class MainForm : Form
   {
     var value = _panelSlider.Value;
     await RunOperationAsync(
-      $"正在设置面板透明度 {value}%…",
+      Copy($"正在设置面板透明度 {value}%…", $"Setting panel transparency to {value}%…"),
       () => _service.SetPanelTransparencyAsync(value, _lifetime.Token),
       value switch
       {
-        0 => "面板已调成最实（磨玻璃最浓）。",
-        100 => "面板已调成最透（磨玻璃最淡）。",
-        _ => $"面板透明度已设为 {value}%。"
+        0 => Copy("面板已调成最实（磨玻璃最浓）。", "Panels are at their most opaque."),
+        100 => Copy("面板已调成最透（磨玻璃最淡）。", "Panels are at their most transparent."),
+        _ => Copy($"面板透明度已设为 {value}%。", $"Panel transparency set to {value}%.")
       },
       refreshLibrary: false);
   }
@@ -1312,8 +1354,8 @@ internal sealed class MainForm : Form
   private async Task RestoreAsync()
   {
     var answer = MessageBox.Show(
-      "这会停止动态壁纸并恢复 Codex 官方外观。Codex 可能需要重启一次。是否继续？",
-      "恢复官方外观",
+      Copy("这会停止动态壁纸并恢复 Codex 官方外观。Codex 可能需要重启一次。是否继续？", "This will stop the wallpaper and restore the original Codex appearance. Codex may need to restart. Continue?"),
+      Copy("恢复官方外观", "Restore Codex appearance"),
       MessageBoxButtons.YesNo,
       MessageBoxIcon.Warning,
       MessageBoxDefaultButton.Button2);
@@ -1323,9 +1365,9 @@ internal sealed class MainForm : Form
     }
 
     await RunOperationAsync(
-      "正在恢复 Codex 官方外观…",
+      Copy("正在恢复 Codex 官方外观…", "Restoring the original Codex appearance…"),
       () => _service.RestoreAsync(_lifetime.Token),
-      "已恢复 Codex 官方外观。",
+      Copy("已恢复 Codex 官方外观。", "The original Codex appearance was restored."),
       refreshLibrary: false);
   }
 
@@ -1335,7 +1377,7 @@ internal sealed class MainForm : Form
     dialog.ShowDialog(this);
     if (dialog.LastAppliedTheme is not null)
     {
-      ShowMessage($"已应用：{dialog.LastAppliedTheme.Name}", false);
+      ShowMessage(Copy($"已应用：{dialog.LastAppliedTheme.Name}", $"Applied: {dialog.LastAppliedTheme.Name}"), false);
       RefreshStatus();
     }
   }
@@ -1354,7 +1396,7 @@ internal sealed class MainForm : Form
       }
       await ReloadLibraryAsync();
       ShowMessage(
-        added == 0 ? "所选 Wallpaper Engine 视频已在主页中。" : $"已导入主页：{added} 个 Wallpaper Engine 视频。",
+        added == 0 ? Copy("所选 Wallpaper Engine 视频已在主页中。", "The selected Workshop wallpapers are already in your library.") : Copy($"已导入主页：{added} 个 Wallpaper Engine 视频。", $"Added {added} Workshop wallpapers to your library."),
         false);
     }
   }
@@ -1363,9 +1405,9 @@ internal sealed class MainForm : Form
   {
     using var dialog = new OpenFileDialog
     {
-      Title = "添加壁纸",
-      Filter = "支持的壁纸|*.png;*.jpg;*.jpeg;*.webp;*.mp4;*.webm|" +
-        "图片壁纸|*.png;*.jpg;*.jpeg;*.webp|动态壁纸|*.mp4;*.webm",
+      Title = Copy("添加壁纸", "Add wallpaper"),
+      Filter = Copy("支持的壁纸|*.png;*.jpg;*.jpeg;*.webp;*.mp4;*.webm|图片壁纸|*.png;*.jpg;*.jpeg;*.webp|动态壁纸|*.mp4;*.webm",
+        "Wallpaper files|*.png;*.jpg;*.jpeg;*.webp;*.mp4;*.webm|Images|*.png;*.jpg;*.jpeg;*.webp|Videos|*.mp4;*.webm"),
       InitialDirectory = _settings.LibraryPath,
       Multiselect = true,
       CheckFileExists = true,
@@ -1377,7 +1419,7 @@ internal sealed class MainForm : Form
     }
 
     SetBusy(true);
-    ShowMessage($"正在添加 {dialog.FileNames.Length} 个壁纸…", false);
+    ShowMessage(Copy($"正在添加 {dialog.FileNames.Length} 个壁纸…", $"Adding {dialog.FileNames.Length} wallpapers…"), false);
     try
     {
       Directory.CreateDirectory(_settings.LibraryPath);
@@ -1389,12 +1431,12 @@ internal sealed class MainForm : Form
         if (!WallpaperCatalog.IsSupported(sourcePath))
         {
           throw new InvalidOperationException(
-            $"不支持的壁纸格式：{Path.GetFileName(sourcePath)}");
+            Copy($"不支持的壁纸格式：{Path.GetFileName(sourcePath)}", $"Unsupported wallpaper format: {Path.GetFileName(sourcePath)}"));
         }
         if ((File.GetAttributes(sourcePath) & FileAttributes.ReparsePoint) != 0)
         {
           throw new InvalidOperationException(
-            $"壁纸不能是符号链接或重解析点：{Path.GetFileName(sourcePath)}");
+            Copy($"壁纸不能是符号链接或重解析点：{Path.GetFileName(sourcePath)}", $"Wallpapers must be regular files: {Path.GetFileName(sourcePath)}"));
         }
         if (IsInsideDirectory(sourcePath, _settings.LibraryPath))
         {
@@ -1425,7 +1467,7 @@ internal sealed class MainForm : Form
 
       await ReloadLibraryAsync();
       ShowMessage(
-        added == 0 ? "所选壁纸已在当前壁纸库中。" : $"已添加 {added} 个壁纸。",
+        added == 0 ? Copy("所选壁纸已在当前壁纸库中。", "The selected wallpapers are already in this library.") : Copy($"已添加 {added} 个壁纸。", $"Added {added} wallpapers."),
         false);
     }
     catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
@@ -1447,7 +1489,7 @@ internal sealed class MainForm : Form
   {
     using var dialog = new FolderBrowserDialog
     {
-      Description = "选择 Codex 壁纸库文件夹",
+      Description = Copy("选择 Codex 壁纸库文件夹", "Choose the Codex wallpaper library folder"),
       SelectedPath = _settings.LibraryPath,
       ShowNewFolderButton = true,
       UseDescriptionForTitle = true,
@@ -1527,8 +1569,8 @@ internal sealed class MainForm : Form
   {
     var status = _service.GetStatus();
     _pauseRequested = status.Paused;
-    _statusLabel.Text = $"{status.Summary}\r\n当前壁纸：{status.CurrentWallpaperLabel}";
-    _toolTip.SetToolTip(_statusLabel, $"{status.Summary}；当前壁纸：{status.CurrentWallpaperLabel}");
+    _statusLabel.Text = Copy($"{status.Summary}\r\n当前壁纸：{status.CurrentWallpaperLabel}", $"{status.Summary}\r\nCurrent wallpaper: {status.CurrentWallpaperLabel}");
+    _toolTip.SetToolTip(_statusLabel, Copy($"{status.Summary}；当前壁纸：{status.CurrentWallpaperLabel}", $"{status.Summary} · Current wallpaper: {status.CurrentWallpaperLabel}"));
     _statusDot.BackColor = status.Paused
       ? Warning
       : status.WatcherRunning
@@ -1536,7 +1578,7 @@ internal sealed class MainForm : Form
         : status.CodexRunning
           ? Accent
           : Warning;
-    _pauseButton.Text = status.Paused ? "恢复皮肤" : "暂停皮肤";
+    _pauseButton.Text = status.Paused ? Copy("恢复皮肤", "Resume skin") : Copy("暂停皮肤", "Pause skin");
     _pauseButton.Glyph = status.Paused ? ActionGlyph.Play : ActionGlyph.Pause;
     _pauseButton.Enabled = !_busy && (status.WatcherRunning || status.Paused);
     if (!_revealSlider.Focused)
@@ -1565,20 +1607,20 @@ internal sealed class MainForm : Form
   {
     _revealLabel.Text = _revealSlider.Value switch
     {
-      0 => "0% · 完全不透明",
-      100 => "100% · 完全透明（原始壁纸）",
-      var value => $"{value}% · 壁纸逐步透出"
+      0 => Copy("0% · 完全不透明", "0% · Wallpaper hidden"),
+      100 => Copy("100% · 完全透明（原始壁纸）", "100% · Full wallpaper"),
+      var value => Copy($"{value}% · 壁纸逐步透出", $"{value}% · Wallpaper visibility")
     };
     _toolTip.SetToolTip(_revealLabel, _revealLabel.Text);
   }
 
   private void UpdatePanelLabel(bool usingDefault = false)
   {
-    _panelLabel.Text = usingDefault ? "未自定义 · 默认磨玻璃" : _panelSlider.Value switch
+    _panelLabel.Text = usingDefault ? Copy("未自定义 · 默认磨玻璃", "Default frosted panels") : _panelSlider.Value switch
     {
-      0 => "0% · 面板最实（磨玻璃最浓）",
-      100 => "100% · 面板最透（磨玻璃最淡）",
-      var value => $"{value}% · 界面磨玻璃浓度"
+      0 => Copy("0% · 面板最实（磨玻璃最浓）", "0% · Most opaque"),
+      100 => Copy("100% · 面板最透（磨玻璃最淡）", "100% · Most transparent"),
+      var value => Copy($"{value}% · 界面磨玻璃浓度", $"{value}% · Panel transparency")
     };
     _toolTip.SetToolTip(_panelLabel, _panelLabel.Text);
   }
@@ -1596,6 +1638,50 @@ internal sealed class MainForm : Form
     _panelSlider.Enabled = !busy;
     _searchBox.Enabled = !busy;
     UseWaitCursor = busy;
+  }
+
+  private void ShowLanguageMenu()
+  {
+    if (_busy || _editingCrop)
+    {
+      return;
+    }
+
+    // Build once for this window. A successful switch constructs a new window.
+    if (_languageMenu.Items.Count == 0)
+    {
+      AddLanguage("System / 系统", LanguagePreference.System);
+      AddLanguage("English", LanguagePreference.English);
+      AddLanguage("简体中文", LanguagePreference.Chinese);
+    }
+    _languageMenu.Show(_languageButton, new Point(0, _languageButton.Height));
+
+    void AddLanguage(string label, LanguagePreference preference)
+    {
+      var item = new ToolStripMenuItem(label) { Checked = ManagerLanguage.Selection == preference };
+      item.Click += (_, _) => ChangeLanguage(preference);
+      _languageMenu.Items.Add(item);
+    }
+  }
+
+  private void ChangeLanguage(LanguagePreference preference)
+  {
+    if (ManagerLanguage.Selection == preference || _busy || _editingCrop)
+    {
+      return;
+    }
+    try
+    {
+      ManagerLanguage.SavePreference(Path.GetDirectoryName(_settingsStore.SettingsPath)!, preference);
+    }
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+    {
+      ShowError(exception);
+      return;
+    }
+    RequestedLanguage = preference;
+    _allowExit = true;
+    Close();
   }
 
   private void ShowMessage(string message, bool error)
@@ -1630,21 +1716,21 @@ internal sealed class MainForm : Form
       item.Disposed += (_, _) => image.Dispose();
     }
 
-    AddItem("打开壁纸管理器", ActionGlyph.Window, (_, _) => ShowManager());
-    AddItem("启动 / 重新应用", ActionGlyph.Play, async (_, _) => await RunOperationAsync(
-      "正在启动 Codex 动态壁纸…",
+    AddItem(Copy("打开壁纸管理器", "Open wallpaper manager"), ActionGlyph.Window, (_, _) => ShowManager());
+    AddItem(Copy("启动 / 重新应用", "Start / Reapply"), ActionGlyph.Play, async (_, _) => await RunOperationAsync(
+      Copy("正在启动 Codex 动态壁纸…", "Starting Codex Dynamic Skin…"),
       () => _service.StartAsync(_lifetime.Token),
-      "Codex 动态壁纸已启动。"));
-    AddItem("暂停 / 恢复", ActionGlyph.Pause, async (_, _) =>
+      Copy("Codex 动态壁纸已启动。", "Codex Dynamic Skin has started.")));
+    AddItem(Copy("暂停 / 恢复", "Pause / Resume"), ActionGlyph.Pause, async (_, _) =>
     {
       var status = _service.GetStatus();
       await RunOperationAsync(
-        status.Paused ? "正在恢复皮肤…" : "正在暂停皮肤…",
+        status.Paused ? Copy("正在恢复皮肤…", "Resuming skin…") : Copy("正在暂停皮肤…", "Pausing skin…"),
         () => _service.SetPausedAsync(!status.Paused, _lifetime.Token),
-        status.Paused ? "皮肤已恢复。" : "皮肤已暂停。");
+        status.Paused ? Copy("皮肤已恢复。", "Skin resumed.") : Copy("皮肤已暂停。", "Skin paused."));
     });
     menu.Items.Add(new ToolStripSeparator());
-    AddItem("退出管理器", ActionGlyph.Close, (_, _) =>
+    AddItem(Copy("退出管理器", "Exit manager"), ActionGlyph.Close, (_, _) =>
     {
       _allowExit = true;
       Application.Exit();
@@ -1681,7 +1767,7 @@ internal sealed class MainForm : Form
     _trayIcon.ShowBalloonTip(
       1800,
       DisplayName,
-      "管理器仍在任务栏托盘运行。",
+      Copy("管理器仍在任务栏托盘运行。", "The manager is still running in the system tray."),
       ToolTipIcon.Info);
   }
 
@@ -1694,11 +1780,11 @@ internal sealed class MainForm : Form
     _draftFraming = _savedFraming;
     _selectedWallpaper = null;
     _selectedCard = null;
-    _selectionTitle.Text = "请选择一张壁纸";
-    _selectionMeta.Text = "支持 PNG、JPEG、WebP、MP4、WebM";
+    _selectionTitle.Text = Copy("请选择一张壁纸", "Select a wallpaper");
+    _selectionMeta.Text = Copy("支持 PNG、JPEG、WebP、MP4、WebM", "PNG, JPEG, WebP, MP4, WebM");
     _toolTip.SetToolTip(_selectionTitle, null);
     _toolTip.SetToolTip(_selectionMeta, null);
-    _preview.ShowStatus("请选择壁纸");
+    _preview.ShowStatus(Copy("请选择壁纸", "Select a wallpaper"));
     for (var index = _libraryGrid.Controls.Count - 1; index >= 0; index--)
     {
       var control = _libraryGrid.Controls[index];
@@ -1782,7 +1868,7 @@ internal sealed class MainForm : Form
   {
     var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
     return path.StartsWith(desktop, StringComparison.OrdinalIgnoreCase)
-      ? "桌面" + path[desktop.Length..]
+      ? Copy("桌面", "Desktop") + path[desktop.Length..]
       : path;
   }
 
@@ -1812,13 +1898,13 @@ internal sealed class MainForm : Form
         return destination;
       }
     }
-    throw new IOException($"无法为壁纸生成可用文件名：{fileName}");
+    throw new IOException(Copy($"无法为壁纸生成可用文件名：{fileName}", $"Could not find an available filename for wallpaper: {fileName}"));
   }
 
   private static Icon LoadBrandIcon(int size)
   {
     using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("CodexDreamSkin.Brand.ico")
-      ?? throw new InvalidOperationException("缺少 Codex 动态壁纸图标。");
+      ?? throw new InvalidOperationException(Copy("缺少 Codex 动态壁纸图标。", "The Codex Dynamic Skin icon is missing."));
     return new Icon(stream, size, size);
   }
 

@@ -14,5 +14,6 @@
   <ItemGroup>
     <ProjectReference Include="../Core/DreamSkin.ThemeManager.Core.csproj" />
     <Compile Include="../../shared/ActionButton.cs" Link="ActionButton.cs" />
+    <Compile Include="../../shared/ManagerLanguage.cs" Link="ManagerLanguage.cs" />
   </ItemGroup>
 </Project>

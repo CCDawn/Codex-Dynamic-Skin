@@ -1,4 +1,6 @@
+using CodexDreamSkin.Manager;
 using DreamSkin.ThemeManager;
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 internal static class Program
@@ -6,11 +8,13 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
-        var english = System.Globalization.CultureInfo.GetCultureInfo("en-US");
-        var chinese = System.Globalization.CultureInfo.GetCultureInfo("zh-CN");
-        if (!ManagerForm.UsesChinese("zh", english) || ManagerForm.UsesChinese("en", chinese) ||
-            !ManagerForm.UsesChinese("zh-CN", english) || ManagerForm.UsesChinese("en-US", chinese) ||
-            !ManagerForm.UsesChinese(null, chinese) || ManagerForm.UsesChinese("system", english))
+        var english = CultureInfo.GetCultureInfo("en-US");
+        var chinese = CultureInfo.GetCultureInfo("zh-CN");
+        bool UsesChinese(string? language, CultureInfo culture) =>
+            ManagerLanguage.UsesChinese(ManagerLanguage.ParseOverride(language), culture);
+        if (!UsesChinese("zh", english) || UsesChinese("en", chinese) ||
+            !UsesChinese("zh-CN", english) || UsesChinese("en-US", chinese) ||
+            !UsesChinese(null, chinese) || UsesChinese("system", english))
             throw new Exception("Launcher language override or system fallback failed.");
         Console.WriteLine("PASS tray language override and system fallback");
 

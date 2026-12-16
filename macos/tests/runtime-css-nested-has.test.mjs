@@ -80,9 +80,22 @@ for (const file of files) {
 
   test(`wide full-mode Markdown retains themed light text in ${file}`, () => {
     const css = readFileSync(join(root, file), "utf8");
+    // Compiled platform assets embed the selectors resolved from
+    // tools/selectors.json. Build the expected pattern from that same
+    // contract so contract updates cannot desync this assertion.
+    const contract = JSON.parse(readFileSync(join(root, "tools", "selectors.json"), "utf8"));
+    const selectorForKey = (key) => {
+      const entry = (contract.selectors ?? []).find((item) => item?.key === key);
+      if (!entry?.selector) throw new Error(`tools/selectors.json is missing key: ${key}`);
+      return entry.selector;
+    };
+    const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const shellMain = escapeRegExp(selectorForKey("shell-main"));
+    const homeRouteCss = escapeRegExp(selectorForKey("home-route-css"));
+    const markdown = escapeRegExp(selectorForKey("markdown"));
     const selectorToken = file.startsWith("runtime/")
       ? "__DREAM_SELECTOR_SHELL_MAIN__:not\\(:has\\(__DREAM_SELECTOR_HOME_ROUTE_CSS__\\)\\) __DREAM_SELECTOR_MARKDOWN__"
-      : "main:is\\(\\.main-surface, \\[data-app-shell-main-surface\\], \\[class\\*=\"MainContentSurface\"\\]\\):not\\(:has\\(\\[role=\"main\"\\]\\)\\) \\[class\\*=\"_markdown\"\\]";
+      : `${shellMain}:not\\(:has\\(${homeRouteCss}\\)\\) ${markdown}`;
     const fullMode = ':is\\([^)]*\\[data-dream-task-mode="full"\\][^)]*\\[data-dream-art-task-mode="full"\\][^)]*\\)\\[data-dream-art-wide="true"\\]';
     const markdownRule = new RegExp(`${fullMode}\\s*\\n?\\s*${selectorToken}\\s*\\{\\s*\\n?\\s*color:\\s*var\\(--ds-text\\)\\s*!important;`);
     const lightShadowRule = new RegExp(`\\[data-dream-shell="light"\\]${fullMode}\\s*\\n?\\s*${selectorToken}\\s*\\{\\s*\\n?\\s*text-shadow:`);

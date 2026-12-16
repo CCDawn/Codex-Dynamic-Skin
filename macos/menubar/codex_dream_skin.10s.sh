@@ -34,6 +34,15 @@ swiftbar_attribute_path_safe() {
   return 0
 }
 
+print_menu_line() {
+  local attributes="$1" format="$2"
+  [ "$MENU_LANGUAGE" = "zh" ] && format="$3"
+  shift 3
+  # The format is supplied by the plugin, with theme names passed as arguments.
+  printf -- "$format" "$@"
+  printf '%s\n' "$attributes"
+}
+
 ENGINE="${CODEX_DREAM_SKIN_ENGINE:-$HOME/.codex/codex-dream-skin-studio}"
 if [ ! -d "$ENGINE/scripts" ]; then
   HERE="$(cd "$(dirname "$0")" && pwd -P)"
@@ -47,6 +56,11 @@ if ! swiftbar_attribute_path_safe "$ENGINE"; then
 fi
 
 SCRIPTS="$ENGINE/scripts"
+MENU_LANGUAGE="en"
+if [ -r "$SCRIPTS/localization-macos.sh" ]; then
+  . "$SCRIPTS/localization-macos.sh"
+  MENU_LANGUAGE="$(dreamskin_language)"
+fi
 APPLY="$SCRIPTS/apply-from-menubar-macos.sh"
 START="$SCRIPTS/start-dream-skin-macos.sh"
 PAUSE="$SCRIPTS/pause-dream-skin-macos.sh"
@@ -65,11 +79,16 @@ IMAGES_DIR="$STATE_ROOT/images"
 if [ ! -x "$START" ] && [ ! -x "$APPLY" ]; then
   print_menu_bar_title 'Skin ?'
   echo "---"
-  echo "Engine missing"
+  print_menu_line '' 'Engine missing' '引擎缺失'
   exit 0
 fi
 
-TITLE="Skin 异常"
+TITLE="Skin unavailable"
+UNSET_THEME='(unset)'
+if [ "$MENU_LANGUAGE" = "zh" ]; then
+  TITLE="Skin 异常"
+  UNSET_THEME='（未设置）'
+fi
 THEME_LINE=""
 APPLIED_THEME_LINE=""
 CODEX_LINE="false"
@@ -99,18 +118,18 @@ case "$OPERATION_LINE" in applying|pausing) BUSY="true" ;; esac
 print_menu_bar_title "$TITLE"
 echo "---"
 if [ "$OPERATION_LINE" = "applying" ]; then
-  /usr/bin/printf '%s\n' "正在应用: ${THEME_MENU_LINE:-(未设置)} | color=#3568a8"
+  print_menu_line ' | color=#3568a8' 'Applying: %s' '正在应用：%s' "${THEME_MENU_LINE:-$UNSET_THEME}"
 else
   case "$SESSION_LINE" in
     active)
       [ -n "$APPLIED_THEME_MENU_LINE" ] || APPLIED_THEME_MENU_LINE="$THEME_MENU_LINE"
-      /usr/bin/printf '%s\n' "已应用: ${APPLIED_THEME_MENU_LINE:-(未设置)} | color=#667085"
+      print_menu_line ' | color=#667085' 'Applied: %s' '已应用：%s' "${APPLIED_THEME_MENU_LINE:-$UNSET_THEME}"
       if [ -n "$THEME_MENU_LINE" ] && [ "$THEME_MENU_LINE" != "$APPLIED_THEME_MENU_LINE" ]; then
-        /usr/bin/printf '%s\n' "已选主题: $THEME_MENU_LINE（待应用） | color=#667085"
+        print_menu_line ' | color=#667085' 'Selected: %s (pending apply)' '已选主题：%s（待应用）' "$THEME_MENU_LINE"
       fi
       ;;
     *)
-      /usr/bin/printf '%s\n' "已选主题: ${THEME_MENU_LINE:-(未设置)}（未应用） | color=#667085"
+      print_menu_line ' | color=#667085' 'Selected: %s (not applied)' '已选主题：%s（未应用）' "${THEME_MENU_LINE:-$UNSET_THEME}"
       ;;
   esac
 fi
@@ -124,44 +143,44 @@ if [ -n "$OPERATION_MESSAGE_MENU_LINE" ]; then
   /usr/bin/printf '%s\n' "$OPERATION_MESSAGE_MENU_LINE | color=$OPERATION_COLOR"
 fi
 if [ "$CODEX_LINE" = "true" ]; then
-  echo "Codex: 已打开 | color=#667085"
+  print_menu_line ' | color=#667085' 'Codex: Open' 'Codex：已打开'
 else
-  echo "Codex: 未打开 | color=#b54708"
+  print_menu_line ' | color=#b54708' 'Codex: Closed' 'Codex：未打开'
 fi
 
 echo "---"
 case "$OPERATION_LINE" in
   applying|pausing)
-    echo "正在处理… | color=#98a2b3"
+    print_menu_line ' | color=#98a2b3' 'Working…' '正在处理…'
     ;;
   *)
     case "$SESSION_LINE" in
       active)
         # Same pair as Windows tray when running: re-apply + pause (live remove).
-        echo "重新应用皮肤 | bash=\"$APPLY\" terminal=false refresh=true"
-        echo "暂停皮肤 | bash=\"$PAUSE\" terminal=false refresh=true"
+        print_menu_line " | bash=\"$APPLY\" terminal=false refresh=true" 'Reapply skin' '重新应用皮肤'
+        print_menu_line " | bash=\"$PAUSE\" terminal=false refresh=true" 'Pause skin' '暂停皮肤'
         ;;
       paused)
         # Same resume affordance as Windows tray "继续显示皮肤": clear pause and apply.
-        echo "继续显示皮肤 | bash=\"$APPLY\" terminal=false refresh=true"
+        print_menu_line " | bash=\"$APPLY\" terminal=false refresh=true" 'Resume skin' '继续显示皮肤'
         ;;
       stale|unknown)
-        echo "修复并应用 | bash=\"$APPLY\" terminal=false refresh=true"
+        print_menu_line " | bash=\"$APPLY\" terminal=false refresh=true" 'Repair and apply' '修复并应用'
         ;;
       *)
-        echo "应用皮肤 | bash=\"$APPLY\" terminal=false refresh=true"
+        print_menu_line " | bash=\"$APPLY\" terminal=false refresh=true" 'Apply skin' '应用皮肤'
         ;;
     esac
     ;;
 esac
 if [ "$BUSY" = "true" ]; then
-  echo "换一张图… | color=#98a2b3"
+  print_menu_line ' | color=#98a2b3' 'Choose background image…' '换一张背景图…'
 else
-  echo "换一张图… | bash=\"$CUSTOMIZE\" terminal=false refresh=true"
+  print_menu_line " | bash=\"$CUSTOMIZE\" terminal=false refresh=true" 'Choose background image…' '换一张背景图…'
 fi
 
 # Dynamic: saved theme packs
-echo "已保存的主题"
+print_menu_line '' 'Saved themes' '已保存的主题'
 theme_count=0
 if [ -d "$THEMES_ROOT" ]; then
   for dir in "$THEMES_ROOT"/*; do
@@ -185,11 +204,11 @@ if [ -d "$THEMES_ROOT" ]; then
   done
 fi
 if [ "$theme_count" -eq 0 ]; then
-  echo "-- (还没有，换图后会自动出现) | color=#888888"
+  print_menu_line ' | color=#888888' '-- (Choose an image to save a theme)' '-- （还没有，换图后会自动出现）'
 fi
 
 # Dynamic: pure images dropped into images/
-echo "图片文件夹"
+print_menu_line '' 'Images folder' '图片文件夹'
 img_count=0
 if [ -d "$IMAGES_DIR" ]; then
   # shellcheck disable=SC2012
@@ -212,15 +231,16 @@ if [ -d "$IMAGES_DIR" ]; then
   done
 fi
 if [ "$img_count" -eq 0 ]; then
-  echo "-- (把纯背景图放进 images 文件夹) | color=#888888"
+  print_menu_line ' | color=#888888' '-- (Put background images in the images folder)' '-- （把纯背景图放进 images 文件夹）'
 fi
-echo "-- 打开图片文件夹 | bash=\"/usr/bin/open\" param1=\"$IMAGES_DIR\" terminal=false"
+print_menu_line " | bash=\"/usr/bin/open\" param1=\"$IMAGES_DIR\" terminal=false" '-- Open images folder' '-- 打开图片文件夹'
 
 echo "---"
 if [ "$BUSY" = "true" ]; then
-  echo "完全恢复 | color=#98a2b3"
+  print_menu_line ' | color=#98a2b3' 'Restore original appearance' '完全恢复'
 else
-  echo "完全恢复 | bash=\"$RESTORE\" param1=\"--restore-base-theme\" param2=\"--restart-codex\" terminal=false refresh=true"
+  print_menu_line " | bash=\"$RESTORE\" param1=\"--restore-base-theme\" param2=\"--restart-codex\" terminal=false refresh=true" \
+    'Restore original appearance' '完全恢复'
 fi
 echo "---"
-echo "刷新 | refresh=true"
+print_menu_line ' | refresh=true' 'Refresh' '刷新'

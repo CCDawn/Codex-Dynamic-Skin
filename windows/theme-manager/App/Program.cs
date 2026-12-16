@@ -1,5 +1,4 @@
 using CodexDreamSkin.Manager;
-using System.Globalization;
 
 namespace DreamSkin.ThemeManager;
 
@@ -27,13 +26,6 @@ internal static class Program
 
 internal sealed class ManagerForm : Form
 {
-    internal static bool UsesChinese(string? language, CultureInfo culture) => language?.Trim().ToLowerInvariant() switch
-    {
-        "zh" or "zh-cn" => true,
-        "en" or "en-us" => false,
-        _ => culture.TwoLetterISOLanguageName == "zh"
-    };
-    private readonly bool chinese = UsesChinese(Environment.GetEnvironmentVariable("DREAMSKIN_LANG"), CultureInfo.CurrentUICulture);
     private readonly ThemeStore store = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexDreamSkin"));
     private readonly Label activeLabel = new() { AutoSize = true, MaximumSize = new Size(560, 0) };
     private readonly Label valueLabel = new() { AutoSize = true };
@@ -50,7 +42,7 @@ internal sealed class ManagerForm : Form
     private bool refreshing;
     private bool dialogOpen;
     private bool editing;
-    private string Copy(string en, string zh) => chinese ? zh : en;
+    private static string Copy(string en, string zh) => ManagerLanguage.Text(zh, en);
     private sealed record ThemeRow(SavedTheme Theme, string Title);
 
     public ManagerForm()

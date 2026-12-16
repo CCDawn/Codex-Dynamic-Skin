@@ -2,8 +2,13 @@
   "schema": "codex-dream-skin-selectors/1",
   "description": "双端统一选择器契约。scope 与 required 来自双端 DOM 快照实测；shell-main 与 header-tint 另由 2026-07-31 Codex 26.727.40816 真实 macOS renderer 复核。doctor / CI 应逐条 querySelector 并按 tier 判级：L1 缺失=皮肤主行为受损，L2 缺失=精修静默降级。",
   "verifiedAgainst": {
-    "date": "2026-11-24",
+    "date": "2026-12-16",
     "codexVersions": [
+      {
+        "version": "26.1212.41730",
+        "platform": "linux",
+        "evidence": "maintainer: Linux apt 包 chatgpt 26.1212.41730（Electron Chrome/159；html 自报 data-codex-os=linux、data-codex-window-chrome=application-menu、data-theme=light，class 只有 electron-opaque）隔离实例 renderer loopback CDP 只读实测（2026-12-16）：home / thread（含 provider 报错回合）/ activity 视图 / composer 模型菜单 / composer + 菜单共 6 组状态逐键 probe + 整窗截图。L1 全命中：shell-main 经 data-app-shell-main-surface、left-panel、header-tint 仅经 .draggable 兜底命中（Linux 26.1212 顶栏 header 类串无 h-toolbar，titlebar top 由应用加上 --app-shell-application-menu-height=36px 的原生菜单条）；composer 两键经无下划线 ComposerLayoutRoot/Footer 模块与 data-composer-surface/radius-variant 双路命中；overlay-menu/overlay-popper 在 composer 模型菜单命中（[role=menu] + radix popper wrapper）。markdown 块实测类名为无下划线 MarkdownRoot-<hash>（[class*=\"_markdown\"] 该版本 0 命中），合同据此追加 MarkdownRoot 备选；main-content-top-fade / home-utility / home-banners 在该版本全部路由不存在（版本化石，非 Linux 结构差异）。设置页在只读 DOM-only 约束下不可达（设置入口只在原生应用菜单与键盘快捷键），settings-panel / appearance-radio / theme-preview 未实测；composer + 菜单是 fixed z-50 按钮组容器，无 role=menu 也无 radix wrapper，overlay 三键不覆盖（与平台无关的弹层形态）"
+      },
       {
         "version": "26.1117.4957.0",
         "platform": "windows",
@@ -65,17 +70,21 @@
         "evidence": "fixture: runtime/dom-fixtures/codex-dom-fixture-win32-watch.json（7 状态）；bundle hash 与 mac 不同（ModelPickerTrigger mac=1fm6a win=1w4ob），确认双端存在版本错位"
       }
     ],
-    "verdict": "双端运行时继续共用一份 selector/CSS 合同。26.727.40816 起主表面与顶栏的旧语义类改为 CSS Modules，26.803~26.818 又把输入框壳迁到 _ComposerLayoutRoot_，26.1117 则把顶栏降为纯 Tailwind 工具类；合同的做法始终是保留旧锚点、追加稳定属性或模块名前缀，绝不匹配完整 hash。中间一段（26.803~26.924）的证据多来自报告者，维护者缺少对应平台的本机 renderer 复核，不要把它们当成与 26.727/26.1106/26.1117 同等强度的验收。装饰性锚点（header-tint）缺失只允许降级外观，不允许触发拆除；结构判定以 shell-main / left-panel 等 required 锚点为准。",
+    "verdict": "双端运行时继续共用一份 selector/CSS 合同。26.727.40816 起主表面与顶栏的旧语义类改为 CSS Modules，26.803~26.818 又把输入框壳迁到 _ComposerLayoutRoot_，26.1117 则把顶栏降为纯 Tailwind 工具类；合同的做法始终是保留旧锚点、追加稳定属性或模块名前缀，绝不匹配完整 hash。中间一段（26.803~26.924）的证据多来自报告者，维护者缺少对应平台的本机 renderer 复核，不要把它们当成与 26.727/26.1106/26.1117 同等强度的验收。装饰性锚点（header-tint）缺失只允许降级外观，不允许触发拆除；结构判定以 shell-main / left-panel 等 required 锚点为准。Linux 26.1212.41730 实测（2026-12-16）同一合同在 Linux renderer 上 L1 全命中，header-tint 仅经 .draggable 兜底命中；这是该合同首份 Linux 平台实测记录。",
     "gaps": [
       "Windows 26.1117.4957.0 仅复核了顶栏锚点（h-toolbar/draggable、旧三段兜底失配）与 app-shell 属性族仍在；composer / 主表面等其余锚点未在该版本逐条实测",
       "#376：26.814.5517.0 上 Codex 设置→外观切换深浅色后主题混色，settings/appearance 路径的锚点行为未验证",
-      "#371：Windows 顶部与底部区域配色与主区不一致，尚未确认是 header-tint 未命中还是原生层未被覆盖（26.1117 实测旧兜底全部失配，证实 header-tint 确曾未命中）"
+      "#371：Windows 顶部与底部区域配色与主区不一致，尚未确认是 header-tint 未命中还是原生层未被覆盖（26.1117 实测旧兜底全部失配，证实 header-tint 确曾未命中）",
+      "Linux 26.1212.41730：设置页在只读 DOM-only 采集约束下不可达（设置入口只在原生应用菜单/键盘快捷键，禁用 Input.* 事件），settings-panel / appearance-radio / theme-preview 与深色主题下的全部路由未实测",
+      "Linux 26.1212.41730：thread 路由因本地 provider 报错回合未渲染 markdown 内容块之外的内容，markdown 键的命中证据来自用户消息的 MarkdownRoot-<hash>（assistant 回合未采到）；报错回合本身也说明该 provider 组合无法产出完整会话",
+      "Linux 26.1212.41730：composer 的「+」添加菜单渲染为 fixed z-50 的按钮组容器（无 role=menu、无 radix popper wrapper），overlay-menu/overlay-dialog/overlay-popper 三键均不覆盖；侧栏「更多」菜单无法经 DOM click/pointer 事件打开（疑似需要真实指针），未采集"
     ]
   },
   "appearanceSignal": {
     "dark": "html.electron-dark",
     "light": "html.electron-light",
-    "warning": "html.electron-opaque 随窗口聚焦/毛玻璃状态闪动，与明暗无关，禁止用作外观信号"
+    "warning": "html.electron-opaque 随窗口聚焦/毛玻璃状态闪动，与明暗无关，禁止用作外观信号",
+    "linux": "Linux 26.1212.41730 实测 html 从不输出 electron-light/electron-dark（class 只有 electron-opaque）；明暗信号是 html[data-theme=light|dark]。renderer-inject.js detectShellAppearance 已优先读 data-theme，Linux 明暗判定无需改动；doctor 在 Linux 上会落到 prefers-color-scheme 兜底，读数可能与应用实际主题不符，仅作提示"
   },
   "scopeVocabulary": {
     "all": "除设置页外的全部路由（home / thread / detail）及其上的 menu / dialog 覆盖层",
@@ -100,7 +109,7 @@
     { "key": "game-source", "selector": "[data-feature=\"game-source\"]", "tier": "L2", "scope": "home", "required": false },
     { "key": "home-suggestions", "selector": ".group\\/home-suggestions", "tier": "L2", "scope": "home", "required": false },
     { "key": "project-selector", "selector": ".group\\/project-selector", "tier": "L2", "scope": "home config", "required": false, "notes": "依赖用户项目配置；win 快照未出现（该机可能未配置项目），不算平台差异" },
-    { "key": "markdown", "selector": "[class*=\"_markdown\"]", "tier": "L2", "scope": "thread", "required": false, "notes": "会话内容块，单页可达 100+ 个，样式规则注意性能" },
+    { "key": "markdown", "selector": ":is([class*=\"_markdown\"], [class*=\"MarkdownRoot\"])", "tier": "L2", "scope": "thread", "required": false, "notes": "会话内容块，单页可达 100+ 个，样式规则注意性能。Linux 26.1212.41730 实测（2026-12-16）：模块类名族已无下划线，会话内容块为 MarkdownRoot-<hash>（[class*=\"_markdown\"] 0 命中、[class*=\"markdown\"] 大小写不合），故追加 MarkdownRoot 备选；旧版 _markdown 形式保留兼容" },
     { "key": "thread-surface", "selector": ".thread-scroll-container", "tier": "L2", "scope": "thread", "required": false, "notes": "会话滚动表面；双端活动会话快照均存在" },
     { "key": "floating-dock", "selector": "[class*=\"app-shell-panel-background\"]", "tier": "L2", "scope": "thread", "required": false, "notes": "26.1117 新增的右侧浮动停靠（侧边对话）面板容器，用户开启侧边对话时才出现。稳定锚点是外壳自带 panel-background 令牌的 Tailwind 任意值类 bg-[var(--app-shell-panel-background,var(--color-surface))]——app-shell 自定义属性族跨版本稳定、非 CSS Module hash；旧版 Codex 不渲染该类，选择器自然不命中，也不会与 bg-surface 令牌族的元素重叠。required=false：面板缺失只降级诊断，不影响结构判定。CSS 经 __DREAM_SELECTOR_FLOATING_DOCK__ 消费同一锚点：壁纸独占模式清除其原生不透明底色（v1.8.8 实测根因，唯一漏网的停靠面板绘制层），full 模式经同一令牌上主题面板材质" },
     { "key": "message", "selector": ":is([data-message-author-role], [data-local-conversation-user-anchor], [data-local-conversation-final-assistant])", "tier": "L2", "scope": "thread", "required": false, "notes": "用户与助手消息的稳定语义边界；兼容旧版 role 属性和 Codex 26.727+ 语义属性。当前全宽 user anchor 在运行时优先映射到内部自适应圆角气泡，找不到气泡时保留旧版 anchor fallback" },

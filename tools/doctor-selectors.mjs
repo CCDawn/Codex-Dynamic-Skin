@@ -158,6 +158,13 @@ async function stateFilePorts() {
     files.push(path.join(os.homedir(), "Library/Application Support/CodexDreamSkinStudio/state.json"));
   } else if (process.platform === "win32" && process.env.LOCALAPPDATA) {
     files.push(path.join(process.env.LOCALAPPDATA, "CodexDreamSkin", "state.json"));
+  } else if (process.platform === "linux") {
+    // Mirrors linux/scripts/common-linux.sh STATE_ROOT.
+    files.push(path.join(
+      process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"),
+      "codex-dream-skin",
+      "state.json",
+    ));
   }
   const ports = [];
   for (const file of files) {

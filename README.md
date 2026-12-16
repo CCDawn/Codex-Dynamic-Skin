@@ -41,6 +41,7 @@
 - [为什么用它](#为什么用它)
 - [Windows：30 秒开始](#windows30-秒开始)
 - [macOS 安装](#macos-安装)
+- [Linux 安装](#linux-安装)
 - [功能对照](#功能对照)
 - [真实效果](#真实效果)
 - [工作原理](#工作原理)
@@ -60,14 +61,14 @@
 - **一键式 Windows 管理器**：浏览、搜索、预览和切换壁纸，调整壁纸浓度与面板透明度，暂停或恢复官方外观；界面按 DPI 自适应缩放。
 - **图片变主题**：导入喜欢的 PNG、JPEG 或 WebP，自动适配全窗背景与内容可读性。
 - **可恢复、可审计**：不改官方二进制；随时停止注入并恢复 Codex 官方外观。
-- **Windows + macOS**：Windows 提供中文安装包与自包含 EXE，macOS 提供菜单栏 Studio 与安装脚本。
+- **Windows + macOS**：Windows 提供中英文安装向导与自包含 EXE，macOS 提供菜单栏 Studio 与安装脚本。
 
 ## Windows：30 秒开始
 
 **方式一：安装包（推荐）**
 
 1. 从 [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest) 下载最新的 `CodexDreamSkin-Setup-vX.Y.Z.exe`。
-2. 双击安装：中文向导，按当前用户安装，不需要管理员权限，内置 Node.js 运行时；可勾选开机自启。
+2. 双击安装。安装向导支持简体中文和英文，按当前用户安装，无需管理员权限。安装包内置 Node.js，可选开机自启。
 3. 从开始菜单「Codex 动态壁纸」启动，或勾选后由开机自启的托盘接管。
 
 **方式二：单文件管理器 EXE**
@@ -176,23 +177,39 @@ cd macos
 
 安装后通过菜单栏 Studio 导入、保存和切换图片主题。完整说明见 [`macos/README.md`](./macos/README.md)。
 
+## Linux 安装
+
+在终端执行（`.deb` 与便携 tarball 任选其一）：
+
+```bash
+sudo apt install ./codex-dream-skin_<version>_amd64.deb
+# 或（无需 root）
+tar xzf CodexDreamSkin-v<version>-linux-amd64.tar.gz
+cd codex-dream-skin && ./install.sh
+```
+
+安装后从桌面应用菜单打开 Dream Skin，或在终端运行 `dreamskin` 进入交互菜单。
+安装、更新与卸载的完整说明见 [`docs/install-linux.md`](./docs/install-linux.md)。
+Linux 支持来自上游 PR #410，当前通过终端菜单驱动（暂无图形托盘）。
+
 ## 功能对照
 
-| 功能 | Windows | macOS |
-|---|:---:|:---:|
-| PNG / JPEG / WebP 图片主题 | ✅ | ✅ |
-| MP4 / WebM 动态壁纸 | ✅ | — |
-| Wallpaper Engine 目录自动搜索与视频/场景接入 | ✅ | — |
-| 社区主题 ZIP（Safe CSS 校验） | ✅ | ✅ |
-| 中英双语托盘 / 界面 | ✅ | ✅ |
-| 图形化主题管理 | ✅ 安装包 + 独立 EXE | ✅ 菜单栏 Studio |
-| 壁纸库搜索与预览 | ✅ | ✅ |
-| 保存与切换主题 | ✅ | ✅ |
-| 壁纸独占模式（界面 100% 官方） | ✅ 默认 | ✅ 默认 |
-| 壁纸透出度 | ✅ | — |
-| 面板透明度（界面磨玻璃） | ✅ | — |
-| 暂停注入 / 恢复官方外观 | ✅ | ✅ |
-| 修改官方应用文件 | **不会** | **不会** |
+| 功能 | Windows | macOS | Linux |
+|---|:---:|:---:|:---:|
+| PNG / JPEG / WebP 图片主题 | ✅ | ✅ | ✅ |
+| MP4 / WebM 动态壁纸 | ✅ | — | — |
+| Wallpaper Engine 目录自动搜索与视频/场景接入 | ✅ | — | — |
+| 社区主题 ZIP（Safe CSS 校验） | ✅ | ✅ | ✅ |
+| 中英双语托盘 / 界面 | ✅ | ✅ | — 终端菜单（菜单文案固定中文；操作提示随 `DREAMSKIN_LANG`/locale 中英切换，默认英文；部分输出固定英文） |
+| 图形化主题管理 | ✅ 安装包 + 独立 EXE | ✅ 菜单栏 Studio | — 终端菜单代替 |
+| 壁纸库搜索与预览 | ✅ | ✅ | — |
+| 保存与切换主题 | ✅ | ✅ | ✅ |
+| 壁纸独占模式（界面 100% 官方） | ✅ 默认 | ✅ 默认 | ✅ 默认 |
+| 壁纸透出度 | ✅ | — | — |
+| 面板透明度（界面磨玻璃） | ✅ | — | — |
+| 暂停注入 / 恢复官方外观 | ✅ | ✅ | ✅ |
+| 内置动效背景（aurora / starfield） | — | — | ✅ 菜单开启 |
+| 修改官方应用文件 | **不会** | **不会** | **不会** |
 
 ## 真实效果
 
@@ -237,6 +254,13 @@ powershell.exe -ExecutionPolicy Bypass -File .\windows\scripts\install-dream-ski
 powershell.exe -ExecutionPolicy Bypass -File .\windows\scripts\start-dream-skin.ps1
 ```
 
+### Linux 脚本入口
+
+```bash
+bash linux/scripts/install-dream-skin-linux.sh
+bash linux/scripts/dreamskin.sh
+```
+
 ### 构建单文件 EXE
 
 需要 .NET 8 SDK 和 Node.js 22+：
@@ -255,6 +279,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\tests\run-test
 
 ```bash
 bash macos/tests/run-tests.sh
+```
+
+```bash
+bash linux/tests/run-tests.sh
 ```
 
 ## 常见问题
@@ -305,6 +333,7 @@ v1.1.0 及更早版本依赖旧版 DOM 选择器，在 Codex 26.915 上会失效
 
 - [Windows 使用说明](./windows/README.md)
 - [macOS 使用说明](./macos/README.md)
+- [Linux 使用说明](./docs/install-linux.md)
 - [平台与路径对照](./docs/platforms.md)
 - [效果展厅](./docs/showcase.md)
 - [参考生图提示词](./docs/reference-background-prompt-guide.md)

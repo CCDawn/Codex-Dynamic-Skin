@@ -302,18 +302,29 @@ SWIFTBAR_PLUGIN="$TMP/swiftbar/codex_dream_skin.10s.sh"
 SWIFTBAR_ENGINE="$TMP/swiftbar-engine"
 /bin/mkdir -p "$TMP/swiftbar" "$SWIFTBAR_ENGINE/scripts"
 /bin/cp "$ROOT/menubar/codex_dream_skin.10s.sh" "$SWIFTBAR_PLUGIN"
-swiftbar_header() {
-  local output
-  output="$(HOME="$TMP/swiftbar-home" CODEX_DREAM_SKIN_ENGINE="$1" /bin/bash "$SWIFTBAR_PLUGIN")"
-  printf '%s\n' "${output%%$'\n'*}"
+swiftbar_menu() {
+  HOME="$TMP/swiftbar-home" CODEX_DREAM_SKIN_ENGINE="$1" DREAMSKIN_LANG="$2" \
+    DREAMSKIN_RESOLVED_LANG='' /bin/bash "$SWIFTBAR_PLUGIN"
 }
-SWIFTBAR_INVALID_HEADER="$(swiftbar_header 'invalid|path')"
-SWIFTBAR_MISSING_HEADER="$(swiftbar_header "$SWIFTBAR_ENGINE")"
+SWIFTBAR_INVALID_MENU="$(swiftbar_menu 'invalid|path' en-US)"
+SWIFTBAR_MISSING_MENU="$(swiftbar_menu "$SWIFTBAR_ENGINE" en-US)"
+SWIFTBAR_INVALID_HEADER="${SWIFTBAR_INVALID_MENU%%$'\n'*}"
+SWIFTBAR_MISSING_HEADER="${SWIFTBAR_MISSING_MENU%%$'\n'*}"
+[[ "$SWIFTBAR_MISSING_MENU" == *$'\nEngine missing' ]] \
+  || { printf 'SwiftBar does not report the missing engine without the language helper.\n' >&2; exit 1; }
+/bin/cp "$ROOT/scripts/localization-macos.sh" "$SWIFTBAR_ENGINE/scripts/"
+SWIFTBAR_MISSING_ZH="$(swiftbar_menu "$SWIFTBAR_ENGINE" zh-CN)"
+[[ "$SWIFTBAR_MISSING_ZH" == *$'\n引擎缺失' ]] \
+  || { printf 'SwiftBar does not localize the missing engine when the helper is present.\n' >&2; exit 1; }
 printf '%s\n' '#!/bin/bash' > "$SWIFTBAR_ENGINE/scripts/start-dream-skin-macos.sh"
-printf '%s\n' '#!/bin/bash' 'printf "label=Skin ON\nsession=active\n"' \
+printf '%s\n' '#!/bin/bash' \
+  'printf "label=Skin ON\nsession=active\ntheme=Next %% Theme\napplied_theme=Current Theme\ncodex=true\n"' \
   > "$SWIFTBAR_ENGINE/scripts/status-dream-skin-macos.sh"
 /bin/chmod +x "$SWIFTBAR_ENGINE/scripts/"*.sh
-SWIFTBAR_ACTIVE_HEADER="$(swiftbar_header "$SWIFTBAR_ENGINE")"
+SWIFTBAR_EN="$(swiftbar_menu "$SWIFTBAR_ENGINE" en-US)"
+SWIFTBAR_ZH="$(swiftbar_menu "$SWIFTBAR_ENGINE" zh-CN)"
+SWIFTBAR_AUTO_ZH="$(LC_ALL='' LC_MESSAGES='' LANG=zh_CN.UTF-8 swiftbar_menu "$SWIFTBAR_ENGINE" '')"
+SWIFTBAR_ACTIVE_HEADER="${SWIFTBAR_EN%%$'\n'*}"
 SWIFTBAR_TEMPLATE="${SWIFTBAR_INVALID_HEADER#"Skin ? | templateImage="}"
 case "$SWIFTBAR_TEMPLATE" in
   iVBORw0KGgo*) ;;
@@ -322,6 +333,26 @@ esac
 [ "$SWIFTBAR_MISSING_HEADER" = "Skin ? | templateImage=$SWIFTBAR_TEMPLATE" ] &&
   [ "$SWIFTBAR_ACTIVE_HEADER" = "Skin ON | templateImage=$SWIFTBAR_TEMPLATE" ] \
   || { printf 'SwiftBar statuses use different DreamSkin template images.\n' >&2; exit 1; }
+for line in 'Applied: Current Theme | color=#667085' 'Selected: Next % Theme (pending apply) | color=#667085' \
+  'Codex: Open | color=#667085' 'Saved themes' 'Images folder' 'Refresh | refresh=true'; do
+  /usr/bin/grep -Fxq -- "$line" <<< "$SWIFTBAR_EN"
+done
+for line in '已应用：Current Theme | color=#667085' '已选主题：Next % Theme（待应用） | color=#667085' \
+  'Codex：已打开 | color=#667085' '已保存的主题' '图片文件夹' '刷新 | refresh=true'; do
+  /usr/bin/grep -Fxq -- "$line" <<< "$SWIFTBAR_ZH"
+done
+[ "$SWIFTBAR_AUTO_ZH" = "$SWIFTBAR_ZH" ] \
+  || { printf 'SwiftBar does not follow the Chinese locale without a language override.\n' >&2; exit 1; }
+SWIFTBAR_EN_ACTIONS="$(/usr/bin/sed -n 's/^[^|]*| \(bash=.*\)$/\1/p' <<< "$SWIFTBAR_EN")"
+SWIFTBAR_ZH_ACTIONS="$(/usr/bin/sed -n 's/^[^|]*| \(bash=.*\)$/\1/p' <<< "$SWIFTBAR_ZH")"
+[ -n "$SWIFTBAR_EN_ACTIONS" ] && [ "$SWIFTBAR_EN_ACTIONS" = "$SWIFTBAR_ZH_ACTIONS" ] \
+  || { printf 'SwiftBar language changes its command attributes.\n' >&2; exit 1; }
+printf '%s\n' '#!/bin/bash' 'printf "session=applying\noperation=applying\n"' \
+  > "$SWIFTBAR_ENGINE/scripts/status-dream-skin-macos.sh"
+SWIFTBAR_BUSY="$(swiftbar_menu "$SWIFTBAR_ENGINE" en-US)"
+/usr/bin/grep -Fxq 'Applying: (unset) | color=#3568a8' <<< "$SWIFTBAR_BUSY"
+/usr/bin/grep -Fxq 'Working… | color=#98a2b3' <<< "$SWIFTBAR_BUSY"
+/usr/bin/grep -Fxq 'Restore original appearance | color=#98a2b3' <<< "$SWIFTBAR_BUSY"
 
 # Standalone archives flatten macos/ to their root. Prompt guides and NOTICE
 # must describe that layout and must not claim that Windows assets are bundled.

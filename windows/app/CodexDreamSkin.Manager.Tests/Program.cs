@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using CodexDreamSkin.Manager;
 
 if (ScenePreviewTests.RunSidecarFixture())
@@ -9,6 +10,49 @@ if (ScenePreviewTests.RunSidecarFixture())
 var fixture = Directory.CreateTempSubdirectory("dreamskin-workshop-tests-");
 try
 {
+  var languageRoot = Path.Combine(fixture.FullName, "language");
+  var english = CultureInfo.GetCultureInfo("en-US");
+  var chinese = CultureInfo.GetCultureInfo("zh-CN");
+  var french = CultureInfo.GetCultureInfo("fr-FR");
+  var system = ManagerLanguage.ReadPreference(languageRoot, null);
+  Check(system == LanguagePreference.System && ManagerLanguage.UsesChinese(system, chinese) &&
+    !ManagerLanguage.UsesChinese(system, english) && !ManagerLanguage.UsesChinese(system, french),
+    "the default follows the Windows display language and falls back to English");
+  ManagerLanguage.SavePreference(languageRoot, LanguagePreference.English);
+  var saved = ManagerLanguage.ReadPreference(languageRoot, null);
+  Check(saved == LanguagePreference.English && !ManagerLanguage.UsesChinese(saved, chinese),
+    "the English selection is saved independently of the Windows display language");
+  var forced = ManagerLanguage.ReadPreference(languageRoot, " zh-TW ");
+  Check(forced == LanguagePreference.Chinese && ManagerLanguage.UsesChinese(forced, english),
+    "the existing environment override takes precedence over the saved preference");
+  ManagerLanguage.SavePreference(languageRoot, LanguagePreference.Chinese);
+  Check(ManagerLanguage.ReadPreference(languageRoot, null) == LanguagePreference.Chinese &&
+    File.ReadAllText(Path.Combine(languageRoot, "language.txt")).Trim() == "zh-CN",
+    "switching to Chinese updates the preference shared with the PowerShell tray");
+  ManagerLanguage.SavePreference(languageRoot, LanguagePreference.System);
+  Check(ManagerLanguage.ReadPreference(languageRoot, null) == LanguagePreference.System &&
+    !File.Exists(Path.Combine(languageRoot, "language.txt")),
+    "switching back to System removes the override");
+
+  var previousLanguage = ManagerLanguage.Selection;
+  try
+  {
+    const string builtInTheme = "preset-arina-hashimoto";
+    const string defaultName = "默认（无壁纸）";
+    ManagerLanguage.RefreshSelection(LanguagePreference.English);
+    Check(ManagerLanguage.ThemeDisplayName(builtInTheme, defaultName) == "Default (no wallpaper)" &&
+      ManagerLanguage.ThemeDisplayName("user-theme", defaultName) == defaultName &&
+      ManagerLanguage.ThemeDisplayName(builtInTheme, "重命名的主题") == "重命名的主题",
+      "only the original built-in theme name is localized");
+    ManagerLanguage.RefreshSelection(LanguagePreference.Chinese);
+    Check(ManagerLanguage.ThemeDisplayName(builtInTheme, defaultName) == defaultName,
+      "the built-in theme retains its Chinese label in Chinese mode");
+  }
+  finally
+  {
+    ManagerLanguage.RefreshSelection(previousLanguage);
+  }
+
   var workshopRoot = Path.Combine(fixture.FullName, "steamapps", "workshop", "content", "431960");
   var video = Reference("1001", Path.Combine("videos", "wallpaper.mp4"), "Workshop Video");
   var scene = Reference("1002", "scene.pkg", "Workshop Scene");

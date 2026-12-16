@@ -23,7 +23,7 @@ internal sealed class WallpaperEngineDialog : Form
     _service = service;
     _cancellationToken = cancellationToken;
 
-    Text = "Wallpaper Engine 本地壁纸";
+    Text = ManagerLanguage.Text("Wallpaper Engine 本地壁纸", "Local Wallpaper Engine wallpapers");
     StartPosition = FormStartPosition.CenterParent;
     FormBorderStyle = FormBorderStyle.FixedDialog;
     MaximizeBox = false;
@@ -65,7 +65,7 @@ internal sealed class WallpaperEngineDialog : Form
     var heading = new Label
     {
       Dock = DockStyle.Fill,
-      Text = "Wallpaper Engine 已下载壁纸",
+      Text = ManagerLanguage.Text("Wallpaper Engine 已下载壁纸", "Downloaded Wallpaper Engine wallpapers"),
       Font = new Font(Font.FontFamily, 14f, FontStyle.Bold),
       ForeColor = TextPrimary,
       TextAlign = ContentAlignment.MiddleLeft,
@@ -75,7 +75,7 @@ internal sealed class WallpaperEngineDialog : Form
     var hint = new Label
     {
       Dock = DockStyle.Fill,
-      Text = "视频和 Scene 场景各显示一次；Scene 由独立本地渲染侧车播放，Web 暂不支持。",
+      Text = ManagerLanguage.Text("视频和 Scene 场景各显示一次；Scene 由独立本地渲染侧车播放，Web 暂不支持。", "Each video or scene appears once. Scenes render locally. Web wallpapers are currently unsupported."),
       ForeColor = TextMuted,
       AutoEllipsis = true,
       TextAlign = ContentAlignment.MiddleLeft,
@@ -88,14 +88,14 @@ internal sealed class WallpaperEngineDialog : Form
     _items.ForeColor = TextPrimary;
     _items.IntegralHeight = false;
     _items.SelectionMode = SelectionMode.MultiExtended;
-    _items.AccessibleName = "Wallpaper Engine 本地壁纸列表";
-    _items.AccessibleDescription = "选择已下载的视频或场景壁纸后，将其导入 Codex 壁纸主页。";
+    _items.AccessibleName = ManagerLanguage.Text("Wallpaper Engine 本地壁纸列表", "List of local Wallpaper Engine wallpapers");
+    _items.AccessibleDescription = ManagerLanguage.Text("选择已下载的视频或场景壁纸后，将其导入 Codex 壁纸主页。", "Select downloaded videos or scenes to import into the Codex wallpaper library.");
     _items.SelectedIndexChanged += (_, _) => UpdateActionState();
     layout.Controls.Add(_items, 0, 2);
 
     _statusLabel.Dock = DockStyle.Fill;
     _statusLabel.ForeColor = TextMuted;
-    _statusLabel.Text = "正在扫描本机 Steam 库…";
+    _statusLabel.Text = ManagerLanguage.Text("正在扫描本机 Steam 库…", "Scanning local Steam libraries…");
     _statusLabel.TextAlign = ContentAlignment.MiddleLeft;
     _statusLabel.AutoEllipsis = true;
     layout.Controls.Add(_statusLabel, 0, 3);
@@ -109,12 +109,12 @@ internal sealed class WallpaperEngineDialog : Form
       Padding = new Padding(0, 4, 0, 0),
     };
     var closeButton = new ActionButton(ActionGlyph.Close) { DialogResult = DialogResult.Cancel, Width = 92, Height = 34 };
-    ConfigureButton(closeButton, "关闭", false);
-    closeButton.AccessibleName = "关闭 Wallpaper Engine 本地壁纸窗口";
-    ConfigureButton(_importButton, "导入到主页", true);
+    ConfigureButton(closeButton, ManagerLanguage.Text("关闭", "Close"), false);
+    closeButton.AccessibleName = ManagerLanguage.Text("关闭 Wallpaper Engine 本地壁纸窗口", "Close the local Wallpaper Engine wallpapers window");
+    ConfigureButton(_importButton, ManagerLanguage.Text("导入到主页", "Import"), true);
     _importButton.Width = 112;
     _importButton.Height = 34;
-    _importButton.AccessibleName = "将选中的 Wallpaper Engine 壁纸导入主页";
+    _importButton.AccessibleName = ManagerLanguage.Text("将选中的 Wallpaper Engine 壁纸导入主页", "Import the selected Wallpaper Engine wallpapers into the library");
     _importButton.Click += (_, _) => ImportSelected();
     actions.Controls.Add(closeButton);
     actions.Controls.Add(_importButton);
@@ -129,7 +129,7 @@ internal sealed class WallpaperEngineDialog : Form
   {
     SetBusy(true);
     _statusLabel.ForeColor = TextMuted;
-    _statusLabel.Text = "正在扫描本机 Steam 库…";
+    _statusLabel.Text = ManagerLanguage.Text("正在扫描本机 Steam 库…", "Scanning local Steam libraries…");
     try
     {
       var items = await _service.ListWallpaperEngineAsync(_cancellationToken);
@@ -151,12 +151,12 @@ internal sealed class WallpaperEngineDialog : Form
         _items.EndUpdate();
       }
       _statusLabel.Text = items.Count == 0
-        ? "未找到兼容的视频或 Scene 场景。请先在 Wallpaper Engine 中完成订阅和下载。"
-        : $"找到 {items.Count} 个兼容壁纸；每个 Workshop 项目仅显示一次。";
+        ? ManagerLanguage.Text("未找到兼容的视频或 Scene 场景。请先在 Wallpaper Engine 中完成订阅和下载。", "Subscribe to and download a video or scene wallpaper in Wallpaper Engine to see it here.")
+        : ManagerLanguage.Text($"找到 {items.Count} 个兼容壁纸；每个 Workshop 项目仅显示一次。", $"Compatible wallpapers: {items.Count}. Each Workshop item appears once.");
     }
     catch (OperationCanceledException)
     {
-      _statusLabel.Text = "扫描已取消。";
+      _statusLabel.Text = ManagerLanguage.Text("扫描已取消。", "Scan cancelled.");
     }
     catch (Exception exception)
     {
@@ -200,7 +200,7 @@ internal sealed class WallpaperEngineDialog : Form
   {
     _statusLabel.Text = exception.Message;
     _statusLabel.ForeColor = Color.FromArgb(246, 128, 128);
-    MessageBox.Show(exception.Message, "Wallpaper Engine 本地壁纸", MessageBoxButtons.OK, MessageBoxIcon.Error);
+    MessageBox.Show(exception.Message, ManagerLanguage.Text("Wallpaper Engine 本地壁纸", "Local Wallpaper Engine wallpapers"), MessageBoxButtons.OK, MessageBoxIcon.Error);
   }
 
   private static void ConfigureButton(Button button, string text, bool primary)

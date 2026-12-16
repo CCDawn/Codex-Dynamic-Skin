@@ -25,7 +25,7 @@ internal sealed class SavedThemesDialog : Form
     _service = service;
     _cancellationToken = cancellationToken;
 
-    Text = "已保存主题";
+    Text = ManagerLanguage.Text("已保存主题", "Saved themes");
     StartPosition = FormStartPosition.CenterParent;
     FormBorderStyle = FormBorderStyle.FixedDialog;
     MaximizeBox = false;
@@ -67,7 +67,7 @@ internal sealed class SavedThemesDialog : Form
     var heading = new Label
     {
       Dock = DockStyle.Fill,
-      Text = "已保存主题",
+      Text = ManagerLanguage.Text("已保存主题", "Saved themes"),
       Font = new Font(Font.FontFamily, 14f, FontStyle.Bold),
       ForeColor = TextPrimary,
       TextAlign = ContentAlignment.MiddleLeft,
@@ -79,14 +79,14 @@ internal sealed class SavedThemesDialog : Form
     _themes.BackColor = Surface;
     _themes.ForeColor = TextPrimary;
     _themes.IntegralHeight = false;
-    _themes.AccessibleName = "已保存主题列表";
-    _themes.AccessibleDescription = "选择静态或动态主题后可应用到 Codex。";
+    _themes.AccessibleName = ManagerLanguage.Text("已保存主题列表", "List of saved themes");
+    _themes.AccessibleDescription = ManagerLanguage.Text("选择静态或动态主题后可应用到 Codex。", "Choose a static or animated theme to apply to Codex.");
     _themes.SelectedIndexChanged += (_, _) => UpdateActionState();
     layout.Controls.Add(_themes, 0, 1);
 
     _statusLabel.Dock = DockStyle.Fill;
     _statusLabel.ForeColor = TextMuted;
-    _statusLabel.Text = "正在读取已保存主题…";
+    _statusLabel.Text = ManagerLanguage.Text("正在读取已保存主题…", "Loading saved themes…");
     _statusLabel.TextAlign = ContentAlignment.MiddleLeft;
     _statusLabel.AutoEllipsis = true;
     layout.Controls.Add(_statusLabel, 0, 2);
@@ -101,16 +101,16 @@ internal sealed class SavedThemesDialog : Form
     savePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
     savePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 128));
     _nameBox.Dock = DockStyle.Fill;
-    _nameBox.PlaceholderText = "输入名称以保存当前主题（最多 80 字符）";
+    _nameBox.PlaceholderText = ManagerLanguage.Text("输入名称以保存当前主题（最多 80 字符）", "Theme name (up to 80 characters)");
     _nameBox.BackColor = SurfaceRaised;
     _nameBox.ForeColor = TextPrimary;
     _nameBox.BorderStyle = BorderStyle.FixedSingle;
-    _nameBox.AccessibleName = "当前主题名称";
+    _nameBox.AccessibleName = ManagerLanguage.Text("当前主题名称", "Current theme name");
     _nameBox.TextChanged += (_, _) => UpdateActionState();
     savePanel.Controls.Add(_nameBox, 0, 0);
-    ConfigureButton(_saveButton, "保存当前主题", false);
+    ConfigureButton(_saveButton, ManagerLanguage.Text("保存当前主题", "Save current"), false);
     _saveButton.Dock = DockStyle.Fill;
-    _saveButton.AccessibleName = "保存当前主题";
+    _saveButton.AccessibleName = ManagerLanguage.Text("保存当前主题", "Save current theme");
     _saveButton.Click += async (_, _) => await SaveCurrentThemeAsync();
     savePanel.Controls.Add(_saveButton, 1, 0);
     layout.Controls.Add(savePanel, 0, 3);
@@ -124,12 +124,12 @@ internal sealed class SavedThemesDialog : Form
       Padding = new Padding(0, 4, 0, 0),
     };
     var closeButton = new ActionButton(ActionGlyph.Close) { DialogResult = DialogResult.Cancel, Width = 92, Height = 34 };
-    ConfigureButton(closeButton, "关闭", false);
-    closeButton.AccessibleName = "关闭已保存主题窗口";
-    ConfigureButton(_applyButton, "应用主题", true);
+    ConfigureButton(closeButton, ManagerLanguage.Text("关闭", "Close"), false);
+    closeButton.AccessibleName = ManagerLanguage.Text("关闭已保存主题窗口", "Close the saved themes window");
+    ConfigureButton(_applyButton, ManagerLanguage.Text("应用主题", "Apply theme"), true);
     _applyButton.Width = 112;
     _applyButton.Height = 34;
-    _applyButton.AccessibleName = "应用选中的主题";
+    _applyButton.AccessibleName = ManagerLanguage.Text("应用选中的主题", "Apply the selected theme");
     _applyButton.Click += async (_, _) => await ApplySelectedThemeAsync();
     actions.Controls.Add(closeButton);
     actions.Controls.Add(_applyButton);
@@ -144,7 +144,7 @@ internal sealed class SavedThemesDialog : Form
   {
     SetBusy(true);
     _statusLabel.ForeColor = TextMuted;
-    _statusLabel.Text = "正在读取已保存主题…";
+    _statusLabel.Text = ManagerLanguage.Text("正在读取已保存主题…", "Loading saved themes…");
     try
     {
       var themes = await _service.ListSavedThemesAsync(_cancellationToken);
@@ -173,12 +173,12 @@ internal sealed class SavedThemesDialog : Form
         _themes.EndUpdate();
       }
       _statusLabel.Text = themes.Count == 0
-        ? "暂无已保存主题。"
-        : $"共 {themes.Count} 个主题，支持静态和动态壁纸。";
+        ? ManagerLanguage.Text("暂无已保存主题。", "No saved themes yet.")
+        : ManagerLanguage.Text($"共 {themes.Count} 个主题，支持静态和动态壁纸。", $"Saved themes: {themes.Count}. Static and animated wallpapers are supported.");
     }
     catch (OperationCanceledException)
     {
-      _statusLabel.Text = "读取已取消。";
+      _statusLabel.Text = ManagerLanguage.Text("读取已取消。", "Loading cancelled.");
     }
     catch (Exception exception)
     {
@@ -203,7 +203,7 @@ internal sealed class SavedThemesDialog : Form
     }
     SetBusy(true);
     _statusLabel.ForeColor = TextMuted;
-    _statusLabel.Text = "正在保存当前主题…";
+    _statusLabel.Text = ManagerLanguage.Text("正在保存当前主题…", "Saving the current theme…");
     try
     {
       var saved = await _service.SaveCurrentThemeAsync(name, _cancellationToken);
@@ -211,12 +211,12 @@ internal sealed class SavedThemesDialog : Form
       await ReloadThemesAsync(saved.Id);
       if (!IsDisposed)
       {
-        _statusLabel.Text = $"已保存：{saved.Name}";
+        _statusLabel.Text = ManagerLanguage.Text($"已保存：{saved.Name}", $"Saved: {saved.Name}");
       }
     }
     catch (OperationCanceledException)
     {
-      _statusLabel.Text = "保存已取消。";
+      _statusLabel.Text = ManagerLanguage.Text("保存已取消。", "Save cancelled.");
     }
     catch (Exception exception)
     {
@@ -239,15 +239,15 @@ internal sealed class SavedThemesDialog : Form
     }
     SetBusy(true);
     _statusLabel.ForeColor = TextMuted;
-    _statusLabel.Text = $"正在应用：{selectedTheme.Name}…";
+    _statusLabel.Text = ManagerLanguage.Text($"正在应用：{selectedTheme.Name}…", $"Applying: {selectedTheme.Name}…");
     try
     {
       LastAppliedTheme = await _service.ApplySavedThemeAsync(selectedTheme.Id, _cancellationToken);
-      _statusLabel.Text = $"已应用：{LastAppliedTheme.Name}";
+      _statusLabel.Text = ManagerLanguage.Text($"已应用：{LastAppliedTheme.Name}", $"Applied: {LastAppliedTheme.Name}");
     }
     catch (OperationCanceledException)
     {
-      _statusLabel.Text = "应用已取消。";
+      _statusLabel.Text = ManagerLanguage.Text("应用已取消。", "Apply cancelled.");
     }
     catch (Exception exception)
     {
@@ -281,7 +281,7 @@ internal sealed class SavedThemesDialog : Form
   {
     _statusLabel.Text = exception.Message;
     _statusLabel.ForeColor = Color.FromArgb(246, 128, 128);
-    MessageBox.Show(exception.Message, "Codex 动态壁纸", MessageBoxButtons.OK, MessageBoxIcon.Error);
+    MessageBox.Show(exception.Message, ManagerLanguage.Text("Codex 动态壁纸", "Codex Dynamic Skin"), MessageBoxButtons.OK, MessageBoxIcon.Error);
   }
 
   private static void ConfigureButton(Button button, string text, bool primary)
