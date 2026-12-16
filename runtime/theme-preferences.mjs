@@ -19,7 +19,9 @@ export function normalizeWallpaperFraming(value) {
 export function themePreferencesPath(platform = process.platform, env = process.env, home = os.homedir()) {
   const stateRoot = platform === "win32"
     ? path.join(env.LOCALAPPDATA || path.join(home, "AppData", "Local"), "CodexDreamSkin")
-    : path.join(home, "Library", "Application Support", "CodexDreamSkinStudio");
+    : platform === "darwin"
+      ? path.join(home, "Library", "Application Support", "CodexDreamSkinStudio")
+      : path.join(env.XDG_DATA_HOME || path.join(home, ".local", "share"), "CodexDreamSkin");
   return path.join(stateRoot, "theme-preferences.json");
 }
 

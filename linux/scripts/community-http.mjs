@@ -2,14 +2,14 @@
 // Bounded HTTP client + DreamSkin.cc one-click link contract for Linux.
 // Mirrors BoundedCommunityHTTPClient.swift / CommunityThemeLink.swift.
 
-import http from "node:http";
 import https from "node:https";
 import process from "node:process";
 
 export const COMMUNITY_API_ORIGIN = "https://api.dreamskin.cc";
 const MAX_HEADER_BYTES = 8 * 1024;
 const MAXIMUM_PACKAGE_BYTES = 32 * 1024 * 1024;
-const USER_AGENT = `DreamSkinLinux/${process.env.SKIN_VERSION || "1.9.2"}`;
+// Repository-branded client identity (fork convention: CCDawn/Codex-Dynamic-Skin).
+export const USER_AGENT = `CCDawn/Codex-Dynamic-Skin-Linux/${process.env.SKIN_VERSION || "1.9.2"}`;
 const VERSION_ID_PATTERN = /^ver_[a-z0-9]{8,64}$/;
 const LINK_PATTERN = /^dreamskin:\/\/apply\?version=(ver_[a-z0-9]{8,64})$/;
 const UNSAFE_CODEPOINTS = new Set([
@@ -52,8 +52,11 @@ export function validateCommunityMetadata(metadata, expectedVersionID) {
 async function rawRequest(url, redirectsRemaining, maximumBytes) {
   if (redirectsRemaining < 0) throw new Error("这个一键换肤链接无效。");
   const parsed = new URL(url);
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("这个一键换肤链接无效。");
-  const transport = parsed.protocol === "https:" ? https : http;
+  // Downloads are https-only, matching the fork's macOS/Windows clients: their
+  // request URLs are always built from the fixed https://api.dreamskin.cc
+  // origin and plain-http endpoints are never fetched.
+  if (parsed.protocol !== "https:") throw new Error("这个一键换肤链接无效。");
+  const transport = https;
   return await new Promise((resolve, reject) => {
     const request = transport.get(parsed, {
       headers: { Accept: "*/*", "User-Agent": USER_AGENT },

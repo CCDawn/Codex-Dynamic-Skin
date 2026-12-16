@@ -158,7 +158,11 @@ const sourceImageMetadata = await fs.readFile(
 const outputs = [
   {
     content: await fs.readFile(path.join(projectRoot, "runtime", "theme-preferences.mjs"), "utf8"),
-    paths: ["macos/assets/theme-preferences.mjs", "windows/assets/theme-preferences.mjs"],
+    paths: [
+      "macos/assets/theme-preferences.mjs",
+      "windows/assets/theme-preferences.mjs",
+      "linux/assets/theme-preferences.mjs",
+    ],
   },
   {
     // The injector runs from a packaged platform tree, so stage the same

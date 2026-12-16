@@ -1,12 +1,28 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import http from "node:http";
+import https from "node:https";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import process from "node:process";
 import test from "node:test";
-import { boundedFetchBuffer, parseCommunityLink, validateCommunityMetadata } from "../scripts/community-http.mjs";
+import { USER_AGENT, boundedFetchBuffer, parseCommunityLink, validateCommunityMetadata } from "../scripts/community-http.mjs";
 
-const server = http.createServer((request, response) => {
+// The bounded client is https-only (fork convention; see community-http.mjs),
+// so the transport contract runs against a local TLS server whose certificate
+// is a committed test fixture.
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const tlsOptions = {
+  key: await fs.readFile(path.join(here, "fixtures", "community-https-fixture.key")),
+  cert: await fs.readFile(path.join(here, "fixtures", "community-https-fixture.crt")),
+};
+
+const server = https.createServer(tlsOptions, (request, response) => {
   switch (request.url) {
     case "/ok":
+      assert.equal(request.headers["user-agent"], USER_AGENT);
       response.writeHead(200, { "Content-Type": "application/octet-stream" });
       response.end("ok");
       break;
@@ -34,7 +50,7 @@ const server = http.createServer((request, response) => {
 
 test("bounded fetch contract", async (t) => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const base = `https://127.0.0.1:${server.address().port}`;
   t.after(() => server.close());
 
   assert.deepEqual(await boundedFetchBuffer(`${base}/ok`, { maximumBytes: 32 }), Buffer.from("ok"));
@@ -42,6 +58,24 @@ test("bounded fetch contract", async (t) => {
   await assert.rejects(boundedFetchBuffer(`${base}/oversize-header`, { maximumBytes: 32 }));
   await assert.rejects(boundedFetchBuffer(`${base}/oversize-body`, { maximumBytes: 32 }));
   await assert.rejects(boundedFetchBuffer(`${base}/not-found`, { maximumBytes: 32 }));
+});
+
+test("downloads are https-only", async (t) => {
+  const plain = http.createServer((request, response) => {
+    response.writeHead(200, { "Content-Type": "application/octet-stream" });
+    response.end("plain");
+  });
+  await new Promise((resolve) => plain.listen(0, "127.0.0.1", resolve));
+  t.after(() => plain.close());
+
+  await assert.rejects(
+    boundedFetchBuffer(`http://127.0.0.1:${plain.address().port}/ok`, { maximumBytes: 32 }),
+    /一键换肤链接无效/,
+  );
+});
+
+test("client identifies the fork repository", () => {
+  assert.match(USER_AGENT, /^CCDawn\/Codex-Dynamic-Skin/);
 });
 
 test("community link parsing", () => {
