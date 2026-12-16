@@ -44,10 +44,10 @@ OPERATION_FINISHED="false"
 VERIFY_OUTPUT=""
 
 # Linux: Codex is launched directly by this script; there is no LaunchServices
-# activation step. Kept as a no-op so the macOS start flow maps 1:1.
-activate_codex_window() {
-  [ -z "${CODEX_EXE:-}" ] || true
-}
+# activation step, but activate_codex_window (linux-launch.sh) raises the
+# window with wmctrl/xdotool before verification when either tool exists:
+# the injector no longer brings windows to front by default, so a hidden
+# window would otherwise fail the visibility verification closed.
 
 record_start_exit() {
   local code="$1"
@@ -240,13 +240,19 @@ fi
 if [ "$verify_code" -ne 0 ]; then
   # Verify the PID/path/start-time tuple before changing state. If the watcher
   # cannot be stopped safely, preserve the state as evidence and fail closed.
+  # The injector refuses to raise a hidden window unless explicitly allowed,
+  # so the most common cause is a minimized or fully covered ChatGPT window.
+  VERIFY_HINT=""
+  if [ "${CODEX_DREAM_SKIN_BRING_TO_FRONT:-}" != "1" ]; then
+    VERIFY_HINT=" The ChatGPT window must be visible for verification: show it and rerun, or set CODEX_DREAM_SKIN_BRING_TO_FRONT=1 to let the injector raise it."
+  fi
   if ! stop_recorded_injector; then
     cleanup_verify_output
-    fail "Injection verification failed and the recorded injector could not be stopped safely; state was preserved. See $INJECTOR_ERROR_LOG"
+    fail "Injection verification failed and the recorded injector could not be stopped safely; state was preserved. See $INJECTOR_ERROR_LOG.$VERIFY_HINT"
   fi
   mark_state_stale || true
   cleanup_verify_output
-  fail "Injection verification failed. The injector was stopped; see $INJECTOR_ERROR_LOG"
+  fail "Injection verification failed. The injector was stopped; see $INJECTOR_ERROR_LOG.$VERIFY_HINT"
 fi
 cleanup_verify_output
 

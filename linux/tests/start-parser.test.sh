@@ -40,4 +40,19 @@ esac
 /usr/bin/grep -Fq 'appimage|binary) record_appimage_approval' \
   "$ROOT/scripts/start-dream-skin-linux.sh"
 
+# Window-raise wiring (the injector no longer brings windows to front by
+# default): the start flow must use the shared activate_codex_window from
+# linux-launch.sh (no local no-op override) and tell the user how to recover
+# a visibility-verification failure.
+if /usr/bin/grep -Fq 'activate_codex_window()' "$ROOT/scripts/start-dream-skin-linux.sh"; then
+  printf 'start script must use the shared activate_codex_window from linux-launch.sh\n' >&2
+  exit 1
+fi
+/usr/bin/grep -Fq 'activate_codex_window' "$ROOT/scripts/start-dream-skin-linux.sh" \
+  || { printf 'start flow must raise the window before verification\n' >&2; exit 1; }
+/usr/bin/grep -Fq 'activate_codex_window' "$ROOT/scripts/linux-launch.sh" \
+  || { printf 'activate_codex_window must live in linux-launch.sh\n' >&2; exit 1; }
+/usr/bin/grep -Fq 'CODEX_DREAM_SKIN_BRING_TO_FRONT' "$ROOT/scripts/start-dream-skin-linux.sh" \
+  || { printf 'verify-failure message must explain CODEX_DREAM_SKIN_BRING_TO_FRONT\n' >&2; exit 1; }
+
 printf 'start parser tests passed\n'

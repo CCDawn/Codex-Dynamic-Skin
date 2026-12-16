@@ -47,6 +47,52 @@ test("an official candidate does not authenticate a different installed version"
   assert.notEqual(shell('installed_codex_origin_is_official "$1" "$2"', policy, "3.0").status, 0);
 });
 
+test("window raise is best-effort via wmctrl/xdotool and silent without them", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-raise-"));
+  const mkStubTool = async (dir, name, exitCode) => {
+    await fs.writeFile(path.join(dir, name),
+      `#!/bin/bash\nprintf "%s\\n" "$*" >> "$RAISE_LOG"\nexit ${exitCode}\n`, { mode: 0o755 });
+  };
+  try {
+    // wmctrl wins when both tools exist; the invocation is recorded.
+    const bothDir = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-raise-both-"));
+    const logBoth = path.join(root, "both.log");
+    await mkStubTool(bothDir, "wmctrl", 0);
+    await mkStubTool(bothDir, "xdotool", 0);
+    const both = shell('PATH="$1:$PATH" RAISE_LOG="$2" activate_codex_window; echo "rc=$?"',
+      bothDir, logBoth);
+    assert.equal(both.status, 0);
+    assert.match(both.stdout, /rc=0/);
+    assert.match(await fs.readFile(logBoth, "utf8"), /^-a ChatGPT$/m);
+
+    // xdotool fallback still activates.
+    const xdoDir = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-raise-xdo-"));
+    const logXdo = path.join(root, "xdo.log");
+    await mkStubTool(xdoDir, "xdotool", 0);
+    const xdo = shell('PATH="$1:$PATH" RAISE_LOG="$2" activate_codex_window; echo "rc=$?"',
+      xdoDir, logXdo);
+    assert.equal(xdo.status, 0);
+    assert.match(await fs.readFile(logXdo, "utf8"), /search --onlyvisible/);
+
+    // A failing tool must never fail the launch.
+    const failDir = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-raise-fail-"));
+    await mkStubTool(failDir, "wmctrl", 1);
+    const failing = shell('PATH="$1:$PATH" RAISE_LOG="$2" activate_codex_window; echo "rc=$?"',
+      failDir, path.join(root, "fail.log"));
+    assert.equal(failing.status, 0);
+    assert.match(failing.stdout, /rc=0/);
+
+    // Without any tool: reports "no raise tool" (rc 1), stays silent.
+    const noneDir = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-raise-none-"));
+    const none = shell('PATH="$1:$PATH" activate_codex_window; echo "rc=$?"', noneDir);
+    assert.equal(none.status, 0);
+    assert.match(none.stdout, /rc=1/);
+    assert.doesNotMatch(none.stderr, /wmctrl|xdotool/);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("CDP listener inspection rejects wildcard and mixed binds", () => {
   const local = "LISTEN 0 128 127.0.0.1:9335 0.0.0.0:*";
   const wildcard = "LISTEN 0 128 0.0.0.0:9335 0.0.0.0:*";

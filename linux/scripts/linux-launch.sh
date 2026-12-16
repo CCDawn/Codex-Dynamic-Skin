@@ -354,6 +354,31 @@ require_display_for_launch() {
   esac
 }
 
+# Best-effort window raise before renderer visibility verification. The
+# injector only calls Page.bringToFront when CODEX_DREAM_SKIN_BRING_TO_FRONT=1
+# (fork parity with macOS/Windows), so a minimized or fully occluded window
+# would fail the visibility verification closed. Raise the window with
+# wmctrl or xdotool when either is already installed: never a hard
+# dependency, never a launch failure. Returns 0 when a raise was attempted
+# and 1 when no raise tool exists (callers may tailor their hints to that).
+activate_codex_window() {
+  if command -v wmctrl >/dev/null 2>&1; then
+    # -a <str> activates the first window whose title contains the string.
+    wmctrl -a "ChatGPT" >/dev/null 2>&1 || true
+    return 0
+  fi
+  if command -v xdotool >/dev/null 2>&1; then
+    # Electron's WM_CLASS casing varies between installs; try class matches
+    # first, then the window title.
+    xdotool search --onlyvisible --class "ChatGPT" windowactivate >/dev/null 2>&1 \
+      || xdotool search --onlyvisible --class "chatgpt" windowactivate >/dev/null 2>&1 \
+      || xdotool search --onlyvisible --name "ChatGPT" windowactivate >/dev/null 2>&1 \
+      || true
+    return 0
+  fi
+  return 1
+}
+
 launch_codex_with_cdp() {
   local port="$1"
   local flags=""
