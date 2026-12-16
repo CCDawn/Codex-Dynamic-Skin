@@ -5,6 +5,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # must never touch the real ~/.local/state tree.
 XDG_STATE_HOME="$(/usr/bin/mktemp -d /tmp/dreamskin-dispatch-state.XXXXXX)"
 export XDG_STATE_HOME
+# Guard the state tree before anything can fail: the later traps below
+# replace this one (and keep including the directory), but a failure between
+# here and there must not leak the temp state tree into /tmp.
+trap '/bin/rm -rf "$XDG_STATE_HOME"' EXIT
 . "$ROOT/scripts/dreamskin.sh" --self-test-source 2>/dev/null || true
 
 # resolve_command table
@@ -43,7 +47,7 @@ unknown_rc=0
 # are symlinks into the engine tree; BASH_SOURCE is the link path, so
 # SCRIPT_DIR must resolve the script's own symlinks to find common-linux.sh.
 link_root="$(/bin/mktemp -d /tmp/dreamskin-symlink.XXXXXX)"
-trap '/bin/rm -rf "$link_root"' EXIT
+trap '/bin/rm -rf "$link_root" "$XDG_STATE_HOME"' EXIT
 /bin/ln -s "$ROOT/scripts/dreamskin.sh" "$link_root/dreamskin"
 printf '0\n' | /bin/bash "$link_root/dreamskin" >/dev/null 2>&1
 # Autostart entry Exec values follow Desktop Entry quoting (not shell
