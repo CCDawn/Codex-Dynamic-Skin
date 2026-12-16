@@ -6,7 +6,8 @@ CHATGPT_STUB_PID=""
 CODEX_STUB_PID=""
 EXACT_PID=""
 EVIL_PID=""
-trap '/bin/kill "$CHATGPT_STUB_PID" "$CODEX_STUB_PID" "$EXACT_PID" "$EVIL_PID" 2>/dev/null || true; /bin/rm -rf "$TMP"' EXIT
+MIDDLE_PID=""
+trap '/bin/kill "$CHATGPT_STUB_PID" "$CODEX_STUB_PID" "$EXACT_PID" "$EVIL_PID" "$MIDDLE_PID" 2>/dev/null || true; /bin/rm -rf "$TMP"' EXIT
 
 # codex_desktop_running() in status-dream-skin-linux.sh decides the
 # codexRunning flag via /usr/bin/pgrep -x (exact comm-name match). This test
@@ -55,28 +56,56 @@ fi
 if command -v python3 >/dev/null 2>&1; then
   ISOLATED_PROFILE="$TMP/isolated-profile"
   EVIL_PROFILE="$ISOLATED_PROFILE-evil"
+  # Middle substring: the configured profile appears inside the probe token
+  # with extensions on both sides (pre…post), which only a boundary-free
+  # matcher would ever accept.
+  MIDDLE_PROFILE="$TMP/mid${ISOLATED_PROFILE}dle"
   python3 -c 'import ctypes, time; ctypes.CDLL(None).prctl(15, b"ChatGPT", 0, 0, 0); time.sleep(25)' \
     --user-data-dir="$ISOLATED_PROFILE" >/dev/null 2>&1 &
   EXACT_PID=$!
   python3 -c 'import ctypes, time; ctypes.CDLL(None).prctl(15, b"ChatGPT", 0, 0, 0); time.sleep(25)' \
     --user-data-dir="$EVIL_PROFILE" >/dev/null 2>&1 &
   EVIL_PID=$!
+  python3 -c 'import ctypes, time; ctypes.CDLL(None).prctl(15, b"ChatGPT", 0, 0, 0); time.sleep(25)' \
+    --user-data-dir="$MIDDLE_PROFILE" >/dev/null 2>&1 &
+  MIDDLE_PID=$!
   /bin/sleep 0.4
-  /bin/kill -0 "$EXACT_PID" 2>/dev/null \
-    || { printf 'test setup failed: exact-profile probe died\n' >&2; exit 1; }
+  for probe_pid in "$EXACT_PID" "$EVIL_PID" "$MIDDLE_PID"; do
+    /bin/kill -0 "$probe_pid" 2>/dev/null \
+      || { printf 'test setup failed: profile probe %s died\n' "$probe_pid" >&2; exit 1; }
+  done
 
-  # The exact-profile instance satisfies the probe even though other ChatGPT
-  # processes (the -evil prefix trap, the sleep copy above, any real app on a
-  # different profile) run alongside it.
+  # Positive: the exact-profile instance satisfies the probe even though the
+  # -evil (prefix extension) and middle-substring ChatGPT probes, the sleep
+  # copy above, and any real app on a different profile run alongside it.
   [ "$(CODEX_DREAM_SKIN_USER_DATA_DIR="$ISOLATED_PROFILE" run_detection)" = "running" ] \
     || { printf 'exact-profile instance must satisfy the probe\n' >&2; exit 1; }
-  # The prefix-trap token must never satisfy the filter (/a/b is not /a/bc).
+  # Each trap probe still satisfies its own exact token.
   [ "$(CODEX_DREAM_SKIN_USER_DATA_DIR="$EVIL_PROFILE" run_detection)" = "running" ] \
     || { printf 'exact-token probe must still satisfy its own profile\n' >&2; exit 1; }
   # A profile no process carries must report stopped, even though ChatGPT
   # processes exist on the machine.
   [ "$(CODEX_DREAM_SKIN_USER_DATA_DIR="$TMP/no-such-profile" run_detection)" = "stopped" ] \
     || { printf 'a profile no process carries must report stopped\n' >&2; exit 1; }
+
+  # Boundary teeth: with the exact probe gone, the configured profile must
+  # stop matching although the /a/bc-shaped token (/a/b + "-evil") is still
+  # alive — a plain substring matcher would report running here.
+  /bin/kill -TERM "$EXACT_PID"
+  wait "$EXACT_PID" 2>/dev/null || true
+  [ "$(CODEX_DREAM_SKIN_USER_DATA_DIR="$ISOLATED_PROFILE" run_detection)" = "stopped" ] \
+    || { printf 'prefix-extension token must not satisfy the configured profile\n' >&2; exit 1; }
+
+  # Middle-substring teeth: with the -evil probe gone too, the pre…post token
+  # alone must still not satisfy the configured profile — and must satisfy
+  # its own exact token, proving the probe is alive and visible.
+  /bin/kill -TERM "$EVIL_PID"
+  wait "$EVIL_PID" 2>/dev/null || true
+  [ "$(CODEX_DREAM_SKIN_USER_DATA_DIR="$ISOLATED_PROFILE" run_detection)" = "stopped" ] \
+    || { printf 'middle-substring token must not satisfy the configured profile\n' >&2; exit 1; }
+  [ "$(CODEX_DREAM_SKIN_USER_DATA_DIR="$MIDDLE_PROFILE" run_detection)" = "running" ] \
+    || { printf 'middle-substring probe must satisfy its own exact token\n' >&2; exit 1; }
+
   # Unset (empty, equivalent) keeps the historical behaviour.
   [ "$(CODEX_DREAM_SKIN_USER_DATA_DIR= run_detection)" = "running" ] \
     || { printf 'unset variable must keep plain comm-name detection\n' >&2; exit 1; }

@@ -35,7 +35,7 @@ notify_outcome() {
 COMMUNITY_SUCCESS=""
 # Desktop notification copy goes through the shared localization table
 # (single-quoted trap body: the dreamskin_text calls evaluate when the trap
-# fires, after COMMUNITY_SUCCESS is final). `cleanup || true`: a early trap
+# fires, after COMMUNITY_SUCCESS is final). `cleanup || true`: an early trap
 # fire before TRANSACTION_ROOT exists must not abort the trap body under
 # errexit and skip the outcome notification.
 trap 'cleanup || true
