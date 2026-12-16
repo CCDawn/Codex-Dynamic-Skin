@@ -1,0 +1,122 @@
+{
+  "schema": "codex-dream-skin-selectors/1",
+  "description": "双端统一选择器契约。scope 与 required 来自双端 DOM 快照实测；shell-main 与 header-tint 另由 2026-07-31 Codex 26.727.40816 真实 macOS renderer 复核。doctor / CI 应逐条 querySelector 并按 tier 判级：L1 缺失=皮肤主行为受损，L2 缺失=精修静默降级。",
+  "verifiedAgainst": {
+    "date": "2026-11-24",
+    "codexVersions": [
+      {
+        "version": "26.1117.4957.0",
+        "platform": "windows",
+        "evidence": "maintainer: 本机 Microsoft Store 版 Codex 26.1117.4957.0 真实会话页只读 DOM 实测：header 仍是 main 的第一个子元素，但元素只有 <header class=\"flex h-toolbar w-full shrink-0 items-center border-b border-default pe-2 draggable\" style=\"padding-inline-start: 8px\">；旧三段兜底（.app-header-tint、[data-app-shell-header-edge-scroll]、[class*=\"_Header_\"]）全部不命中，app-shell 自定义属性族（--app-shell-titlebar-height 等）仍在容器 DIV 上；侧栏迷你头是类为 h-toolbar-sm 的 DIV（不同类且非 header 标签），不会与 h-toolbar/draggable 误配。合同据此追加 .h-toolbar、.draggable 兜底，并把 header-tint 降为非必需装饰锚点（#16：missingL1 含 header-tint 曾致 verify 失败并全量拆除已成功的注入）。v1.8.8 同机同版本复测（壁纸独占模式，styleMode=adopted）：右侧浮动停靠（侧边对话）面板区域唯一不透明绘制元素是类含 bg-[var(--app-shell-panel-background,var(--color-surface))] 的 DIV（computed backgroundColor oklab(0.209…) 完全不透明，rect≈[1198,90,998,1097]），其祖先为页面第 2 个 aside（ASIDE.relative z-[41] ltr:ms-auto），`--floating-chat-dock-*` 任意值类在该容器链上；据此新增 floating-dock 锚点（L2 非必需）并在 CSS 中经 __DREAM_SELECTOR_FLOATING_DOCK__ 清壁纸独占模式底色、full 模式上主题面板材质"
+      },
+      {
+        "version": "26.1106.6628",
+        "platform": "windows",
+        "evidence": "maintainer: 本机 Codex 26.1106.6628 renderer loopback CDP 只读 DOM 实测：CSS Module 类名全族去下划线（MainContentSurface-EnuIYE、ComposerLayoutRoot-xCKS7O、ComposerLayoutBody-uBBf1A、MainContentTopFade-T6W4RS），主内容白底画在 main 包装层上，composer 拆为 radius:0 方形 Root 与 radius:22px 圆角 Body 两层。选择器改无下划线子串匹配、composer-chrome 指向 Root 并令其完全透明、卡片透明度由 Body 消费 --ds-user-surface-alpha；实机注入后会话区渐变层 computed background 已验证为透明"
+      },
+      {
+        "version": "26.1103.7773",
+        "platform": "windows",
+        "evidence": "maintainer: 26.1103.4239 起两处断点本机复现并修复：renderer CSP connect-src/media-src 不放行 http://127.0.0.1 回环流，attach 时提前 Page.setBypassCSP 并对已加载文档 reload 一次；MSE init 段可过但分片段 append 被拒，改 renderer 直连流 URL 渐进播放。本机 loopback 验证视频壁纸应用与重连自愈正常"
+      },
+      {
+        "version": "26.924.22138",
+        "platform": "macos",
+        "evidence": "reporter: issue #415 / #414 报告 26.924 下主区会话与输入框不可见；本机在隔离 CODEX_HOME 与独立 user-data-dir 的 Codex 26.924.22138 renderer 上用 loopback CDP 复现，逐条二分定位到该规则；补丁后 thread 滚动容器与 composer 恢复渲染"
+      },
+      {
+        "version": "26.818",
+        "platform": "windows",
+        "evidence": "reporter: #378 本机已验证补丁与 #373 @QingYe-05 的实机源码证据；v1.5.16 据此扩展 composer / Markdown / message 绑定，维护者未做本机 renderer 复核"
+      },
+      {
+        "version": "26.814.41407",
+        "platform": "macos",
+        "evidence": "reporter: #373 @GreenLv 的 loopback CDP 只读 DOM 与样式读数，确认 _ComposerLayoutRoot_ 是真实输入框壳、_ComposerLayoutFooter_ 只是其内层 footer"
+      },
+      {
+        "version": "26.814.5517.0",
+        "platform": "windows",
+        "evidence": "reporter: #376 复现环境；该版本设置页外观切换后的混色问题仍未修复，settings/appearance 路径未验证"
+      },
+      {
+        "version": "26.803.10989.0",
+        "platform": "windows",
+        "evidence": "reporter: #363 实机探测（Chromium 151.0.7922.76）；受管 --user-data-dir 下 CDP、app://-/index.html renderer 与真实主题注入验证全部通过"
+      },
+      {
+        "version": "26.803",
+        "platform": "both",
+        "evidence": "reporter: #359 Owl composer 布局报告；_ComposerLayoutBody_ / _ComposerLayoutFooter_ / _ComposerHomeUtilityBar_ 前缀别名已并入合同"
+      },
+      {
+        "version": "26.727.40816",
+        "platform": "macos",
+        "evidence": "maintainer: 已签名 macOS app 的 live app:// renderer 实测复核（Chromium 150.0.7871.182），shell-main 与 header-tint 逐条 querySelector"
+      },
+      {
+        "version": "26.715.61943",
+        "platform": "macos",
+        "evidence": "fixture: runtime/dom-fixtures/codex-dom-fixture-darwin-watch.json（15 状态，Chromium 150.0.7871.124）"
+      },
+      {
+        "version": "unrecorded",
+        "platform": "windows",
+        "evidence": "fixture: runtime/dom-fixtures/codex-dom-fixture-win32-watch.json（7 状态）；bundle hash 与 mac 不同（ModelPickerTrigger mac=1fm6a win=1w4ob），确认双端存在版本错位"
+      }
+    ],
+    "verdict": "双端运行时继续共用一份 selector/CSS 合同。26.727.40816 起主表面与顶栏的旧语义类改为 CSS Modules，26.803~26.818 又把输入框壳迁到 _ComposerLayoutRoot_，26.1117 则把顶栏降为纯 Tailwind 工具类；合同的做法始终是保留旧锚点、追加稳定属性或模块名前缀，绝不匹配完整 hash。中间一段（26.803~26.924）的证据多来自报告者，维护者缺少对应平台的本机 renderer 复核，不要把它们当成与 26.727/26.1106/26.1117 同等强度的验收。装饰性锚点（header-tint）缺失只允许降级外观，不允许触发拆除；结构判定以 shell-main / left-panel 等 required 锚点为准。",
+    "gaps": [
+      "Windows 26.1117.4957.0 仅复核了顶栏锚点（h-toolbar/draggable、旧三段兜底失配）与 app-shell 属性族仍在；composer / 主表面等其余锚点未在该版本逐条实测",
+      "#376：26.814.5517.0 上 Codex 设置→外观切换深浅色后主题混色，settings/appearance 路径的锚点行为未验证",
+      "#371：Windows 顶部与底部区域配色与主区不一致，尚未确认是 header-tint 未命中还是原生层未被覆盖（26.1117 实测旧兜底全部失配，证实 header-tint 确曾未命中）"
+    ]
+  },
+  "appearanceSignal": {
+    "dark": "html.electron-dark",
+    "light": "html.electron-light",
+    "warning": "html.electron-opaque 随窗口聚焦/毛玻璃状态闪动，与明暗无关，禁止用作外观信号"
+  },
+  "scopeVocabulary": {
+    "all": "除设置页外的全部路由（home / thread / detail）及其上的 menu / dialog 覆盖层",
+    "home": "首页（建议卡屏）。注意首页渐进渲染：home-icon 先出现，utility bar 可晚 1~2 秒",
+    "thread": "会话/任务页（含 markdown 内容）",
+    "settings": "设置页。mac 26.715.61943 实测设置页替换整个 shell（main/侧栏/header 全部消失）；win 实测设置页保留 shell。皮肤不得假设二者其一，锚点缺失时降为 L0",
+    "overlay": "菜单 / 弹窗 / popper 浮层",
+    "config": "依赖用户配置才出现（如未配置项目则无项目选择器）"
+  },
+  "selectors": [
+    { "key": "shell-main", "selector": "main:is(.main-surface, [data-app-shell-main-surface], [class*=\"MainContentSurface\"])", "tier": "L1", "scope": "all", "required": true, "notes": "全局主表面。26.727.40816 提供 data-app-shell-main-surface，并使用 MainContentSurface CSS Module；保留旧类兼容历史版本，前缀只限定在 main 元素。mac 设置页缺失（win 存在），缺失时整页仅 L0" },
+    { "key": "left-panel", "selector": "aside.app-shell-left-panel", "tier": "L1", "scope": "all", "required": true, "notes": "左侧栏；收起/重建时会移除节点，勿在其消失时清皮" },
+    { "key": "header-tint", "selector": "header:is(.app-header-tint, [data-app-shell-header-edge-scroll], [class*=\"_Header_\"], .h-toolbar, .draggable)", "tier": "L1", "scope": "all", "required": false, "notes": "顶栏。26.727.40816 输出 data-app-shell-header-edge-scroll 并使用 _Header_ CSS Module；26.1117 起顶栏只剩 Tailwind 工具类 h-toolbar 与 draggable（稳定的高度令牌类与窗口拖拽区类），旧三段兜底全部失配，故追加新类并保留旧类兼容历史版本，前缀只限定在 header 元素；侧栏迷你头是 h-toolbar-sm 的 DIV，不会误配。macOS 26.1117 未实测，复用同一兜底（双端 DOM 同源）。装饰性锚点：壁纸与主结构不依赖它，required=false——未来 Codex 更新致未命中时只降级顶栏玻璃效果，不得令 structurePass 失败而拆除已成功的注入（#16 教训）。皮肤不得覆盖其 position/z-index（既有回归约束）" },
+    { "key": "main-content-top-fade", "selector": ":is(.app-shell-main-content-top-fade, [data-app-shell-main-content-top-fade]:not(:has(*)), [class*=\"MainContentTopFade\"])", "tier": "L2", "scope": "all", "required": false, "notes": "主区顶部渐变遮罩。26.727.40816 提供 data-app-shell-main-content-top-fade 并使用 _MainContentTopFade_ CSS Module；用于在主题背景下移除原生白色 fade。26.924 把该属性从遮罩层移到了包裹整条路由的容器上，裸属性会连带命中 thread 滚动容器与 composer，导致任意会话右栏空白（#415/#414）。属性形式因此限定为无子元素的原生遮罩层，两个旧 class 形式保持不变。26.1106.6628 实机 CDP 读数：类名为无下划线 MainContentTopFade-<hash>，子串去下划线后新旧两式都命中" },
+    { "key": "home-icon", "selector": "[data-testid=\"home-icon\"]", "tier": "L1", "scope": "home", "required": true, "notes": "首页判定信号，双端一致" },
+    { "key": "home-route", "selector": "[role=\"main\"]:has([data-testid=\"home-icon\"])", "tier": "L1", "scope": "home", "required": true, "notes": "首页容器。实测 [role=main] 仅存在于首页——它不是通用路由锚点，thread 页没有" },
+    { "key": "home-route-css", "selector": "[role=\"main\"]", "tier": "L1", "scope": "home", "required": true, "notes": "home-route 的 CSS 可组合别名：不含 :has()。CSS 禁止 :has() 嵌套，home-route 原选择器一旦写进 :has()/:not(:has()) 整条规则会被解析器丢弃（v1.3.1 全窗口首页与任务页氛围背景因此失效）。依据与 home-route 相同的实测：[role=main] 仅存在于首页；该锚点缺失时 CSS 路由门控整体失效，故必须按 L1 必需项监控" },
+    { "key": "home-banners", "selector": ".home-banners", "tier": "L2", "scope": "home", "required": false, "notes": "Codex 26.721+ 新增的原生首页 banner 插槽，位于 home-route 第一个子节点内、通常为空（0 子节点）靠原生 empty:hidden 折叠。真正的首页内容（标题/建议卡/输入框）在这个版本上已变成该插槽外层容器的兄弟节点，不再是它的后代（见 #244 实测：home-route > div:first-child 被撑到 100% 高度会把内容挤出视口）。用于判定新旧 home DOM 形态，皮肤据此把 first-child 链路的强制尺寸限定在旧形态或改走兄弟节点" },
+    { "key": "composer-chrome", "selector": ":is(.composer-surface-chrome, [class*=\"ComposerLayoutRoot\"], [data-composer-surface-variant][data-composer-radius-variant])", "tier": "L2", "scope": "home+thread", "required": false, "notes": "输入框视觉壳。兼容旧语义类、26.814 ComposerLayoutRoot CSS Module 与稳定 surface/radius 语义属性；hash 随版本变化。win 实测存在无 composer 的 detail 路由，不可当全局锚点。26.1106.6628 实机 CDP 读数：该元素仅带单个无下划线类 ComposerLayoutRoot-<hash>、无 surface/radius 属性，子串去下划线后新旧两式都命中" },
+    { "key": "composer-toolbar", "selector": ":is(.composer-surface-chrome [class*=\"_footer_\"], [class*=\"ComposerLayoutRoot\"] [class*=\"ComposerLayoutFooter\"], [data-composer-surface-variant][data-composer-radius-variant] :is([data-composer-footer-responsive], [class*=\"ComposerLayoutFooter\"], [class*=\"_footer_\"]))", "tier": "L2", "scope": "home+thread", "required": false, "notes": "输入框工具栏；兼容旧 footer、ComposerLayoutFooter CSS Module 与 data-composer-footer-responsive，hash 随版本变化。26.1106 起模块类名无下划线，子串同步去下划线以兼容新旧" },
+    { "key": "home-utility", "selector": ":is([class*=\"_homeUtilityBar_\"], [class*=\"_ComposerHomeUtilityBar_\"])", "tier": "L2", "scope": "home", "required": false, "notes": "CSS Modules 前缀匹配；兼容旧 homeUtilityBar 与 ComposerHomeUtilityBar，模块名跨端稳定、hash 随版本变，禁止匹配完整 hash" },
+    { "key": "game-source", "selector": "[data-feature=\"game-source\"]", "tier": "L2", "scope": "home", "required": false },
+    { "key": "home-suggestions", "selector": ".group\\/home-suggestions", "tier": "L2", "scope": "home", "required": false },
+    { "key": "project-selector", "selector": ".group\\/project-selector", "tier": "L2", "scope": "home config", "required": false, "notes": "依赖用户项目配置；win 快照未出现（该机可能未配置项目），不算平台差异" },
+    { "key": "markdown", "selector": "[class*=\"_markdown\"]", "tier": "L2", "scope": "thread", "required": false, "notes": "会话内容块，单页可达 100+ 个，样式规则注意性能" },
+    { "key": "thread-surface", "selector": ".thread-scroll-container", "tier": "L2", "scope": "thread", "required": false, "notes": "会话滚动表面；双端活动会话快照均存在" },
+    { "key": "floating-dock", "selector": "[class*=\"app-shell-panel-background\"]", "tier": "L2", "scope": "thread", "required": false, "notes": "26.1117 新增的右侧浮动停靠（侧边对话）面板容器，用户开启侧边对话时才出现。稳定锚点是外壳自带 panel-background 令牌的 Tailwind 任意值类 bg-[var(--app-shell-panel-background,var(--color-surface))]——app-shell 自定义属性族跨版本稳定、非 CSS Module hash；旧版 Codex 不渲染该类，选择器自然不命中，也不会与 bg-surface 令牌族的元素重叠。required=false：面板缺失只降级诊断，不影响结构判定。CSS 经 __DREAM_SELECTOR_FLOATING_DOCK__ 消费同一锚点：壁纸独占模式清除其原生不透明底色（v1.8.8 实测根因，唯一漏网的停靠面板绘制层），full 模式经同一令牌上主题面板材质" },
+    { "key": "message", "selector": ":is([data-message-author-role], [data-local-conversation-user-anchor], [data-local-conversation-final-assistant])", "tier": "L2", "scope": "thread", "required": false, "notes": "用户与助手消息的稳定语义边界；兼容旧版 role 属性和 Codex 26.727+ 语义属性。当前全宽 user anchor 在运行时优先映射到内部自适应圆角气泡，找不到气泡时保留旧版 anchor fallback" },
+    { "key": "settings-panel", "selector": "[data-settings-panel-slug=\"general-settings\"]", "tier": "L2", "scope": "settings", "required": false, "notes": "Codex 26.727 设置页稳定导航锚点；设置页可先落在 General，不再保证 appearance-theme 或 theme-preview 存在" },
+    { "key": "appearance-radio", "selector": "input[name=\"appearance-theme\"]", "tier": "L2", "scope": "settings", "required": false, "notes": "旧版外观三选一；新设置页可能仅有 settings-panel" },
+    { "key": "overlay-menu", "selector": "[role=\"menu\"]", "tier": "L2", "scope": "overlay", "required": false },
+    { "key": "overlay-dialog", "selector": "[role=\"dialog\"]", "tier": "L2", "scope": "overlay", "required": false },
+    { "key": "overlay-popper", "selector": "[data-radix-popper-content-wrapper]", "tier": "L2", "scope": "overlay", "required": false }
+  ],
+  "removed": [
+    { "key": "suggestion-item", "selector": ".group\\/home-suggestion-list-item", "reason": "双端全部 22 个实测状态命中 0 次——当前 Codex 版本已无此类；CSS 中引用它的规则为化石，待清理" }
+  ],
+  "stableTestids": ["app-shell-header-context-menu-surface", "home-icon", "theme-preview"],
+  "notes": [
+    "锚点优先级：data-testid > role/语义标签 > 稳定类名 > CSS Modules 前缀；禁止精确 hash 与纯结构路径",
+    "首页渐进渲染：L2 home 锚点必须容忍晚到，找不到 = 暂不精修，不得阻断 L0/L1",
+    "跨端适配 = 版本管理：同版本双端 DOM 同源；升级 Codex 后先跑 doctor 对本清单，再决定是否改适配"
+  ]
+}

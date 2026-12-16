@@ -41,6 +41,7 @@
 - [Why use it](#why-use-it)
 - [Windows: start in 30 seconds](#windows-start-in-30-seconds)
 - [macOS installation](#macos-installation)
+- [Linux installation](#linux-installation)
 - [Feature matrix](#feature-matrix)
 - [Real results](#real-results)
 - [How it works](#how-it-works)
@@ -171,23 +172,41 @@ cd macos
 
 Use the menu-bar Studio to import, save, and switch image themes. See [`macos/README.md`](./macos/README.md) for the full guide.
 
+## Linux installation
+
+Run one of the following in a terminal (`.deb` or portable tarball):
+
+```bash
+sudo apt install ./codex-dream-skin_<version>_amd64.deb
+# or (no root required)
+tar xzf CodexDreamSkin-v<version>-linux-amd64.tar.gz
+cd codex-dream-skin && ./install.sh
+```
+
+After installing, open Dream Skin from the desktop applications menu, or run
+`dreamskin` for the interactive terminal menu. The full install, update, and
+uninstall guide is [`docs/install-linux.md`](./docs/install-linux.md).
+Linux support comes from upstream PR #410 and is currently driven by the
+terminal menu (no graphical tray yet).
+
 ## Feature matrix
 
-| Feature | Windows | macOS |
-|---|:---:|:---:|
-| PNG / JPEG / WebP image themes | ✅ | ✅ |
-| MP4 / WebM live wallpapers | ✅ | — |
-| Wallpaper Engine scene streams | ✅ | — |
-| Community theme ZIPs (Safe CSS) | ✅ | ✅ |
-| Bilingual tray / UI (EN / 中文) | ✅ | ✅ |
-| Graphical theme manager | ✅ Setup + standalone EXE | ✅ Menu-bar Studio |
-| Wallpaper search and preview | ✅ | ✅ |
-| Save and switch themes | ✅ | ✅ |
-| Wallpaper-only mode (100% official UI) | ✅ default | ✅ default |
-| Wallpaper reveal slider | ✅ | — |
-| Panel transparency (frosted-glass cards) | ✅ | — |
-| Pause injection / restore stock appearance | ✅ | ✅ |
-| Modifies official app files | **Never** | **Never** |
+| Feature | Windows | macOS | Linux |
+|---|:---:|:---:|:---:|
+| PNG / JPEG / WebP image themes | ✅ | ✅ | ✅ |
+| MP4 / WebM live wallpapers | ✅ | — | — |
+| Wallpaper Engine scene streams | ✅ | — | — |
+| Community theme ZIPs (Safe CSS) | ✅ | ✅ | ✅ |
+| Bilingual tray / UI (EN / 中文) | ✅ | ✅ | ✅ terminal menu |
+| Graphical theme manager | ✅ Setup + standalone EXE | ✅ Menu-bar Studio | ✅ terminal menu |
+| Wallpaper search and preview | ✅ | ✅ | — |
+| Save and switch themes | ✅ | ✅ | ✅ |
+| Wallpaper-only mode (100% official UI) | ✅ default | ✅ default | ✅ default |
+| Wallpaper reveal slider | ✅ | — | — |
+| Panel transparency (frosted-glass cards) | ✅ | — | — |
+| Pause injection / restore stock appearance | ✅ | ✅ | ✅ |
+| Built-in ambient effects (aurora / starfield) | — | — | ✅ opt-in via theme |
+| Modifies official app files | **Never** | **Never** | **Never** |
 
 ## Real results
 
@@ -232,6 +251,13 @@ powershell.exe -ExecutionPolicy Bypass -File .\windows\scripts\install-dream-ski
 powershell.exe -ExecutionPolicy Bypass -File .\windows\scripts\start-dream-skin.ps1
 ```
 
+### Linux script entry points
+
+```bash
+bash linux/scripts/install-dream-skin-linux.sh
+bash linux/scripts/dreamskin.sh
+```
+
 ### Build the single-file EXE
 
 Requires the .NET 8 SDK and Node.js 22+:
@@ -250,6 +276,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\tests\run-test
 
 ```bash
 bash macos/tests/run-tests.sh
+```
+
+```bash
+bash linux/tests/run-tests.sh
 ```
 
 ## FAQ
@@ -300,6 +330,7 @@ No. Wallpapers and themes stay local, and injection uses only a loopback connect
 
 - [Windows guide](./windows/README.en.md)
 - [macOS guide](./macos/README.md)
+- [Linux guide](./docs/install-linux.md)
 - [Platform and path map](./docs/platforms.md)
 - [Showcase](./docs/showcase.en.md)
 - [Reference image-generation prompts](./docs/reference-background-prompt-guide.en.md)
