@@ -1865,7 +1865,12 @@ html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
   -webkit-app-region: initial;
   left: anchor(left);
   width: anchor-size(width);
-  top: var(--app-shell-root-banner-height, 0px);
+  /* Linux (data-codex-window-chrome=application-menu) renders a native menubar
+     strip above the titlebar; the app offsets the header itself by
+     --app-shell-application-menu-height (26.1212.41730: 36px, header top=36).
+     Without it this scrim lands on the menubar band instead of the titlebar.
+     The token is 0/undefined on win32/darwin frameless chrome, so those stay put. */
+  top: calc(var(--app-shell-root-banner-height, 0px) + var(--app-shell-application-menu-height, 0px));
   height: var(--app-shell-titlebar-height, var(--height-toolbar));
   background: linear-gradient(90deg, var(--ds-titlebar-edge), var(--ds-titlebar-mid) 64%, var(--ds-titlebar-far));
   pointer-events: none;
