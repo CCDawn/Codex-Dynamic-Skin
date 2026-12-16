@@ -60,11 +60,19 @@ notify_user() {
 
 alert_user() {
   local message="$*"
-  if command -v zenity >/dev/null 2>&1; then
+  # zenity is modal: a non-interactive caller (SSH, systemd, automation -
+  # stdin is not a terminal) would block the whole flow forever on an
+  # invisible dialog. Dialogs are only for interactive terminals; otherwise
+  # fall back to a best-effort notification plus a stderr line, matching the
+  # [ -t 0 ] consent style of confirm-community-linux.sh.
+  if [ -t 0 ] && command -v zenity >/dev/null 2>&1; then
     zenity --info --title="Dream Skin" --text="$message" >/dev/null 2>&1 || true
-  else
-    printf 'Dream Skin: %s\n' "$message" >&2 || true
+    return 0
   fi
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "Dream Skin" "$message" >/dev/null 2>&1 || true
+  fi
+  printf 'Dream Skin: %s\n' "$message" >&2 || true
 }
 
 ensure_state_root() {
