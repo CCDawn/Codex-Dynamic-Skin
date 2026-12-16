@@ -58,10 +58,15 @@ assert.doesNotMatch(
   /https:\/\/github\.com\/Fei-Away\/Codex-Dream-Skin\/(?:releases\/download|blob\/v\$\{VERSION\})/,
   "Generated release notes must not send fork releases to a hard-coded repository.",
 );
-assert.match(
+assert.doesNotMatch(
   workflow,
   /if \[\[ "\$EVENT_NAME" == "workflow_dispatch" \]\]; then\s+release_sha="\$tag_commit"/,
-  "A manual retry must resume the existing unpublished tag commit even after main advances.",
+  "A manual dispatch must not resume an existing unpublished tag commit; an unchanged version must fail instead.",
+);
+assert.match(
+  workflow,
+  /elif \[\[ -n "\$tag_sha" \]\]; then\s+if \[\[ "\$version_unchanged" == "true" \]\]; then\s+release_sha="\$tag_commit"/,
+  "Only an unchanged push may resume an incomplete release tag.",
 );
 assert.match(
   workflow,
