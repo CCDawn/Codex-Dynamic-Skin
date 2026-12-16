@@ -11,6 +11,11 @@ import {
   normalizeThemeText,
 } from "../assets/theme-package-validator.mjs";
 import { decodeAndValidateSafeCss } from "../assets/safe-css-validator.mjs";
+import {
+  normalizeWallpaperFraming,
+  readThemeTransparency,
+  themePreferencesPath,
+} from "../assets/theme-preferences.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const here = path.dirname(scriptPath);
@@ -193,6 +198,23 @@ export function classifyNativeWindowResponse(response) {
     bounds,
     reason: ready ? null : "native-window-not-visible",
   };
+}
+
+// Focus stealing is opt-in. The fork's macOS/Windows injectors never call
+// Page.bringToFront: macOS raises the Codex window from the shell before
+// verifying, and an unconditional CDP bringToFront yanks the window to the
+// front while the user is typing elsewhere. Verification on a minimized or
+// fully occluded window can still fail closed (visibilityState hidden), so an
+// operator who wants the injector itself to raise the page target opts in
+// with CODEX_DREAM_SKIN_BRING_TO_FRONT=1.
+export function bringToFrontRequested(env = process.env) {
+  return env.CODEX_DREAM_SKIN_BRING_TO_FRONT === "1";
+}
+
+export async function bringToFrontIfRequested(session, env = process.env) {
+  if (!bringToFrontRequested(env)) return false;
+  try { await session.send("Page.bringToFront"); } catch {}
+  return true;
 }
 
 export function classifyNativeWindowError(error) {
@@ -646,7 +668,7 @@ async function loadSafeCss(assetsRoot) {
   }
 }
 
-export async function loadTheme(themeDir) {
+export async function loadTheme(themeDir, preferenceOptions = {}) {
   const requestedRoot = themeDir ?? path.join(root, "assets");
   const configPath = path.join(requestedRoot, "theme.json");
   let assetsRoot;
@@ -700,7 +722,10 @@ export async function loadTheme(themeDir) {
     "background", "panel", "panelAlt", "accent", "accentAlt", "secondary",
     "highlight", "text", "muted", "line",
   ];
-  const appearance = choice(raw.appearance, "appearance", ["auto", "light", "dark"]);
+  // "none" keeps the shell scripts entirely away from Codex config.toml (no
+  // appearanceTheme pin, no install-time writes). It renders like "auto".
+  const appearance = choice(raw.appearance, "appearance", ["auto", "light", "dark", "none"]);
+  const ui = choice(raw.ui, "ui", ["wallpaper-only", "full"]) ?? "wallpaper-only";
   if (raw.art !== undefined && (!raw.art || typeof raw.art !== "object" || Array.isArray(raw.art))) {
     throw new Error(`${configPath} has an invalid art field`);
   }
@@ -722,6 +747,7 @@ export async function loadTheme(themeDir) {
     statusText: normalizeThemeText(raw.statusText, "DREAM SKIN ONLINE", 120, "statusText", configPath),
     quote: normalizeThemeText(raw.quote, "MAKE SOMETHING WONDERFUL", 120, "quote", configPath),
     image: raw.image,
+    wallpaperFraming: normalizeWallpaperFraming(raw.wallpaperFraming),
     colorMode: rawColors ? "explicit" : "auto",
     explicitColorKeys: rawColors ? colorKeys.filter((key) => Object.hasOwn(rawColors, key)) : [],
     colors: {
@@ -737,7 +763,16 @@ export async function loadTheme(themeDir) {
       line: normalizeThemeColor(rawColors?.line, "rgba(124, 255, 70, .28)"),
     },
   };
-  if (appearance !== undefined) theme.appearance = appearance;
+  // Local manager preferences (per-theme transparency) ride on the same
+  // XDG-scoped state root the shell layer uses; a missing file keeps the
+  // theme's own defaults. Matches the macOS injector's behavior.
+  const userTransparency = await readThemeTransparency(theme.id, {
+    preferencesPath: themePreferencesPath("linux"),
+    ...preferenceOptions,
+  });
+  if (userTransparency !== undefined) theme.userTransparency = userTransparency;
+  theme.appearance = appearance ?? "none";
+  theme.ui = ui;
   if (Object.values(art).some((value) => value !== undefined)) {
     theme.art = Object.fromEntries(Object.entries(art).filter(([, value]) => value !== undefined));
   }
@@ -814,11 +849,11 @@ function invalidateStaticPayloadAssets() {
   staticPayloadAssets = null;
 }
 
-export async function loadPayload(themeDir, animationSettingsPath = null) {
+export async function loadPayload(themeDir, animationSettingsPath = null, preferenceOptions = {}) {
   const startedAt = performance.now();
   const [staticAssets, loaded] = await Promise.all([
     loadStaticPayloadAssets(),
-    loadTheme(themeDir),
+    loadTheme(themeDir, preferenceOptions),
   ]);
   const { css, template } = staticAssets;
   const { art, extension, safeCssRuntime, safeCssStatus, theme } = loaded;
@@ -1566,6 +1601,7 @@ export function watchPayloadSources(themeDir, onDirty, animationSettingsPath = n
           (!name || name === "dream-skin.css" || name === "renderer-inject.js");
         if (kind === "static" && !staticChanged) return;
         if (kind === "animation" && name && name !== path.basename(animationSettingsPath)) return;
+        if (kind === "preferences" && name && name !== "theme-preferences.json") return;
         onDirty({ staticChanged, animationChanged: kind === "animation" });
       });
       watcher.on("error", (error) => {
@@ -1579,6 +1615,9 @@ export function watchPayloadSources(themeDir, onDirty, animationSettingsPath = n
   add(themeRoot, "theme");
   if (themeRoot !== assetsRoot) add(assetsRoot, "static");
   if (animationSettingsPath) add(path.dirname(animationSettingsPath), "animation");
+  // Local transparency preferences live outside the theme directory (XDG data
+  // root); restage the payload when the manager rewrites them, like macOS.
+  add(path.dirname(themePreferencesPath("linux")), "preferences");
   return () => watchers.forEach((watcher) => watcher.close());
 }
 
@@ -1897,9 +1936,11 @@ async function runWatch(options) {
         }
         // The macOS flow activates the app window before verifying; on Linux
         // a minimized or background window reports visibilityState hidden, so
-        // the home-route visibility checks would fail closed. Raise the page
-        // target so verification matches what the user sees.
-        try { await session.send("Page.bringToFront"); } catch {}
+        // the home-route visibility checks would fail closed. Raising the page
+        // target steals focus, so it only happens when the operator opts in
+        // via CODEX_DREAM_SKIN_BRING_TO_FRONT=1 (or the shell raises the
+        // window itself).
+        await bringToFrontIfRequested(session);
         const verification = await waitForVerifiedSession(
           session,
           Math.min(options.timeoutMs, 8000),
@@ -2173,9 +2214,10 @@ async function runWatch(options) {
           // Linux port: the macOS flow activates the app window before
           // verifying; a minimized or background window reports
           // visibilityState hidden and the home-route visibility checks fail
-          // closed. Raise the page target so verification matches what the
-          // user sees.
-          try { await session.send("Page.bringToFront"); } catch {}
+          // closed. Raising the page target steals focus, so it only happens
+          // when the operator opts in via CODEX_DREAM_SKIN_BRING_TO_FRONT=1
+          // (or the shell raises the window itself).
+          await bringToFrontIfRequested(session);
           const verification = await waitForVerifiedSession(
             session,
             Math.min(options.timeoutMs, 8000),
