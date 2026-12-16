@@ -55,7 +55,9 @@ test("window raise is best-effort via wmctrl/xdotool and silent without them", a
   };
   try {
     // wmctrl wins when both tools exist; the invocation is recorded.
-    const bothDir = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-raise-both-"));
+    // Stub tool directories live inside root so the shared finally cleans
+    // them up even when an assertion fails mid-test.
+    const bothDir = await fs.mkdtemp(path.join(root, "both-"));
     const logBoth = path.join(root, "both.log");
     await mkStubTool(bothDir, "wmctrl", 0);
     await mkStubTool(bothDir, "xdotool", 0);
@@ -68,7 +70,7 @@ test("window raise is best-effort via wmctrl/xdotool and silent without them", a
     assert.match(await fs.readFile(logBoth, "utf8"), /^-x -a Chatgpt$/m);
 
     // xdotool fallback still activates, by class only (no title fallback).
-    const xdoDir = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-raise-xdo-"));
+    const xdoDir = await fs.mkdtemp(path.join(root, "xdo-"));
     const logXdo = path.join(root, "xdo.log");
     await mkStubTool(xdoDir, "xdotool", 0);
     const xdo = shell('PATH="$1:$PATH" RAISE_LOG="$2" activate_codex_window; echo "rc=$?"',
@@ -79,7 +81,7 @@ test("window raise is best-effort via wmctrl/xdotool and silent without them", a
     assert.doesNotMatch(xdoLog, /--name/);
 
     // A failing tool must never fail the launch.
-    const failDir = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-raise-fail-"));
+    const failDir = await fs.mkdtemp(path.join(root, "fail-"));
     await mkStubTool(failDir, "wmctrl", 1);
     const failing = shell('PATH="$1:$PATH" RAISE_LOG="$2" activate_codex_window; echo "rc=$?"',
       failDir, path.join(root, "fail.log"));
@@ -87,7 +89,7 @@ test("window raise is best-effort via wmctrl/xdotool and silent without them", a
     assert.match(failing.stdout, /rc=0/);
 
     // Without any tool: reports "no raise tool" (rc 1), stays silent.
-    const noneDir = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-raise-none-"));
+    const noneDir = await fs.mkdtemp(path.join(root, "none-"));
     const none = shell('PATH="$1:$PATH" activate_codex_window; echo "rc=$?"', noneDir);
     assert.equal(none.status, 0);
     assert.match(none.stdout, /rc=1/);
