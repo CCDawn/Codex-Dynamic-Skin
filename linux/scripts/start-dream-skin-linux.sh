@@ -172,9 +172,12 @@ INJECTOR_PID=""
 if [ "$DEBUG_READY" = "false" ]; then
   # Codex is closed on this path (never started, or stopped just above), so it
   # is safe to sync the appearanceTheme pin to the staged theme before launch.
-  # Best-effort: a config we refuse to rewrite should not block starting.
-  sync_appearance_pin >/dev/null \
-    || printf 'Warning: could not sync Codex appearanceTheme to the active theme; native menus may keep the previous appearance.\n' >&2
+  # Best-effort: a config we refuse to rewrite should not block starting, and
+  # the raw Node stack (e.g. a missing config.toml on a first launch) must not
+  # leak into the output - the friendly warning below is the whole message.
+  if ! sync_appearance_pin >/dev/null 2>&1; then
+    printf 'Warning: could not sync Codex appearanceTheme to the active theme; native menus may keep the previous appearance.\n' >&2
+  fi
   PORT="$(select_available_port "$PORT")"
   printf 'Launching ChatGPT with skin debug port %s…\n' "$PORT" >&2
   launch_codex_with_cdp "$PORT"

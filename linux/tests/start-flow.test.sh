@@ -20,9 +20,11 @@ trap cleanup EXIT
 # injector had already launched: no state.json was written and the operation
 # was recorded as failed even though the skin came up. The flow below stubs
 # everything unrelated and runs the REAL start script end to end, with the
-# real activate_codex_window implementation (no raise tools on PATH), and
-# must reach the success branch: the "active on loopback port" line, exit 0,
-# and a committed active state.json.
+# real activate_codex_window implementation FORCED onto the no-tools path
+# (see the `command` shadow below - the test must never depend on the host
+# machine lacking wmctrl, and must never actually raise a window), and must
+# reach the success branch: the "active on loopback port" line, exit 0, and
+# a committed active state.json.
 
 /usr/bin/mkdir -p "$TMP/scripts" "$TMP/state" "$TMP/codex-home"
 /bin/cp /bin/sleep "$TMP/scripts/app-stub"
@@ -30,6 +32,19 @@ trap cleanup EXIT
   > "$TMP/state/codex-dream-skin-theme.json"
 /usr/bin/mkdir -p "$TMP/state/codex-dream-skin/theme"
 /bin/cp "$TMP/state/codex-dream-skin-theme.json" "$TMP/state/codex-dream-skin/theme/theme.json"
+# Minimal valid config so the appearance sync runs the normal path and the
+# flow output stays clean.
+/usr/bin/printf '%s\n' '# codex config' > "$TMP/codex-home/config.toml"
+
+# Trap tools: if the raise logic ever escapes the "no tools" shadow below and
+# invokes wmctrl, this stub records it - the test asserts the log stays empty,
+# so a raise can never steal focus on a developer machine.
+/usr/bin/cat > "$TMP/scripts/wmctrl" <<'FAKE'
+#!/bin/bash
+/usr/bin/printf 'wmctrl %s\n' "$*" >> "$WMCTRL_LOG"
+exit 0
+FAKE
+/bin/chmod 755 "$TMP/scripts/wmctrl"
 
 # Node wrapper: injector invocations are stubbed (no real CDP endpoint in the
 # test), everything else (state writers, theme-config) runs the real node.
@@ -55,9 +70,24 @@ FAKE
 
 FLOW_OUT="$(XDG_STATE_HOME="$TMP/state" CODEX_HOME="$TMP/codex-home" \
   STUB_DIR="$TMP/scripts" SCRIPTS="$ROOT/scripts" REAL_NODE="$REAL_NODE" \
+  WMCTRL_LOG="$TMP/wmctrl-called.log" \
+  PATH="$TMP/scripts:$PATH" \
   /bin/bash -c '
     set -Eeuo pipefail
     . "$SCRIPTS/common-linux.sh"
+
+    # Force the "no raise tools" path deterministically: shadow `command` so
+    # `command -v wmctrl` / xdotool fail while every other lookup keeps
+    # working. The test must never depend on the host lacking the tools, and
+    # must never actually raise a window (the PATH stub above would record
+    # it; the assertions below require that log to stay empty).
+    command() {
+      if [ "${1:-}" = "-v" ] \
+        && { [ "${2:-}" = "wmctrl" ] || [ "${2:-}" = "xdotool" ]; }; then
+        return 127
+      fi
+      builtin command "$@"
+    }
 
     # Unrelated flow pieces (the regression is only about errexit on the
     # window-raise call): stub them, keep everything else real.
@@ -98,6 +128,20 @@ case "$FLOW_OUT" in
   *"is active on loopback port 9477"*) ;;
   *) printf 'start flow did not reach the success branch:\n%s\n' "$FLOW_OUT" >&2; exit 1 ;;
 esac
+
+# Clean output: a valid CODEX_HOME config must let the appearance sync run
+# its normal path - no Node stack, no warning in the flow output.
+case "$FLOW_OUT" in
+  *"Error:"*|*"Warning: could not sync"*)
+    printf 'start flow leaked sync noise into its output:\n%s\n' "$FLOW_OUT" >&2
+    exit 1
+    ;;
+esac
+
+# Focus-safety assertion: the raise probe was forced onto the no-tools path,
+# so the recorded wmctrl stub must never have been invoked.
+[ ! -e "$TMP/wmctrl-called.log" ] \
+  || { printf 'the test flow invoked wmctrl (focus theft): %s\n' "$(<"$TMP/wmctrl-called.log")" >&2; exit 1; }
 
 STATE_FILE="$TMP/state/codex-dream-skin/state.json"
 [ -f "$STATE_FILE" ] || { printf 'start flow did not commit state.json\n' >&2; exit 1; }
