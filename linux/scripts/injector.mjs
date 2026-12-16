@@ -308,7 +308,9 @@ export function assessRendererVerification(renderer, nativeWindow, expected) {
 
 function parseArgs(argv) {
   const options = {
-    port: 9341,
+    // Mirrors SKIN_DEFAULT_PORT in common-linux.sh; every engine script passes
+    // --port explicitly, so this is only the fallback for direct invocations.
+    port: 9335,
     mode: "watch",
     timeoutMs: 30000,
     screenshot: null,
