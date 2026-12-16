@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
+import fsPromises from "node:fs/promises";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -39,21 +40,30 @@ function metadata(overrides = {}) {
 
 let servedMetadata = metadata();
 
-const server = http.createServer((request, response) => {
-  switch (request.url) {
-    case `/v1/themes/${VERSION_ID}`:
-      response.writeHead(200, { "Content-Type": "application/json" });
-      response.end(JSON.stringify(servedMetadata));
-      break;
-    case `/v1/themes/${VERSION_ID}/download`:
-      response.writeHead(200, { "Content-Type": "application/octet-stream" });
-      response.end(ZIP_BYTES);
-      break;
-    default:
-      response.writeHead(404);
-      response.end();
-  }
-});
+// community-apply.mjs downloads over https only, so the local API server is a
+// TLS server with the committed self-signed fixture certificate. The spawned
+// downloader runs with NODE_TLS_REJECT_UNAUTHORIZED=0 to accept it.
+const server = https.createServer(
+  {
+    key: await fsPromises.readFile(path.join(here, "fixtures", "community-https-fixture.key")),
+    cert: await fsPromises.readFile(path.join(here, "fixtures", "community-https-fixture.crt")),
+  },
+  (request, response) => {
+    switch (request.url) {
+      case `/v1/themes/${VERSION_ID}`:
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(JSON.stringify(servedMetadata));
+        break;
+      case `/v1/themes/${VERSION_ID}/download`:
+        response.writeHead(200, { "Content-Type": "application/octet-stream" });
+        response.end(ZIP_BYTES);
+        break;
+      default:
+        response.writeHead(404);
+        response.end();
+    }
+  },
+);
 
 test("community apply downloader", async (t) => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -71,7 +81,8 @@ test("community apply downloader", async (t) => {
   const runApply = async (args, root = makeRoot()) => {
     const env = {
       ...process.env,
-      DREAMSKIN_COMMUNITY_API_ORIGIN: `http://127.0.0.1:${server.address().port}`,
+      NODE_TLS_REJECT_UNAUTHORIZED: "0",
+      DREAMSKIN_COMMUNITY_API_ORIGIN: `https://127.0.0.1:${server.address().port}`,
     };
     try {
       const { stdout, stderr } = await execFileAsync(
