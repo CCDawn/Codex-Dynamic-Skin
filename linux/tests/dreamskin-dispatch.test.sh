@@ -31,9 +31,10 @@ unknown_rc=0
 "$ROOT/scripts/dreamskin.sh" nonsense >/dev/null 2>&1 && unknown_rc=0 || unknown_rc=$?
 [ "$unknown_rc" -eq 2 ]
 
-# interface regression guards: import must pass --file, doctor must pass no flag
+# interface regression guards: import must pass --file, doctor must forward
+# its arguments to the status script
 /usr/bin/grep -q 'import-theme-zip-linux.sh" --file "$zipfile"' "$ROOT/scripts/dreamskin.sh"
-/usr/bin/grep -Eq 'doctor\) exec .*status-dream-skin-linux\.sh" ;;' "$ROOT/scripts/dreamskin.sh"
+/usr/bin/grep -Fq 'exec "$SCRIPT_DIR/status-dream-skin-linux.sh" "$@" ;;' "$ROOT/scripts/dreamskin.sh"
 # one-click dreamskin:// links must route to the community pipeline with the
 # URL intact (resolve_command has no such case and dispatch would drop $1).
 /usr/bin/grep -F -q 'dreamskin://*) dispatch community "$@"' "$ROOT/scripts/dreamskin.sh"
@@ -63,5 +64,48 @@ auto_exec="$(/usr/bin/grep -F 'Exec=' "$auto_file" | /usr/bin/head -n 1)"
 # Toggling autostart off removes the entry.
 printf 'a\n0\n' | HOME="$auto_home" /bin/bash "$ROOT/scripts/dreamskin.sh" >/dev/null 2>&1
 [ ! -f "$auto_file" ] || { printf 'autostart entry was not removed\n' >&2; exit 1; }
+
+# dispatch must forward subcommand arguments: `dreamskin status --deep`,
+# `dreamskin pause --port N`, and `dreamskin update --json` used to drop
+# everything after the subcommand (a --deep diagnosis then reported
+# cdp=false because the flag never reached the status script). Exercise the
+# real dreamskin.sh against a fixture engine whose status/pause/update
+# targets just record their argv.
+dispatch_root="$(/bin/mktemp -d /tmp/dreamskin-dispatch-args.XXXXXX)"
+trap '/bin/rm -rf "$link_root" "$auto_root" "$dispatch_root" "$XDG_STATE_HOME"' EXIT
+DISPATCH_ENGINE="$dispatch_root/engine"
+DISPATCH_HOME="$dispatch_root/home"
+DISPATCH_LOG="$dispatch_root/argv.log"
+/usr/bin/mkdir -p "$DISPATCH_ENGINE/scripts" "$DISPATCH_HOME"
+/bin/cp "$ROOT/scripts/dreamskin.sh" "$DISPATCH_ENGINE/scripts/"
+/bin/cp "$ROOT/scripts/localization-linux.sh" "$DISPATCH_ENGINE/scripts/"
+/usr/bin/printf '%s\n' '#!/bin/bash' \
+  'fail() { printf "fixture failure: %s\n" "$*" >&2; exit 1; }' \
+  'SKIN_VERSION="0.0.0"' \
+  > "$DISPATCH_ENGINE/scripts/common-linux.sh"
+/usr/bin/printf '%s\n' '#!/bin/bash' \
+  'desktop_exec_arg() { printf "\"%s\"\n" "$1"; }' \
+  > "$DISPATCH_ENGINE/scripts/desktop-entry-linux.sh"
+for stub in status-dream-skin-linux.sh pause-dream-skin-linux.sh check-update-linux.sh; do
+  /usr/bin/printf '%s\n' '#!/bin/bash' \
+    '/usr/bin/printf "%s\n" "$*" >> "$DISPATCH_LOG"' \
+    'exit 0' \
+    > "$DISPATCH_ENGINE/scripts/$stub"
+  /bin/chmod 755 "$DISPATCH_ENGINE/scripts/$stub"
+done
+/bin/chmod 755 "$DISPATCH_ENGINE/scripts/dreamskin.sh"
+
+HOME="$DISPATCH_HOME" DISPATCH_LOG="$DISPATCH_LOG" \
+  /bin/bash "$DISPATCH_ENGINE/scripts/dreamskin.sh" status --deep >/dev/null 2>&1
+HOME="$DISPATCH_HOME" DISPATCH_LOG="$DISPATCH_LOG" \
+  /bin/bash "$DISPATCH_ENGINE/scripts/dreamskin.sh" pause --port 9444 >/dev/null 2>&1
+HOME="$DISPATCH_HOME" DISPATCH_LOG="$DISPATCH_LOG" \
+  /bin/bash "$DISPATCH_ENGINE/scripts/dreamskin.sh" update --json >/dev/null 2>&1
+/usr/bin/grep -Fxq -- '--deep' "$DISPATCH_LOG" \
+  || { printf 'dreamskin status --deep lost its argument\n' >&2; exit 1; }
+/usr/bin/grep -Fxq -- '--port 9444' "$DISPATCH_LOG" \
+  || { printf 'dreamskin pause --port lost its argument\n' >&2; exit 1; }
+/usr/bin/grep -Fxq -- '--json' "$DISPATCH_LOG" \
+  || { printf 'dreamskin update --json lost its argument\n' >&2; exit 1; }
 
 printf 'dreamskin dispatch tests passed\n'

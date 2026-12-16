@@ -88,7 +88,7 @@ dispatch() {
   shift || true
   case "$key" in
     start) exec "$SCRIPT_DIR/start-dream-skin-linux.sh" "$@" ;;
-    pause) exec "$SCRIPT_DIR/pause-dream-skin-linux.sh" ;;
+    pause) exec "$SCRIPT_DIR/pause-dream-skin-linux.sh" "$@" ;;
     bg)
       local image=""
       printf ' 背景图路径 > '
@@ -186,9 +186,9 @@ dispatch() {
       ;;
     # status-dream-skin-linux.sh has no --doctor flag (it rejects unknown
     # arguments); its default full report IS the diagnostic output.
-    doctor) exec "$SCRIPT_DIR/status-dream-skin-linux.sh" ;;
-    update) exec "$SCRIPT_DIR/check-update-linux.sh" ;;
-    status) exec "$SCRIPT_DIR/status-dream-skin-linux.sh" ;;
+    doctor) exec "$SCRIPT_DIR/status-dream-skin-linux.sh" "$@" ;;
+    update) exec "$SCRIPT_DIR/check-update-linux.sh" "$@" ;;
+    status) exec "$SCRIPT_DIR/status-dream-skin-linux.sh" "$@" ;;
     community) exec "$SCRIPT_DIR/community-apply-linux.sh" "$@" ;;
     *) return 1 ;;
   esac
