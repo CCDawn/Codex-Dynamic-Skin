@@ -161,6 +161,46 @@ test("the launcher forwards CODEX_DREAM_SKIN_USER_DATA_DIR as --user-data-dir", 
       recorder,
     );
     assert.notEqual(bad.status, 0);
+
+    // The plain restart path (restore --restart-codex) must forward the same
+    // profile arguments: with the variable the args carry --user-data-dir,
+    // without it they do not, and the CDP flags stay absent either way.
+    await fs.rm(argsFile, { force: true });
+    const normalUdd = shell(
+      hermetic(root) +
+      'CODEX_EXE="$1"; export CODEX_EXE; ' +
+      'CODEX_DREAM_SKIN_USER_DATA_DIR="$2"; export CODEX_DREAM_SKIN_USER_DATA_DIR; ' +
+      'DISPLAY="$3"; export DISPLAY; RECORD_ARGS_FILE="$4"; export RECORD_ARGS_FILE; ' +
+      'launch_codex_normally; sleep 0.4',
+      recorder, profile, ":99", argsFile,
+    );
+    assert.equal(normalUdd.status, 0, normalUdd.stderr);
+    let normalArgs = (await fs.readFile(argsFile, "utf8")).split("\n");
+    assert.ok(normalArgs.includes(`--user-data-dir=${profile}`), normalArgs.join(" "));
+    assert.ok(!normalArgs.some((arg) => arg.startsWith("--remote-debugging")), normalArgs.join(" "));
+
+    await fs.rm(argsFile, { force: true });
+    const normalPlain = shell(
+      hermetic(root) +
+      'unset CODEX_DREAM_SKIN_USER_DATA_DIR; ' +
+      'CODEX_EXE="$1"; export CODEX_EXE; DISPLAY="$2"; export DISPLAY; ' +
+      'RECORD_ARGS_FILE="$3"; export RECORD_ARGS_FILE; ' +
+      'launch_codex_normally; sleep 0.4',
+      recorder, ":99", argsFile,
+    );
+    assert.equal(normalPlain.status, 0, normalPlain.stderr);
+    normalArgs = (await fs.readFile(argsFile, "utf8")).split("\n");
+    assert.ok(!normalArgs.some((arg) => arg.startsWith("--user-data-dir=")), normalArgs.join(" "));
+
+    // The newline rejection covers the plain path too.
+    const badNormal = shell(
+      hermetic(root) +
+      'CODEX_EXE="$1"; export CODEX_EXE; ' +
+      "CODEX_DREAM_SKIN_USER_DATA_DIR=$'bad\\nprofile'; export CODEX_DREAM_SKIN_USER_DATA_DIR; " +
+      'DISPLAY=":99"; export DISPLAY; launch_codex_normally',
+      recorder,
+    );
+    assert.notEqual(badNormal.status, 0);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

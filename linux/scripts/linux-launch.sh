@@ -403,20 +403,28 @@ activate_codex_window() {
   return 1
 }
 
-launch_codex_with_cdp() {
-  local port="$1"
-  local flags=""
+# Shared launch arguments for every path that starts the app. The official
+# desktop app ignores userData changes after startup, so a custom profile
+# directory must arrive on the command line (optional; unset keeps the
+# default per-user profile). Both launch paths (CDP and plain restart) use
+# this, so restore/restart can never fall back to the default profile and
+# silently create one in the user's home.
+APP_EXTRA_ARGS=()
+assemble_app_launch_arguments() {
+  APP_EXTRA_ARGS=()
   local user_data_dir="${CODEX_DREAM_SKIN_USER_DATA_DIR:-}"
-  local extra_args=()
-  # The official desktop app ignores userData changes after startup, so a
-  # custom profile directory must arrive on the command line. Optional: the
-  # variable stays unset for the default per-user profile.
   case "$user_data_dir" in
     *$'\n'*) fail "CODEX_DREAM_SKIN_USER_DATA_DIR must not contain newlines." ;;
   esac
   if [ -n "$user_data_dir" ]; then
-    extra_args=(--user-data-dir="$user_data_dir")
+    APP_EXTRA_ARGS=(--user-data-dir="$user_data_dir")
   fi
+}
+
+launch_codex_with_cdp() {
+  local port="$1"
+  local flags=""
+  assemble_app_launch_arguments
   require_display_for_launch "$(session_type_of "${XDG_SESSION_TYPE:-}" "${WAYLAND_DISPLAY:-}")"
   : > "$APP_LOG"
   : > "$APP_ERROR_LOG"
@@ -426,7 +434,7 @@ launch_codex_with_cdp() {
   ( set -f
     /usr/bin/nohup "$CODEX_EXE" \
       $flags \
-      ${extra_args+"${extra_args[@]}"} \
+      ${APP_EXTRA_ARGS[@]+"${APP_EXTRA_ARGS[@]}"} \
       --remote-debugging-address=127.0.0.1 \
       --remote-debugging-port="$port" \
       >>"$APP_LOG" 2>>"$APP_ERROR_LOG" &
@@ -434,8 +442,11 @@ launch_codex_with_cdp() {
 }
 
 launch_codex_normally() {
+  assemble_app_launch_arguments
   require_display_for_launch "$(session_type_of "${XDG_SESSION_TYPE:-}" "${WAYLAND_DISPLAY:-}")"
-  /usr/bin/nohup "$CODEX_EXE" >>"$APP_LOG" 2>>"$APP_ERROR_LOG" &
+  /usr/bin/nohup "$CODEX_EXE" \
+    ${APP_EXTRA_ARGS[@]+"${APP_EXTRA_ARGS[@]}"} \
+    >>"$APP_LOG" 2>>"$APP_ERROR_LOG" &
 }
 
 release_codex_launchd_job() {

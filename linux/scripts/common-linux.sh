@@ -369,6 +369,9 @@ deploy_tree_with_fallback() {
   case "$target_real" in
     "$source_real"|"$source_real"/|"$source_real"/*) fail "Deploy target must not sit inside or equal the engine tree: $destination" ;;
   esac
+  case "$source_real" in
+    "$target_real"|"$target_real"/|"$target_real"/*) fail "Deploy source must not sit inside the target: $source_root" ;;
+  esac
   # DREAMSKIN_FORCE_RSYNC_FALLBACK=1 exercises the cp -a path on machines
   # that do have rsync (test hook; production callers never set it).
   if [ "${DREAMSKIN_FORCE_RSYNC_FALLBACK:-}" != "1" ] && command -v rsync >/dev/null 2>&1; then
@@ -381,8 +384,37 @@ deploy_tree_with_fallback() {
     return 0
   fi
   /bin/cp -a "$source_root/." "$destination/"
-  /bin/rm -rf "$destination/.git" "$destination/release" "$destination/runtime"
-  /usr/bin/find "$destination" -type f -name '.DS_Store' -delete 2>/dev/null || true
+  # Drop only what the source actually carries: the destination is dedicated
+  # to this deployment, so pre-existing entries the source never had must
+  # survive the copy.
+  local excluded
+  for excluded in .git release runtime; do
+    if [ -e "$source_root/$excluded" ]; then
+      /bin/rm -rf "$destination/$excluded"
+    fi
+  done
+  if /usr/bin/find "$source_root" -type f -name '.DS_Store' -print -quit 2>/dev/null | /usr/bin/grep -q .; then
+    /usr/bin/find "$destination" -type f -name '.DS_Store' -delete 2>/dev/null || true
+  fi
+}
+
+# When CODEX_DREAM_SKIN_USER_DATA_DIR is set, only processes whose command
+# line carries exactly that --user-data-dir value belong to this engine's
+# instance: the variable exists so a skin instance can coexist with another
+# app instance on a different profile, and stopping or signalling must never
+# touch that one. Token match with space boundaries, mirroring the
+# 9341/93410 port-prefix rule: "--user-data-dir=/a/b" never matches
+# "/a/bc". An unset variable keeps the historical behaviour for every
+# caller.
+pid_matches_configured_profile() {
+  local profile="${CODEX_DREAM_SKIN_USER_DATA_DIR:-}"
+  [ -n "$profile" ] || return 0
+  local cmdline
+  cmdline="$(/usr/bin/tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline" || true)"
+  case " $cmdline " in
+    *" --user-data-dir=$profile "*) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 codex_main_pids() {
@@ -400,8 +432,11 @@ codex_main_pids() {
     exe="$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)"
     if [ -n "$exe" ]; then
       exe_canonical="$(canonical_existing_path "$exe" 2>/dev/null || true)"
-      [ -n "$exe_canonical" ] && [ "$exe_canonical" = "$expected_canonical" ] \
-        && printf '%s\n' "$pid" && continue
+      if [ -n "$exe_canonical" ] && [ "$exe_canonical" = "$expected_canonical" ] \
+        && pid_matches_configured_profile "$pid"; then
+        printf '%s\n' "$pid"
+        continue
+      fi
     fi
     # AppImage: the process exe resolves inside the FUSE mount, so fall back
     # to matching the AppImage path in the command line. The stderr redirect
@@ -409,7 +444,11 @@ codex_main_pids() {
     # and this read (cmdline vanishes) fails silently instead of spamming.
     cmdline="$(/usr/bin/tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" || true)"
     case " $cmdline " in
-      *" $CODEX_EXE "*) printf '%s\n' "$pid" ;;
+      *" $CODEX_EXE "*)
+        if pid_matches_configured_profile "$pid"; then
+          printf '%s\n' "$pid"
+        fi
+        ;;
     esac
   done < <(/bin/ps -eo pid= 2>/dev/null)
 }
@@ -531,19 +570,24 @@ pid_is_codex_executable() {
   local actual_canonical
   local expected_canonical
   local cmdline
+  local matched=1
   actual="$(process_executable_path "$1")"
   actual_canonical="$(canonical_existing_path "$actual" 2>/dev/null || true)"
   expected_canonical="$(canonical_existing_path "$CODEX_EXE" 2>/dev/null || true)"
   if [ -n "$actual_canonical" ] && [ "$actual_canonical" = "$expected_canonical" ]; then
-    return 0
+    matched=0
+  else
+    # stderr redirect first: a PID dying between the scan and this read must
+    # fail silently, not spam the terminal.
+    cmdline="$(/usr/bin/tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline" || true)"
+    case " $cmdline " in
+      *" $CODEX_EXE "*) matched=0 ;;
+    esac
   fi
-  # stderr redirect first: a PID dying between the scan and this read must
-  # fail silently, not spam the terminal.
-  cmdline="$(/usr/bin/tr '\0' ' ' 2>/dev/null < "/proc/$1/cmdline" || true)"
-  case " $cmdline " in
-    *" $CODEX_EXE "*) return 0 ;;
-    *) return 1 ;;
-  esac
+  [ "$matched" -eq 0 ] || return 1
+  # A configured profile directory narrows every identity decision to that
+  # instance (see pid_matches_configured_profile).
+  pid_matches_configured_profile "$1"
 }
 
 pid_is_codex_descendant() {

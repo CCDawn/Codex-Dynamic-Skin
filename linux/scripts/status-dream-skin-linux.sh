@@ -102,9 +102,28 @@ injector_identity_matches() {
 # script's comm is its interpreter). Kill/attribution decisions never use
 # this flag; they verify /proc/<pid>/exe paths in common-linux.sh.
 codex_desktop_running() {
-  /usr/bin/pgrep -x ChatGPT >/dev/null 2>&1 \
-    || /usr/bin/pgrep -x codex-desktop >/dev/null 2>&1 \
-    || /usr/bin/pgrep -x chatgpt-desktop >/dev/null 2>&1
+  # Same --user-data-dir narrowing as the engine's pid identity checks
+  # (pid_matches_configured_profile in common-linux.sh): when
+  # CODEX_DREAM_SKIN_USER_DATA_DIR is set, only an instance carrying that
+  # exact profile counts, so this probe never reports a different-profile
+  # app instance as "running". This probe must stay cheap and deliberately
+  # does not source common-linux.sh, so it keeps a synced copy of the
+  # token-boundary match (guarded by status-process tests).
+  local profile="${CODEX_DREAM_SKIN_USER_DATA_DIR:-}"
+  local name pid cmdline
+  for name in ChatGPT codex-desktop chatgpt-desktop; do
+    while IFS= read -r pid; do
+      [ -n "$pid" ] || continue
+      if [ -z "$profile" ]; then
+        return 0
+      fi
+      cmdline="$(/usr/bin/tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" || true)"
+      case " $cmdline " in
+        *" --user-data-dir=$profile "*) return 0 ;;
+      esac
+    done < <(/usr/bin/pgrep -x "$name" 2>/dev/null)
+  done
+  return 1
 }
 
 if codex_desktop_running; then
