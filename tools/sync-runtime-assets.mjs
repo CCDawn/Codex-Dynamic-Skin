@@ -158,14 +158,18 @@ const sourceImageMetadata = await fs.readFile(
 const outputs = [
   {
     content: await fs.readFile(path.join(projectRoot, "runtime", "theme-preferences.mjs"), "utf8"),
-    paths: ["macos/assets/theme-preferences.mjs", "windows/assets/theme-preferences.mjs"],
+    paths: [
+      "macos/assets/theme-preferences.mjs",
+      "windows/assets/theme-preferences.mjs",
+      "linux/assets/theme-preferences.mjs",
+    ],
   },
   {
     // The injector runs from a packaged platform tree, so stage the same
     // contract beside the renderer assets while keeping tools/selectors.json
     // as the only editable source.
     content: selectorSource,
-    paths: ["macos/assets/selectors.json", "windows/assets/selectors.json"],
+    paths: ["macos/assets/selectors.json", "windows/assets/selectors.json", "linux/assets/selectors.json"],
   },
   {
     // Shared remote compat-profile client (fetch + fail-closed verification +
@@ -179,7 +183,7 @@ const outputs = [
   },
   {
     content: expandedCss,
-    paths: ["macos/assets/dream-skin.css"],
+    paths: ["macos/assets/dream-skin.css", "linux/assets/dream-skin.css"],
   },
   {
     content: windowsCss,
@@ -187,7 +191,7 @@ const outputs = [
   },
   {
     content: compileRuntime(sourceRuntime, expandedCss),
-    paths: ["macos/assets/renderer-inject.js"],
+    paths: ["macos/assets/renderer-inject.js", "linux/assets/renderer-inject.js"],
   },
   {
     content: compileRuntime(sourceRuntime, windowsCss),
@@ -198,6 +202,7 @@ const outputs = [
     paths: [
       "macos/assets/theme-package-validator.mjs",
       "windows/assets/theme-package-validator.mjs",
+      "linux/assets/theme-package-validator.mjs",
     ],
   },
   {
@@ -205,6 +210,7 @@ const outputs = [
     paths: [
       "macos/assets/safe-css-validator.mjs",
       "windows/assets/safe-css-validator.mjs",
+      "linux/assets/safe-css-validator.mjs",
     ],
   },
   {
@@ -212,6 +218,7 @@ const outputs = [
     paths: [
       "macos/assets/safe-css-policy.json",
       "windows/assets/safe-css-policy.json",
+      "linux/assets/safe-css-policy.json",
     ],
   },
   {
@@ -219,11 +226,12 @@ const outputs = [
     paths: [
       "macos/scripts/validate-safe-css-file.mjs",
       "windows/scripts/validate-safe-css-file.mjs",
+      "linux/scripts/validate-safe-css-file.mjs",
     ],
   },
   {
     content: sourceImageMetadata,
-    paths: ["macos/scripts/image-metadata.mjs"],
+    paths: ["macos/scripts/image-metadata.mjs", "linux/scripts/image-metadata.mjs"],
   },
   {
     content: compileWindowsImageMetadata(sourceImageMetadata),
