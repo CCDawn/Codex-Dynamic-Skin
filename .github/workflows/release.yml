@@ -163,10 +163,7 @@ jobs:
             fi
             should_release="false"
           elif [[ -n "$tag_sha" ]]; then
-            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-              release_sha="$tag_commit"
-              echo "Resuming incomplete $tag from its existing tagged commit."
-            elif [[ "$version_unchanged" == "true" ]]; then
+            if [[ "$version_unchanged" == "true" ]]; then
               release_sha="$tag_commit"
               echo "Resuming incomplete $tag from its existing tagged commit."
             else
