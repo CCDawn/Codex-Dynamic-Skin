@@ -197,7 +197,7 @@ terminal menu (no graphical tray yet).
 | MP4 / WebM live wallpapers | ✅ | — | — |
 | Wallpaper Engine scene streams | ✅ | — | — |
 | Community theme ZIPs (Safe CSS) | ✅ | ✅ | ✅ |
-| Bilingual tray / UI (EN / 中文) | ✅ | ✅ | — terminal menu (menu is Chinese; progress messages bilingual) |
+| Bilingual tray / UI (EN / 中文) | ✅ | ✅ | — terminal menu (menu text is fixed Chinese; operation messages switch EN/中文 via `DREAMSKIN_LANG`/locale, English by default; some output is fixed English) |
 | Graphical theme manager | ✅ Setup + standalone EXE | ✅ Menu-bar Studio | — terminal menu instead |
 | Wallpaper search and preview | ✅ | ✅ | — |
 | Save and switch themes | ✅ | ✅ | ✅ |

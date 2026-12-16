@@ -123,14 +123,28 @@ zenity 对话框；SSH、systemd 等非交互调用只会尽力发桌面通知�
 永远不会卡在看不见的对话框上。重启已运行的 Codex 需要交互确认，非交互调用必须显式
 传 `--restart-existing`（该参数只在运行中的 Codex 没有可验证的换肤端点时才重启）。
 
+应用主题时还有一条硬性要求：窗口必须可见。watch 模式注入会在应用时校验渲染页可见性，
+窗口被完全遮挡或最小化时页面报 `visibilityState=hidden`，校验失败（注入器日志：
+"Initial theme verification failed"），start 流程随即停止注入器并把状态标为 stale，
+菜单热切换路径则报“主题已切换，但皮肤应用失败”；start 的 stderr 会给出完整提示
+"The ChatGPT window must be visible for verification: show it and rerun, or set
+CODEX_DREAM_SKIN_BRING_TO_FRONT=1 to let the injector raise it."。处理办法：把窗口
+露出来重跑 `dreamskin start`，或设 `CODEX_DREAM_SKIN_BRING_TO_FRONT=1` 让注入器自己
+经 CDP 把页面提到最前（会抢焦点，见下方环境变量）。皮肤应用成功后，窗口再被遮挡
+不会移除皮肤。
+
 ### 环境变量
 
 启动流程从调用环境读取（不会自己发明）：`CODEX_HOME` 指定 Codex 数据目录，皮肤只读写
 其中的 `config.toml`（默认 `~/.codex`）；`CODEX_DREAM_SKIN_USER_DATA_DIR`（可选）作为
 `--user-data-dir` 传给应用，为换肤实例指定独立 Chromium profile——官方应用只在命令行
-接受该参数（`start-dream-skin-linux.sh` 头部注释里有 systemd 示例）。设置该变量后，
-引擎只探测、停止、重启运行在这个 profile 上的 Codex 实例，可与另一个使用不同 profile
-的桌面实例共存；所有启动路径（包括 `dreamskin restore`）都沿用该变量。`DISPLAY`、
+接受该参数（`start-dream-skin-linux.sh` 头部注释里有 systemd 示例）。启动与恢复重启
+（`dreamskin restore`）两条路径都会带上它；设置该变量后，引擎的运行检测、停止与状态
+识别只认命令行里带有完全相同 `--user-data-dir` 值的实例（按空格分词精确匹配，
+`/a/b` 不会误匹配 `/a/bc`），因此可与另一个使用不同 profile 的桌面实例共存；未设置时
+行为不变。`CODEX_DREAM_SKIN_BRING_TO_FRONT=1`（可选）允许注入器在应用校验前通过 CDP
+`Page.bringToFront` 把 Codex 页面提到最前，避免窗口被完全遮挡时可见性校验失败；这会
+抢焦点，默认关闭，前置请求失败时静默跳过。`DISPLAY`、
 `WAYLAND_DISPLAY`、`XDG_SESSION_TYPE` 等显示变量原样透传，非交互环境下缺失时启动会
 直接报错并说明缺什么。
 
@@ -152,8 +166,9 @@ zenity 对话框；SSH、systemd 等非交互调用只会尽力发桌面通知�
 保留任务页的背景关闭行为。减少动态效果和低资源模式仍可显示所选预设的静态氛围。
 
 本机设置损坏或不符合固定 schema 时，注入器回退到静态壁纸；运行
-`dreamskin animation reset` 可恢复默认设置。动画与系统 GPU、Wayland/X11 的配合仍需
-真实 Codex 窗口验证；隔离浏览器预览不能替代桌面实测。
+`dreamskin animation reset` 可恢复默认设置。动画已在 Linux 实测可运行（2026-12-16）：
+一层 CSS 合成器慢速漂移（28 秒周期），视觉很淡，遵循系统“减少动态效果”设置，
+`power low` 时静止。
 
 ### 主题导入与手动目录
 

@@ -61,7 +61,10 @@ Windows / macOS 那样的图形管理器或托盘，控制面是 `dreamskin` 终
 只绑定 `127.0.0.1`，注入器是后台 `node injector.mjs --watch`。设置页入口只在原生
 应用菜单，设置页与深色主题路由未在 Linux 实测；composer「+」菜单弹层与侧栏「更多」
 菜单不在选择器合同覆盖内。主题热切换（CDP 存活路径）从固定外观主题切到无固定外观
-主题时，旧的 `appearanceTheme` 钉住会保留到 Codex 下一次冷启动才移除。
+主题时，旧的 `appearanceTheme` 钉住会保留到 Codex 下一次冷启动才移除。应用主题时的
+可见性校验要求窗口未被完全遮挡：遮挡或最小化的窗口会报 `visibilityState=hidden`
+使校验失败停止，需露出窗口重跑，或设 `CODEX_DREAM_SKIN_BRING_TO_FRONT=1` 让注入器
+经 CDP 前置页面（抢焦点，默认关闭）。
 
 ## 能力矩阵
 
