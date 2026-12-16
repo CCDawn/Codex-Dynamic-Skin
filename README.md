@@ -61,7 +61,7 @@
 - **一键式 Windows 管理器**：浏览、搜索、预览和切换壁纸，调整壁纸浓度与面板透明度，暂停或恢复官方外观；界面按 DPI 自适应缩放。
 - **图片变主题**：导入喜欢的 PNG、JPEG 或 WebP，自动适配全窗背景与内容可读性。
 - **可恢复、可审计**：不改官方二进制；随时停止注入并恢复 Codex 官方外观。
-- **Windows + macOS**：Windows 提供中英文安装向导与自包含 EXE，macOS 提供菜单栏 Studio 与安装脚本。
+- **Windows + macOS + Linux**：Windows 提供中英文安装向导与自包含 EXE，macOS 提供菜单栏 Studio 与安装脚本，Linux 提供 `.deb` 安装包与便携 tarball，装好后通过终端菜单 `dreamskin` 操作（暂无图形管理器）。
 
 ## Windows：30 秒开始
 
@@ -302,7 +302,7 @@ v1.1.0 及更早版本依赖旧版 DOM 选择器，在 Codex 26.915 上会失效
 <details>
 <summary><strong>安装包和单文件 EXE 用哪个？</strong></summary>
 
-两者功能等价、共用本机数据。安装包提供开始菜单快捷方式、中文向导和卸载入口，适合长期使用；单文件 EXE 免安装、适合便携场景。已安装上游 Codex Dream Skin v1.5.x 的机器可直接用 v1.6.0 安装包原地升级，旧的英文快捷方式会自动清理。
+两者功能等价、共用本机数据。安装包提供开始菜单快捷方式、中英文向导和卸载入口，适合长期使用；单文件 EXE 免安装、适合便携场景。已安装上游 Codex Dream Skin v1.5.x 的机器可直接用 v1.6.0 安装包原地升级，旧的英文快捷方式会自动清理。
 </details>
 
 <details>
@@ -320,7 +320,7 @@ v1.1.0 及更早版本依赖旧版 DOM 选择器，在 Codex 26.915 上会失效
 <details>
 <summary><strong>能否恢复完全原生的 Codex？</strong></summary>
 
-可以。Windows 管理器提供「恢复官方外观」，macOS Studio 也提供卸载/恢复入口。项目不会修改官方应用包。
+可以。Windows 管理器提供「恢复官方外观」，macOS Studio 也提供卸载/恢复入口，Linux 在终端运行 `dreamskin restore`（菜单 7）即可恢复官方外观并以普通方式重启 Codex。项目不会修改官方应用包。
 </details>
 
 <details>

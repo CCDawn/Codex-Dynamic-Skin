@@ -62,7 +62,7 @@
 - **Panel transparency** — Frosted-glass transparency for the UI's cards and panels (composer, conversation cards, banners, sidebar, dock) is independently adjustable, so cards and background can be tuned separately.
 - **Turn images into themes** — Import PNG, JPEG, or WebP artwork and keep full-window composition readable.
 - **Reversible and auditable** — No official binary patching. Stop injection and return to the stock Codex appearance at any time.
-- **Windows and macOS** — Windows ships a localized Setup installer plus a self-contained EXE; macOS ships a menu-bar Studio and installation scripts.
+- **Windows, macOS, and Linux** — Windows ships a localized Setup installer plus a self-contained EXE; macOS ships a menu-bar Studio and installation scripts; Linux ships a `.deb` package and a portable tarball, managed through the `dreamskin` terminal menu after install (no graphical manager yet).
 
 ## Windows: start in 30 seconds
 
@@ -305,7 +305,7 @@ v1.1.0 and earlier relied on legacy DOM selectors and fail on Codex 26.915. Upgr
 <details>
 <summary><strong>Setup installer or single-file EXE?</strong></summary>
 
-They are feature-equivalent and share local data. The Setup installer adds Start Menu shortcuts, a localized wizard, and an uninstall entry for long-term use; the single-file EXE is install-free and portable. Machines running upstream Codex Dream Skin v1.5.x can upgrade in place with the v1.6.0 Setup; the legacy English shortcuts are cleaned up automatically.
+They are feature-equivalent and share local data. The Setup installer adds Start Menu shortcuts, an English and Simplified Chinese wizard, and an uninstall entry for long-term use; the single-file EXE is install-free and portable. Machines running upstream Codex Dream Skin v1.5.x can upgrade in place with the v1.6.0 Setup; the legacy English shortcuts are cleaned up automatically.
 </details>
 
 <details>
@@ -323,7 +323,7 @@ The wallpaper engine depends on the Codex renderer DOM and local CDP. Official u
 <details>
 <summary><strong>Can I return to completely stock Codex?</strong></summary>
 
-Yes. The Windows manager provides **恢复官方外观**, and the macOS Studio includes uninstall/restore actions. No official application package is patched.
+Yes. The Windows manager provides **恢复官方外观**, the macOS Studio includes uninstall/restore actions, and on Linux running `dreamskin restore` (menu item 7) in a terminal restores the official appearance and restarts Codex normally. No official application package is patched.
 </details>
 
 <details>
