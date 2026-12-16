@@ -225,12 +225,35 @@ finish_client_operation() {
     --port "$port" --timeout-ms "$timeout_ms" 2>>"$INJECTOR_ERROR_LOG"
 }
 
+# Resolve and validate the built-in default theme id from
+# assets/theme.json (the fork's first-run theme). The id parse and
+# validation are shared by the seeder and the stager so the two can never
+# disagree about which pack the built-in default owns. Fail-closed.
+builtin_default_theme_id() {
+  local assets_theme="$PROJECT_ROOT/assets/theme.json"
+  [ -f "$assets_theme" ] || fail "Built-in default theme is missing: $assets_theme"
+  local default_id=""
+  default_id="$(LC_ALL=C /usr/bin/sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$assets_theme" | /usr/bin/head -n 1)"
+  case "$default_id" in
+    ''|.*|*[!A-Za-z0-9._-]*) fail "Built-in default theme has an invalid id: $default_id" ;;
+  esac
+  [ "${#default_id}" -le 80 ] || fail "Built-in default theme id is too long."
+  printf '%s\n' "$default_id"
+}
+
 # Seed bundled preset packs into the user's themes/ library so a fresh install
 # ships with ready-to-use skins. Idempotent (each preset is refreshed in place)
 # and scoped to preset-* ids, so user-made custom-* packs are never touched.
+# The built-in default theme's id is owned exclusively by assets/theme.json:
+# a bundled preset directory carrying the same id (the development tree ships
+# a restricted wallpaper preset under the same identity; public packages
+# exclude it) is skipped, so the library copy for that id can only ever be
+# the built-in default that stage_default_theme_from_assets plants there.
 seed_bundled_presets() {
   local presets_root="$PROJECT_ROOT/presets"
   [ -d "$presets_root" ] || return 0
+  local builtin_id=""
+  builtin_id="$(builtin_default_theme_id 2>/dev/null)" || builtin_id=""
   local themes_root="$STATE_ROOT/themes"
   /bin/mkdir -p "$themes_root"
   local retired
@@ -244,6 +267,7 @@ seed_bundled_presets() {
     [ -d "$src" ] || continue
     [ -f "${src}theme.json" ] || continue
     id="$(/usr/bin/basename "$src")"
+    [ "$id" != "$builtin_id" ] || continue
     dest="$themes_root/$id"
     /bin/rm -rf "$dest"
     /bin/mkdir -p "$dest"
@@ -264,16 +288,10 @@ seed_bundled_presets() {
 # presets only ever activate through an explicit user selection.
 stage_default_theme_from_assets() {
   local assets_dir="$PROJECT_ROOT/assets"
-  local assets_theme="$assets_dir/theme.json"
-  [ -f "$assets_theme" ] || fail "Built-in default theme is missing: $assets_theme"
   local default_id=""
-  default_id="$(LC_ALL=C /usr/bin/sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$assets_theme" | /usr/bin/head -n 1)"
-  case "$default_id" in
-    ''|.*|*[!A-Za-z0-9._-]*) fail "Built-in default theme has an invalid id: $default_id" ;;
-  esac
-  [ "${#default_id}" -le 80 ] || fail "Built-in default theme id is too long."
+  default_id="$(builtin_default_theme_id)"
   local default_image=""
-  default_image="$(LC_ALL=C /usr/bin/sed -n 's/.*"image"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$assets_theme" | /usr/bin/head -n 1)"
+  default_image="$(LC_ALL=C /usr/bin/sed -n 's/.*"image"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$assets_dir/theme.json" | /usr/bin/head -n 1)"
   case "$default_image" in
     ''|*/*) fail "Built-in default theme has an invalid image reference." ;;
   esac
@@ -286,7 +304,7 @@ stage_default_theme_from_assets() {
     /bin/chmod 700 "$dest"
     /bin/cp "$assets_dir/$default_image" "$dest/$default_image"
     [ ! -f "$assets_dir/theme.css" ] || /bin/cp "$assets_dir/theme.css" "$dest/theme.css"
-    /bin/cp "$assets_theme" "$dest/theme.json"
+    /bin/cp "$assets_dir/theme.json" "$dest/theme.json"
     /bin/chmod 600 "$dest"/* 2>/dev/null || true
   fi
   "$SCRIPT_DIR/switch-theme-linux.sh" --id "$default_id" --no-apply >/dev/null
@@ -337,7 +355,7 @@ deploy_tree_with_fallback() {
   target_real="$(cd "$destination" 2>/dev/null && pwd -P)" \
     || fail "Deploy target is not a directory: $destination"
   case "$target_real" in
-    "$source_real"|"$source_real"/) fail "Deploy target must not be the engine tree itself: $destination" ;;
+    "$source_real"|"$source_real"/|"$source_real"/*) fail "Deploy target must not sit inside or equal the engine tree: $destination" ;;
   esac
   # DREAMSKIN_FORCE_RSYNC_FALLBACK=1 exercises the cp -a path on machines
   # that do have rsync (test hook; production callers never set it).

@@ -45,6 +45,16 @@ run_guard "$TMP/guard-1.log"
 /usr/bin/cmp -s "$ASSETS_THEME" "$STATE_ROOT/theme/theme.json" \
   || { printf 'staged first-run theme is not the built-in default\n' >&2; exit 1; }
 
+# The built-in default owns its library id exclusively: when a bundled
+# preset directory shares that id (the development tree's restricted
+# wallpaper preset), the seeder must skip it so the library copy is the
+# asset default — byte-identical theme.json, and no preset-only payload
+# (the wallpaper) leaked in.
+/usr/bin/cmp -s "$ASSETS_THEME" "$STATE_ROOT/themes/$DEFAULT_ID/theme.json" \
+  || { printf 'library copy for the default id is not the built-in default\n' >&2; exit 1; }
+[ ! -e "$STATE_ROOT/themes/$DEFAULT_ID/background.jpg" ] \
+  || { printf 'restricted wallpaper preset leaked into the default id slot\n' >&2; exit 1; }
+
 # Re-run is idempotent and must not disturb existing user themes: a user
 # edit marker inside a seeded preset and a custom pack both survive, and the
 # staged default stays exactly as published.

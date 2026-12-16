@@ -40,7 +40,7 @@ source_fingerprint() {
   /usr/bin/find "$SRC" -type f -exec sha256sum {} + | /usr/bin/sort | /usr/bin/sha256sum
 }
 GUARD_BEFORE="$(source_fingerprint)"
-for guard_case in "" / "$TMP/not-a-directory" "$SRC"; do
+for guard_case in "" / "$TMP/not-a-directory" "$SRC" "$SRC/sub"; do
   if ( deploy_tree_with_fallback "$SRC" "$guard_case" ) >/dev/null 2>&1; then
     printf 'deploy target guard missed case: %s\n' "${guard_case:-<empty>}" >&2
     exit 1

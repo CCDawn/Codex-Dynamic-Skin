@@ -385,7 +385,9 @@ require_display_for_launch() {
 # "chatgpt" (or "chatgpt (<user-data-dir>)" with a custom profile).
 activate_codex_window() {
   if command -v wmctrl >/dev/null 2>&1; then
-    # -x interprets the target as WM_CLASS (substring, case-sensitive).
+    # -x matches the WM_CLASS, joined as res_name.res_class, as a
+    # case-INSENSITIVE substring (wmctrl 1.07: g_utf8_casefold + strstr);
+    # classes only, never window titles.
     wmctrl -x -a "Chatgpt" >/dev/null 2>&1 || true
     return 0
   fi
