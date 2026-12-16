@@ -128,7 +128,7 @@ if [ "$CREATE_LAUNCHERS" = "true" ]; then
     'Comment=External themes for Codex desktop' \
     "Exec=$DESKTOP_EXEC" \
     'Terminal=true' \
-    'Categories=Utility;Development;' \
+    'Categories=Utility;' \
     > "$HOME/.local/share/applications/codex-dream-skin.desktop"
   /usr/bin/printf '%s\n' \
     '[Desktop Entry]' \

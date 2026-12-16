@@ -165,7 +165,10 @@ if codex_is_running && [ "$DEBUG_READY" = "false" ]; then
 fi
 
 if [ -f "$STATE_PATH" ]; then
-  stop_recorded_injector
+  # Fail-closed with the specific reason: a damaged state file must not
+  # surface only as a generic "start failed at line N".
+  stop_recorded_injector \
+    || fail "Could not stop the previously recorded injector; the recorded state was preserved. See $INJECTOR_ERROR_LOG and $STATE_PATH"
 fi
 
 INJECTOR_PID=""

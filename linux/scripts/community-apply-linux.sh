@@ -35,8 +35,10 @@ notify_outcome() {
 COMMUNITY_SUCCESS=""
 # Desktop notification copy goes through the shared localization table
 # (single-quoted trap body: the dreamskin_text calls evaluate when the trap
-# fires, after COMMUNITY_SUCCESS is final).
-trap 'cleanup
+# fires, after COMMUNITY_SUCCESS is final). `cleanup || true`: a early trap
+# fire before TRANSACTION_ROOT exists must not abort the trap body under
+# errexit and skip the outcome notification.
+trap 'cleanup || true
   if [ "$NOTIFICATION_MODE" = "true" ]; then
     if [ -n "$COMMUNITY_SUCCESS" ]; then notify_outcome "$(dreamskin_text skin_applied): ${COMMUNITY_SUCCESS}"
     else notify_outcome "$(dreamskin_text apply_failed) ($(dreamskin_text apply_unconfirmed)): $COMMUNITY_LOGFILE"; fi

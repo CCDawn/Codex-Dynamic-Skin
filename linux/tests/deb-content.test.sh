@@ -49,6 +49,16 @@ case "$APP_DESKTOP" in
     exit 1
     ;;
 esac
+# One main category only: desktop-file-validate warns about multiple main
+# categories, so Development (a second main category) must stay off the entry.
+printf '%s\n' "$APP_DESKTOP" | /usr/bin/grep -Fqx 'Categories=Utility;' \
+  || { printf 'app desktop entry must declare exactly Categories=Utility;\n' >&2; exit 1; }
+case "$APP_DESKTOP" in
+  *'Development;'*)
+    printf 'app desktop entry must not carry the Development main category\n' >&2
+    exit 1
+    ;;
+esac
 URL_DESKTOP="$(dpkg-deb --fsys-tarfile "$DEB" | tar -xO ./usr/share/applications/codex-dream-skin-url.desktop)"
 for required_line in \
   'Exec=dreamskin community %u' \

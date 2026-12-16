@@ -12,7 +12,10 @@ desktop_exec_arg() {
       return 1
       ;;
   esac
-  value="${value//\\/\\\\\\\\}"
+  # A literal backslash escapes as \\ per the Desktop Entry spec (decoding
+  # collapses \\ back to a single \); emitting four would double the
+  # backslash on every desktop launch.
+  value="${value//\\/\\\\}"
   value="${value//\"/\\\"}"
   value="${value//\`/\\\\\`}"
   value="${value//\$/\\\\$}"

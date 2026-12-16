@@ -16,7 +16,9 @@ DESKTOP_PATH='/home/用户/Dream Skin 100%/dreamskin.sh'
 [ "$(desktop_exec_arg "$DESKTOP_PATH")" = '"/home/用户/Dream Skin 100%%/dreamskin.sh"' ] \
   || { printf 'desktop executable path was not encoded for Desktop Entry Exec syntax\n' >&2; exit 1; }
 SPECIAL_DESKTOP_PATH='/tmp/a$b`c"d\e'
-[ "$(desktop_exec_arg "$SPECIAL_DESKTOP_PATH")" = '"/tmp/a\\$b\\`c\"d\\\\e"' ] \
+# A literal backslash escapes as exactly two characters (\\ decodes back to
+# a single \); four would double every backslash at launch time.
+[ "$(desktop_exec_arg "$SPECIAL_DESKTOP_PATH")" = '"/tmp/a\\$b\\`c\"d\\e"' ] \
   || { printf 'desktop executable path did not preserve Exec special characters\n' >&2; exit 1; }
 
 # Debian maintainer scripts run as root and must not write a desktop user's

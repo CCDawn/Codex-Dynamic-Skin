@@ -51,6 +51,13 @@ for guard_case in "" / "$TMP/not-a-directory" "$SRC" "$SRC/sub"; do
     exit 1
   fi
 done
+# Source inside the target is equally rejected (target "$SRC/sub/deeper").
+/usr/bin/mkdir -p "$SRC/sub/deeper"
+if ( deploy_tree_with_fallback "$SRC" "$SRC/sub/deeper" ) >/dev/null 2>&1; then
+  printf 'deploy target guard missed source-inside-target case\n' >&2
+  exit 1
+fi
+/usr/bin/rmdir "$SRC/sub/deeper"
 [ "$(source_fingerprint)" = "$GUARD_BEFORE" ] \
   || { printf 'deploy target guard disturbed the source tree\n' >&2; exit 1; }
 
@@ -67,5 +74,24 @@ if command -v rsync >/dev/null 2>&1; then
   deploy_tree_with_fallback "$SRC" "$DST"
   assert_deployed "$DST" "rsync"
 fi
+
+# Conditional cleanup: entries the source does not carry must survive in the
+# destination (the cleanup exists to mirror the source's exclusions, not to
+# wipe whatever happens to be in the target directory).
+SRC2="$TMP/src-plain"
+DST2="$DST_BASE/keep"
+/usr/bin/mkdir -p "$SRC2/scripts" "$DST2/.git" "$DST2/release" "$DST2/runtime" "$DST2/sub"
+/usr/bin/printf 'engine\n' > "$SRC2/scripts/common-linux.sh"
+/usr/bin/printf 'pre-existing\n' > "$DST2/.git/config"
+/usr/bin/printf 'pre-existing\n' > "$DST2/release/bundle.tar.gz"
+/usr/bin/printf 'pre-existing\n' > "$DST2/runtime/injector.js"
+/usr/bin/printf 'pre-existing\n' > "$DST2/sub/.DS_Store"
+DREAMSKIN_FORCE_RSYNC_FALLBACK=1 deploy_tree_with_fallback "$SRC2" "$DST2"
+[ -f "$DST2/scripts/common-linux.sh" ] \
+  || { printf 'conditional cleanup: engine file missing\n' >&2; exit 1; }
+for kept in .git/config release/bundle.tar.gz runtime/injector.js sub/.DS_Store; do
+  [ -f "$DST2/$kept" ] \
+    || { printf 'conditional cleanup removed pre-existing %s the source never had\n' "$kept" >&2; exit 1; }
+done
 
 printf 'deploy fallback tests passed\n'
