@@ -33,6 +33,22 @@ assert_deployed() {
   fi
 }
 
+# Guards: empty, root, non-existent, or self-referential targets fail closed
+# (deploy_tree_with_fallback reports through fail, so each case runs in a
+# subshell) and leave the source tree untouched.
+source_fingerprint() {
+  /usr/bin/find "$SRC" -type f -exec sha256sum {} + | /usr/bin/sort | /usr/bin/sha256sum
+}
+GUARD_BEFORE="$(source_fingerprint)"
+for guard_case in "" / "$TMP/not-a-directory" "$SRC"; do
+  if ( deploy_tree_with_fallback "$SRC" "$guard_case" ) >/dev/null 2>&1; then
+    printf 'deploy target guard missed case: %s\n' "${guard_case:-<empty>}" >&2
+    exit 1
+  fi
+done
+[ "$(source_fingerprint)" = "$GUARD_BEFORE" ] \
+  || { printf 'deploy target guard disturbed the source tree\n' >&2; exit 1; }
+
 # Fallback path (exercised even on hosts that have rsync).
 DST="$DST_BASE/fallback"
 /usr/bin/mkdir -p "$DST"

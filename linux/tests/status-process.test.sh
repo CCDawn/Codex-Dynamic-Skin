@@ -2,26 +2,17 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 TMP="$(/usr/bin/mktemp -d /tmp/dreamskin-status-proc.XXXXXX)"
-trap '/bin/rm -rf "$TMP"' EXIT
+CHATGPT_STUB_PID=""
+CODEX_STUB_PID=""
+trap '/bin/kill "$CHATGPT_STUB_PID" "$CODEX_STUB_PID" 2>/dev/null || true; /bin/rm -rf "$TMP"' EXIT
 
 # codex_desktop_running() in status-dream-skin-linux.sh decides the
-# codexRunning flag. It must recognize the official chatgpt deb's process
-# name (ChatGPT) plus legacy package names, and must NOT match the generic
-# names: "codex" is the OpenAI CLI process name (a long-running CLI would
-# otherwise falsely report the desktop app as running), and interpreted
-# launchers never keep their own comm name. pgrep resolves through PATH, so
-# a stub keeps this hermetic regardless of what runs on the test machine.
-/usr/bin/mkdir -p "$TMP/bin"
-/usr/bin/cat > "$TMP/bin/pgrep" <<'FAKE'
-#!/bin/bash
-# pgrep -x NAME form: $1 is -x, $2 is the exact name to match.
-[ "${2:-}" = "${PGREP_FAKE_MATCH:-__none__}" ]
-FAKE
-/bin/chmod 755 "$TMP/bin/pgrep"
-
+# codexRunning flag via /usr/bin/pgrep -x (exact comm-name match). This test
+# runs real processes: /bin/sleep copies named ChatGPT / codex get the copy's
+# file name as their comm, so detection is exercised against the actual
+# process table without touching any real app instance.
 run_detection() {
-  PATH="$TMP/bin:$PATH" PGREP_FAKE_MATCH="$1" XDG_STATE_HOME="$TMP/state" \
-    SCRIPT_ROOT="$ROOT" \
+  XDG_STATE_HOME="$TMP/state" SCRIPT_ROOT="$ROOT" \
     /bin/bash -c '
       # A no-argument source inherits the caller positional parameters as the
       # sourced script arguments; clear them first so the status argument
@@ -32,19 +23,39 @@ run_detection() {
     '
 }
 
-[ "$(run_detection ChatGPT)" = "running" ] || { printf 'official ChatGPT process name must be recognized\n' >&2; exit 1; }
-[ "$(run_detection codex-desktop)" = "running" ] || { printf 'legacy codex-desktop name must be recognized\n' >&2; exit 1; }
-[ "$(run_detection chatgpt-desktop)" = "running" ] || { printf 'legacy chatgpt-desktop name must be recognized\n' >&2; exit 1; }
-[ "$(run_detection codex)" = "stopped" ] || { printf 'generic codex name (CLI collision) must not count as the desktop app\n' >&2; exit 1; }
-[ "$(run_detection chatgpt)" = "stopped" ] || { printf 'generic chatgpt launcher name must not count as the desktop app\n' >&2; exit 1; }
-[ "$(run_detection codex-launcher)" = "stopped" ] || { printf 'launcher script name must not count as the desktop app\n' >&2; exit 1; }
-[ "$(run_detection __none__)" = "stopped" ]
+# A process whose comm is exactly ChatGPT must be recognized (positive).
+/bin/cp /bin/sleep "$TMP/ChatGPT"
+"$TMP/ChatGPT" 30 >/dev/null 2>&1 &
+CHATGPT_STUB_PID=$!
+[ "$(run_detection)" = "running" ] \
+  || { printf 'a comm=ChatGPT process must be recognized\n' >&2; exit 1; }
 
-# Source-level guard: nothing else in the script may reintroduce generic
-# name matching for kill/attribution decisions.
-if /usr/bin/grep -Eq '/usr/bin/pgrep' "$ROOT/scripts/status-dream-skin-linux.sh"; then
-  printf 'status must resolve pgrep through PATH (stub-able), not an absolute path\n' >&2
+# A process whose comm is exactly codex (the OpenAI CLI name) must NOT flip
+# the flag. On machines where the real ChatGPT app is already running the
+# flag is true regardless, so the negative assertion only runs when the
+# process table has no ChatGPT at all.
+/bin/cp /bin/sleep "$TMP/codex"
+"$TMP/codex" 30 >/dev/null 2>&1 &
+CODEX_STUB_PID=$!
+/usr/bin/pgrep -x codex >/dev/null 2>&1 \
+  || { printf 'test setup failed: comm=codex process is not visible\n' >&2; exit 1; }
+if /usr/bin/pgrep -x ChatGPT >/dev/null 2>&1; then
+  : # real ChatGPT app running: detection is true for either name, skip
+else
+  [ "$(run_detection)" = "stopped" ] \
+    || { printf 'a comm=codex CLI process must not count as the desktop app\n' >&2; exit 1; }
+fi
+
+# Source-level guards: detection uses absolute-path pgrep with exactly the
+# whitelisted names (participating commands stay absolute across this script
+# family, and generic names must never reappear).
+if /usr/bin/grep -Eq 'pgrep -x (codex|chatgpt|codex-launcher)( |$)' "$ROOT/scripts/status-dream-skin-linux.sh"; then
+  printf 'generic process names must not be matched\n' >&2
   exit 1
 fi
+PGREP_NAMES="$(LC_ALL=C /usr/bin/grep -o '/usr/bin/pgrep -x [A-Za-z-]*' "$ROOT/scripts/status-dream-skin-linux.sh" \
+  | /usr/bin/awk '{print $NF}' | /usr/bin/sort | /usr/bin/tr '\n' ' ')"
+[ "$PGREP_NAMES" = "ChatGPT chatgpt-desktop codex-desktop " ] \
+  || { printf 'unexpected pgrep name whitelist: %s\n' "$PGREP_NAMES" >&2; exit 1; }
 
 printf 'status process detection tests passed\n'

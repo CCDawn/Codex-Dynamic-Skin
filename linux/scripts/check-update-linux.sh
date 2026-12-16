@@ -72,10 +72,9 @@ if [ -n "${CODEX_DREAM_SKIN_TEST_RESPONSE_FILE:-}" ]; then
     || fail "Test response does not exist."
   /bin/cp "$CODEX_DREAM_SKIN_TEST_RESPONSE_FILE" "$RESPONSE"
 else
-  # curl resolves through PATH (a read-only best-effort fetch; PATH-stubbable
-  # in tests). TLS and host pinning stay in the arguments. No --show-error:
-  # a degraded check stays fully silent on both streams.
-  if ! curl --proto '=https' --tlsv1.2 --fail --silent \
+  # No --show-error: a degraded check stays fully silent on both streams,
+  # and a failed fetch exits 0 through quiet_exit below.
+  if ! /usr/bin/curl --proto '=https' --tlsv1.2 --fail --silent \
     --connect-timeout 5 --max-time 12 \
     --header 'Accept: application/vnd.github+json' \
     --header 'X-GitHub-Api-Version: 2022-11-28' \

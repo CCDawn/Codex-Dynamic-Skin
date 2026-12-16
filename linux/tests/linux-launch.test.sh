@@ -137,10 +137,45 @@ if codex_apt_sources_are_official "$APT_FIXTURE"; then exit 1; fi
 /usr/bin/printf '%s\n' 'deb https://platform.openai.com/codex/debian stable main' > "$APT_FIXTURE/sources.list"
 if ! codex_apt_sources_are_official "$APT_FIXTURE"; then exit 1; fi
 
+# The configured-sources fallback is admissible only when apt-cache policy
+# shows no repository entry at all (installs that never fetched package
+# lists: only /var/lib/dpkg/status shows up). Verified real-machine shape:
+# apt-cache policy chatgpt prints just the dpkg status entry.
+if ! policy_has_only_dpkg_status 'chatgpt:
+  Installed: 26.1212.41730
+  Candidate: 26.1212.41730
+  Version table:
+ *** 26.1212.41730 100
+        100 /var/lib/dpkg/status
+'; then
+  printf 'dpkg-status-only policy must admit the sources fallback\n' >&2
+  exit 1
+fi
+if policy_has_only_dpkg_status 'chatgpt:
+  Installed: 26.1212.41730
+  Candidate: 26.1212.41730
+  Version table:
+ *** 26.1212.41730 500
+        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages
+        100 /var/lib/dpkg/status
+'; then
+  printf 'policy with repository entries must keep the version-level verdict authoritative\n' >&2
+  exit 1
+fi
+if policy_has_only_dpkg_status 'http://plain-http.example/repo stable main'; then
+  printf 'http repository entries count as repository evidence\n' >&2
+  exit 1
+fi
+if policy_has_only_dpkg_status ''; then
+  printf 'empty policy output must not admit the fallback\n' >&2
+  exit 1
+fi
+
 # verify_codex_install wiring guards: the deb path must fall back to the
-# configured apt sources when policy lacks package lists, and the integrity
-# verdict must come from the regular-file violation filter (conffiles pass).
-/usr/bin/grep -Fq 'codex_apt_sources_are_official \' "$ROOT/scripts/linux-launch.sh"
+# configured apt sources gated on the dpkg-status-only condition, and the
+# integrity verdict must come from the regular-file violation filter
+# (conffiles pass).
+/usr/bin/grep -Fq 'policy_has_only_dpkg_status "$policy_output" && codex_apt_sources_are_official' "$ROOT/scripts/linux-launch.sh"
 /usr/bin/grep -Fq 'dpkg_verify_regular_file_violations "$integrity_output"' "$ROOT/scripts/linux-launch.sh"
 
 printf 'linux-launch tests passed\n'

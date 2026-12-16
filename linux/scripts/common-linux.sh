@@ -325,6 +325,20 @@ ensure_first_run_theme() {
 deploy_tree_with_fallback() {
   local source_root="$1"
   local destination="$2"
+  # Guard the raw copy: an empty, non-directory, root, or self-referential
+  # target must fail before cp/rsync can scatter or recurse.
+  case "$destination" in
+    ''|/) fail "Deploy target must be a dedicated directory, got: ${destination:-<empty>}" ;;
+  esac
+  [ -d "$destination" ] || fail "Deploy target is not a directory: $destination"
+  local source_real="" target_real=""
+  source_real="$(cd "$source_root" 2>/dev/null && pwd -P)" \
+    || fail "Deploy source is missing: $source_root"
+  target_real="$(cd "$destination" 2>/dev/null && pwd -P)" \
+    || fail "Deploy target is not a directory: $destination"
+  case "$target_real" in
+    "$source_real"|"$source_real"/) fail "Deploy target must not be the engine tree itself: $destination" ;;
+  esac
   # DREAMSKIN_FORCE_RSYNC_FALLBACK=1 exercises the cp -a path on machines
   # that do have rsync (test hook; production callers never set it).
   if [ "${DREAMSKIN_FORCE_RSYNC_FALLBACK:-}" != "1" ] && command -v rsync >/dev/null 2>&1; then

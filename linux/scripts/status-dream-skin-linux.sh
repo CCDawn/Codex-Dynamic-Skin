@@ -97,11 +97,10 @@ injector_identity_matches() {
 # and interpreted launchers never keep their own comm name anyway (a shebang
 # script's comm is its interpreter). Kill/attribution decisions never use
 # this flag; they verify /proc/<pid>/exe paths in common-linux.sh.
-# pgrep resolves through PATH (read-only probe, testable with a stub).
 codex_desktop_running() {
-  pgrep -x ChatGPT >/dev/null 2>&1 \
-    || pgrep -x codex-desktop >/dev/null 2>&1 \
-    || pgrep -x chatgpt-desktop >/dev/null 2>&1
+  /usr/bin/pgrep -x ChatGPT >/dev/null 2>&1 \
+    || /usr/bin/pgrep -x codex-desktop >/dev/null 2>&1 \
+    || /usr/bin/pgrep -x chatgpt-desktop >/dev/null 2>&1
 }
 
 if codex_desktop_running; then

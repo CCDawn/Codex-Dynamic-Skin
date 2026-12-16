@@ -122,6 +122,19 @@ installed_codex_origin_is_official() {
   codex_origin_is_official "$version_policy"
 }
 
+# Pure helper: does the apt-cache policy output carry any repository entry at
+# all? Install machines that never fetched package lists show only the local
+# /var/lib/dpkg/status source — the single case where the configured apt
+# source definitions are admissible origin evidence. Once any repository line
+# exists, the version-level policy verdict is authoritative and must stand,
+# so a same-named package from anywhere cannot ride in on a configured
+# official source.
+policy_has_only_dpkg_status() {
+  local policy_output="${1:-}"
+  /usr/bin/printf '%s\n' "$policy_output" | /usr/bin/grep -q '/var/lib/dpkg/status' || return 1
+  ! /usr/bin/printf '%s\n' "$policy_output" | /usr/bin/grep -Eq '(^|[[:space:]])https?://'
+}
+
 # Pure helper: filter dpkg -V output down to regular-file violations. Only
 # missing or content-modified regular files fail the install; conffile lines
 # carry a standalone "c" flag column and local admin edits to those are
@@ -243,11 +256,14 @@ verify_codex_install() {
       installed_version="$(/usr/bin/dpkg-query -W -f='${Version}' "$CODEX_PACKAGE" 2>/dev/null)" || fail "Could not read the installed Codex version."
       # Primary evidence: the installed version is served by the official
       # repository per apt-cache policy. Fallback: the official repository is
-      # configured in the apt source definitions (covers installs that have
-      # not fetched package lists yet, where policy shows only the local
-      # dpkg status entry).
+      # configured in the apt source definitions — admissible only when the
+      # policy output has no repository entries at all (installs that have
+      # not fetched package lists yet show only /var/lib/dpkg/status). With
+      # any repository line present the version-level verdict above is
+      # authoritative, so a same-named package from another origin stays
+      # fail-closed.
       installed_codex_origin_is_official "$policy_output" "$installed_version" \
-        || codex_apt_sources_are_official \
+        || { policy_has_only_dpkg_status "$policy_output" && codex_apt_sources_are_official; } \
         || fail "The installed Codex version is not available from the official OpenAI repository. Restore or reinstall the official app before continuing."
       local integrity_output="" integrity_rc=0
       # dpkg -V exits 0 (clean) or 1 (differences found); anything else means
@@ -361,18 +377,24 @@ require_display_for_launch() {
 # wmctrl or xdotool when either is already installed: never a hard
 # dependency, never a launch failure. Returns 0 when a raise was attempted
 # and 1 when no raise tool exists (callers may tailor their hints to that).
+#
+# Match by window CLASS, not by title: titles containing "ChatGPT" appear on
+# unrelated windows (browsers, dashboards), and raising those would steal
+# other people's windows. Verified on the official chatgpt deb (xprop):
+# WM_CLASS res_class is "Chatgpt" (lowercase c, uppercase G), res_name is
+# "chatgpt" (or "chatgpt (<user-data-dir>)" with a custom profile).
 activate_codex_window() {
   if command -v wmctrl >/dev/null 2>&1; then
-    # -a <str> activates the first window whose title contains the string.
-    wmctrl -a "ChatGPT" >/dev/null 2>&1 || true
+    # -x interprets the target as WM_CLASS (substring, case-sensitive).
+    wmctrl -x -a "Chatgpt" >/dev/null 2>&1 || true
     return 0
   fi
   if command -v xdotool >/dev/null 2>&1; then
-    # Electron's WM_CLASS casing varies between installs; try class matches
-    # first, then the window title.
-    xdotool search --onlyvisible --class "ChatGPT" windowactivate >/dev/null 2>&1 \
+    # --class matches case-sensitively; both casings are tried for install
+    # variants. No --title fallback: a title match could raise an unrelated
+    # window whose title merely contains "ChatGPT".
+    xdotool search --onlyvisible --class "Chatgpt" windowactivate >/dev/null 2>&1 \
       || xdotool search --onlyvisible --class "chatgpt" windowactivate >/dev/null 2>&1 \
-      || xdotool search --onlyvisible --name "ChatGPT" windowactivate >/dev/null 2>&1 \
       || true
     return 0
   fi

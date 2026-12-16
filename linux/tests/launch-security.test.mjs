@@ -63,16 +63,20 @@ test("window raise is best-effort via wmctrl/xdotool and silent without them", a
       bothDir, logBoth);
     assert.equal(both.status, 0);
     assert.match(both.stdout, /rc=0/);
-    assert.match(await fs.readFile(logBoth, "utf8"), /^-a ChatGPT$/m);
+    // Class match only (-x): titles containing "ChatGPT" appear on unrelated
+    // windows, so a raise must never go by title.
+    assert.match(await fs.readFile(logBoth, "utf8"), /^-x -a Chatgpt$/m);
 
-    // xdotool fallback still activates.
+    // xdotool fallback still activates, by class only (no title fallback).
     const xdoDir = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-raise-xdo-"));
     const logXdo = path.join(root, "xdo.log");
     await mkStubTool(xdoDir, "xdotool", 0);
     const xdo = shell('PATH="$1:$PATH" RAISE_LOG="$2" activate_codex_window; echo "rc=$?"',
       xdoDir, logXdo);
     assert.equal(xdo.status, 0);
-    assert.match(await fs.readFile(logXdo, "utf8"), /search --onlyvisible/);
+    const xdoLog = await fs.readFile(logXdo, "utf8");
+    assert.match(xdoLog, /search --onlyvisible --class Chatgpt windowactivate/);
+    assert.doesNotMatch(xdoLog, /--name/);
 
     // A failing tool must never fail the launch.
     const failDir = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-raise-fail-"));
