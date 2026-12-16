@@ -65,13 +65,13 @@ record_start_exit() {
   printf '%s exit=%s line=%s\n' "$(/bin/date -u '+%Y-%m-%dT%H:%M:%SZ')" "$code" "$line" \
     >> "$START_ERROR_LOG" 2>/dev/null || true
   write_operation_state failed "$(dreamskin_text apply_unconfirmed)" "${OPERATION_TOKEN:-}" 2>/dev/null || true
-  finish_client_operation "${PORT:-9335}" error "$(dreamskin_text apply_unconfirmed)" \
+  finish_client_operation "${PORT:-$SKIN_DEFAULT_PORT}" error "$(dreamskin_text apply_unconfirmed)" \
     "$OPERATION_TOKEN" 1500 >/dev/null 2>&1 || true
   printf 'ChatGPT Dream Skin: start failed at line %s (exit %s). See %s\n' "$line" "$code" "$START_ERROR_LOG" >&2
 }
 trap 'code=$?; record_start_exit "$code" "$LINENO"' EXIT
 
-PORT=9335
+PORT="$SKIN_DEFAULT_PORT"
 PORT_EXPLICIT="false"
 RESTART_EXISTING="false"
 PROMPT_RESTART="false"

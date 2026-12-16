@@ -27,6 +27,10 @@ ANIMATION_SETTINGS_PATH="$STATE_ROOT/animation.json"
 # skin only ever reads/writes config.toml inside this directory.
 CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 CONFIG_PATH="$CODEX_HOME/config.toml"
+# The skin's default loopback CDP port, defined exactly once. Every engine
+# script that needs a default port references this constant; the lightweight
+# status probe (which must not source this file) keeps a synced local copy.
+SKIN_DEFAULT_PORT=9335
 ELECTRON_FLAGS_PATH="$STATE_ROOT/electron-flags.conf"
 INJECTOR_LOG="$STATE_ROOT/injector.log"
 INJECTOR_ERROR_LOG="$STATE_ROOT/injector-error.log"
@@ -825,7 +829,7 @@ ensure_node_runtime() {
 # Fast path when CDP is already open: restart injector + one-shot inject.
 # Returns 0 on success, 1 if CDP is not ready (caller should full-start).
 hot_reapply_theme() {
-  local port="${1:-9335}"
+  local port="${1:-$SKIN_DEFAULT_PORT}"
   local timeout_ms="${2:-8000}"
   local operation_token="${3:-}"
   local operation_args=()

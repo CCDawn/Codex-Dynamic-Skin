@@ -38,7 +38,7 @@ record_pause_error() {
     fi
   fi
   write_operation_state failed "$(dreamskin_text pause_failed)" "${OPERATION_TOKEN:-}" 2>/dev/null || true
-  finish_client_operation "${PORT:-9335}" error "$(dreamskin_text pause_failed)" \
+  finish_client_operation "${PORT:-$SKIN_DEFAULT_PORT}" error "$(dreamskin_text pause_failed)" \
     "$OPERATION_TOKEN" 1500 >/dev/null 2>&1 || true
   if [ "$expect_recovery" = "true" ] \
     && wait_for_operation_ack "$OPERATION_TOKEN" "$recovery_pid" full 240 \
@@ -91,7 +91,7 @@ wait_for_operation_ack() {
   return 1
 }
 
-PORT=9335
+PORT="$SKIN_DEFAULT_PORT"
 PORT_EXPLICIT="false"
 while [ "$#" -gt 0 ]; do
   case "$1" in

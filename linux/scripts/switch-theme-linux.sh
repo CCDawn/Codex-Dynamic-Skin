@@ -20,7 +20,7 @@ finish_switch() {
   release_theme_switch_lock
   if [ "$code" -ne 0 ] && [ -n "${OPERATION_TOKEN:-}" ]; then
     write_operation_state failed "$(dreamskin_text theme_switch_unconfirmed)" "$OPERATION_TOKEN" 2>/dev/null || true
-    finish_client_operation "${PORT:-9341}" error "$(dreamskin_text theme_switch_unconfirmed)" \
+    finish_client_operation "${PORT:-$SKIN_DEFAULT_PORT}" error "$(dreamskin_text theme_switch_unconfirmed)" \
       "$OPERATION_TOKEN" 1500 >/dev/null 2>&1 || true
   fi
 }
@@ -91,7 +91,7 @@ else
   esac
 fi
 
-PORT=9341
+PORT="$SKIN_DEFAULT_PORT"
 if [ -f "$STATE_PATH" ]; then
   saved="$(state_field port 2>/dev/null || true)"
   [ -n "${saved:-}" ] && PORT="$saved"

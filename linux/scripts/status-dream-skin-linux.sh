@@ -26,7 +26,11 @@ STATE_PATH="${STATE_ROOT}/state.json"
 OPERATION_STATE_PATH="${STATE_ROOT}/operation-state.json"
 THEME_DIR="${STATE_ROOT}/theme"
 
-PORT="9335"
+# Default CDP port. This probe must stay cheap and deliberately does not
+# source common-linux.sh, so it keeps a local copy of SKIN_DEFAULT_PORT
+# (keep in sync with common-linux.sh; guarded by port-consistency.test.sh).
+SKIN_DEFAULT_PORT="9335"
+PORT="$SKIN_DEFAULT_PORT"
 SESSION="off"
 INJECTOR_ALIVE="false"
 CDP_OK="false"

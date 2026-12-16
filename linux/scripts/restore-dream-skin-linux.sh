@@ -4,7 +4,7 @@ set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd -P)/common-linux.sh"
 # backup_value_present lives in common-linux.sh (Task 7).
 
-PORT=9335
+PORT="$SKIN_DEFAULT_PORT"
 PORT_EXPLICIT="false"
 RESTORE_BASE_THEME="false"
 RESTART_CODEX="false"

@@ -4,7 +4,7 @@ set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd -P)/common-linux.sh"
 . "$(cd "$(dirname "$0")" && pwd -P)/desktop-entry-linux.sh"
 
-PORT=9341
+PORT="$SKIN_DEFAULT_PORT"
 CREATE_LAUNCHERS="true"
 LAUNCH_AFTER_INSTALL="true"
 IN_PLACE="false"

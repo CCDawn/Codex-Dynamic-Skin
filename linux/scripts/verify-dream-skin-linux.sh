@@ -3,7 +3,7 @@
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd -P)/common-linux.sh"
 
-PORT=9335
+PORT="$SKIN_DEFAULT_PORT"
 PORT_EXPLICIT="false"
 SCREENSHOT=""
 RELOAD="false"
