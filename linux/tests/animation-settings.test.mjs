@@ -109,15 +109,18 @@ test("Linux dispatch, menu and enable/disable persist without launching or chang
 test("Linux payload incorporates preferences into revision and corrupted preferences fall back to static", async (t) => {
   const directory = await fixture(t);
   const filename = path.join(directory, "animation.json");
-  const staticPayload = await loadPayload(undefined, filename);
+  // Keep the theme transparency lookup off the real XDG data home; a missing
+  // isolated preferences file keeps the theme defaults, like a fresh install.
+  const preferencesPath = path.join(directory, "theme-preferences.json");
+  const staticPayload = await loadPayload(undefined, filename, { preferencesPath });
   assert.equal(staticPayload.theme.animation.enabled, false);
   await saveAnimationSettings(directory, { ...DEFAULT_ANIMATION_SETTINGS, enabled: true });
-  const animatedPayload = await loadPayload(undefined, filename);
+  const animatedPayload = await loadPayload(undefined, filename, { preferencesPath });
   assert.equal(animatedPayload.theme.animation.preset, "aurora");
   assert.notEqual(animatedPayload.revision, staticPayload.revision);
   assert.equal(animatedPayload.theme.image, staticPayload.theme.image);
   await fs.writeFile(filename, "{invalid preference");
-  const fallback = await loadPayload(undefined, filename);
+  const fallback = await loadPayload(undefined, filename, { preferencesPath });
   assert.deepEqual(fallback.theme.animation, DEFAULT_ANIMATION_SETTINGS);
   assert.equal(fallback.revision, staticPayload.revision);
   assert.equal(fallback.safeCssStatus, staticPayload.safeCssStatus);
@@ -130,8 +133,19 @@ test("actual Linux watcher sees atomic preference publication and ignores other 
   const filename = path.join(directory, "animation.json");
   let resolveChange;
   const changed = new Promise((resolve) => { resolveChange = resolve; });
+  // watchPayloadSources also watches the XDG data root for theme
+  // transparency preferences; point it at an isolated directory so the test
+  // never touches the real user data root.
+  const dataHome = path.join(directory, "xdg-data");
+  await fs.mkdir(path.join(dataHome, "CodexDreamSkin"), { recursive: true });
+  const previousDataHome = process.env.XDG_DATA_HOME;
+  process.env.XDG_DATA_HOME = dataHome;
   const close = watchPayloadSources(themeDir, resolveChange, filename);
   t.after(close);
+  t.after(() => {
+    if (previousDataHome === undefined) delete process.env.XDG_DATA_HOME;
+    else process.env.XDG_DATA_HOME = previousDataHome;
+  });
   await fs.writeFile(path.join(directory, "state.json"), "{}");
   const unrelated = await Promise.race([changed.then(() => true), new Promise((resolve) => setTimeout(() => resolve(false), 80))]);
   assert.equal(unrelated, false);
