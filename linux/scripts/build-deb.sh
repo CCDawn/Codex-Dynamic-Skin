@@ -23,6 +23,13 @@ STAGE="$(/bin/mktemp -d /tmp/dreamskin-deb.XXXXXX)"
 trap '/bin/rm -rf "$STAGE"' EXIT
 /bin/chmod 755 "$STAGE"
 
+# Packaging-only dependency: end-user installs fall back to cp -a when rsync
+# is missing, but deterministic deb staging relies on rsync excludes.
+command -v rsync >/dev/null 2>&1 || {
+  printf 'build-deb.sh requires rsync for staging (packaging only; end-user installs do not need it).\n' >&2
+  exit 1
+}
+
 /usr/bin/mkdir -p "$STAGE/opt/codex-dream-skin" "$STAGE/usr/bin" \
   "$STAGE/usr/share/applications" "$STAGE/DEBIAN"
 # Stage the engine (scripts + assets + presets; exclude packaging-only dirs).

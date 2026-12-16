@@ -13,6 +13,13 @@ case "$VERSION" in
   ''|*[!0-9.]*) printf 'Invalid version: %s\n' "$VERSION" >&2; exit 1 ;;
 esac
 
+# Packaging-only dependency: end-user installs fall back to cp -a when rsync
+# is missing, but deterministic tarball staging relies on rsync excludes.
+command -v rsync >/dev/null 2>&1 || {
+  printf 'build-tarball.sh requires rsync for staging (packaging only; end-user installs do not need it).\n' >&2
+  exit 1
+}
+
 STAGE="$(/bin/mktemp -d /tmp/dreamskin-tar.XXXXXX)"
 trap '/bin/rm -rf "$STAGE"' EXIT
 /usr/bin/mkdir -p "$STAGE/codex-dream-skin"

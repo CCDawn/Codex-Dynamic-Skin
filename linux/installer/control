@@ -4,7 +4,7 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Depends: bash, coreutils, curl, file, iproute2, libnotify-bin, nodejs (>= 22.0), procps, unzip, xdg-utils
-Recommends: ffmpeg, zenity
+Recommends: ffmpeg, zenity, rsync
 Maintainer: Codex Dream Skin <noreply@dreamskin.cc>
 Description: External themes for the official Codex desktop app
  Dream Skin applies local CSS themes to the official Codex desktop app
