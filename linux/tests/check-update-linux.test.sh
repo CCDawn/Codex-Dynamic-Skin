@@ -57,16 +57,16 @@ fi
 CURRENT_VERSION="$(/usr/bin/tr -d '[:space:]' < "$ROOT/VERSION")"
 
 # Newer release with a Linux asset: normal output.
-OUT="$(run_update '{"tag_name":"v1.10.1","assets":[{"name":"CodexDreamSkin-v1.10.1-linux-amd64.tar.gz"}]}')"
+OUT="$(run_update '{"tag_name":"v1.10.2","assets":[{"name":"CodexDreamSkin-v1.10.2-linux-amd64.tar.gz"}]}')"
 case "$OUT" in
-  *"v$CURRENT_VERSION -> v1.10.1; update=true"*) ;;
+  *"v$CURRENT_VERSION -> v1.10.2; update=true"*) ;;
   *) printf 'newer linux release should report update=true, got: %s\n' "$OUT" >&2; exit 1 ;;
 esac
 
 # .deb assets also count as Linux assets.
-OUT="$(run_update '{"tag_name":"v1.10.1","assets":[{"name":"codex-dream-skin_1.10.1_amd64.deb"}]}')"
+OUT="$(run_update '{"tag_name":"v1.10.2","assets":[{"name":"codex-dream-skin_1.10.2_amd64.deb"}]}')"
 case "$OUT" in
-  *"v$CURRENT_VERSION -> v1.10.1; update=true"*) ;;
+  *"v$CURRENT_VERSION -> v1.10.2; update=true"*) ;;
   *) printf 'deb asset should count as a linux asset, got: %s\n' "$OUT" >&2; exit 1 ;;
 esac
 
@@ -79,12 +79,12 @@ esac
 
 # Degraded conditions: silent, non-fatal.
 expect_quiet_success "release without linux assets (macos-only hotfix)" \
-  '{"tag_name":"v1.10.1","assets":[{"name":"CodexDreamSkin-v1.10.1-macOS.zip"}]}'
+  '{"tag_name":"v1.10.2","assets":[{"name":"CodexDreamSkin-v1.10.2-macOS.zip"}]}'
 expect_quiet_success "release with empty assets" \
-  '{"tag_name":"v1.10.1","assets":[]}'
+  '{"tag_name":"v1.10.2","assets":[]}'
 expect_quiet_success "response without a tag" '{"error":"Not Found"}'
 expect_quiet_success "unparsable response" 'not-json-at-all'
 expect_quiet_success "json mode, no linux assets" \
-  '{"tag_name":"v1.10.1","assets":[{"name":"CodexDreamSkin-v1.10.1-macOS.zip"}]}' '--json'
+  '{"tag_name":"v1.10.2","assets":[{"name":"CodexDreamSkin-v1.10.2-macOS.zip"}]}' '--json'
 
 printf 'check-update tests passed\n'
