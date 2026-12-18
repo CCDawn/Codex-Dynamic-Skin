@@ -52,6 +52,9 @@ Linux 由 `dreamskin.sh`（交互菜单）直接启动已发现的官方 Codex �
 的 Codex 在每次启动前用 `apt-cache policy` 核对已装版本由官方 OpenAI 仓库提供
 （`platform.openai.com/codex` / `*.oaistatic.com/codex-app-prod`），并用 `dpkg -V` 核对
 包完整性；AppImage / PATH 二进制安装需要一次性确认（见 `docs/install-linux.md`）。
+官方仓库只保留最新发行版：官方仓库已更新而已装官方版本只在 dpkg status 里出现
+时，启动仍会放行并提示升级（`sudo apt update && sudo apt install --only-upgrade
+chatgpt`），边界细节见 `docs/install-linux.md`。
 该校验挡不住携带相同版本号的重新打包；手工安装官方 deb 但未配置官方 apt 源的机器会
 按 fail closed 拒绝换肤，边界细节见 `docs/install-linux.md`。
 

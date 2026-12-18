@@ -47,6 +47,37 @@ test("an official candidate does not authenticate a different installed version"
   assert.notEqual(shell('installed_codex_origin_is_official "$1" "$2"', policy, "3.0").status, 0);
 });
 
+test("a numeric-looking installed version is not authenticated by a different official version", () => {
+  const officialLine =
+    "        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages";
+  // awk compares raw fields NUMERICALLY when both sides look numeric
+  // ("1.1" == "1.10" is true), so the official 1.1 section must not leak its
+  // repository lines into an installed 1.10's section.
+  const numeric = `chatgpt:
+  Installed: 1.10
+  Candidate: 2.0
+  Version table:
+     2.0 500
+${officialLine}
+ *** 1.10 500
+        500 https://untrusted.example/repo stable/main amd64 Packages
+        100 /var/lib/dpkg/status
+     1.1 500
+${officialLine}
+`;
+  assert.notEqual(shell('installed_codex_origin_is_official "$1" "$2"', numeric, "1.10").status, 0);
+  // The exact-string case keeps passing.
+  const exact = `chatgpt:
+  Installed: 1.10
+  Candidate: 1.10
+  Version table:
+ *** 1.10 500
+${officialLine}
+        100 /var/lib/dpkg/status
+`;
+  assert.equal(shell('installed_codex_origin_is_official "$1" "$2"', exact, "1.10").status, 0);
+});
+
 test("an installed official version the repository no longer serves is admitted when stale", () => {
   const officialLine =
     "        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages";

@@ -175,6 +175,26 @@ if policy_has_only_dpkg_status ''; then
   exit 1
 fi
 
+# The version-table section match must be a STRING comparison: pure-numeric
+# looking versions compare equal as awk strnums ("1.1" == "1.10"), so the
+# official 1.1 section would otherwise authenticate an installed 1.10 served
+# only by a third-party repository.
+if installed_codex_origin_is_official 'chatgpt:
+  Installed: 1.10
+  Candidate: 2.0
+  Version table:
+     2.0 500
+        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages
+ *** 1.10 500
+        500 https://untrusted.example/repo stable/main amd64 Packages
+        100 /var/lib/dpkg/status
+     1.1 500
+        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages
+' '1.10'; then
+  printf 'a numeric-looking installed version must not be authenticated by a different official version\n' >&2
+  exit 1
+fi
+
 # Stale official installs: the official apt repository only keeps the latest
 # release, so an official install that has not upgraded yet shows its version
 # only under /var/lib/dpkg/status once a newer release exists (real-machine

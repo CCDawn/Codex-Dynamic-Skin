@@ -115,8 +115,8 @@ installed_codex_origin_is_official() {
   [ -n "$installed_version" ] || return 1
   local version_policy=""
   version_policy="$(printf '%s\n' "$policy_output" | /usr/bin/awk -v wanted="$installed_version" '
-    $1 == "***" { active = ($2 == wanted); next }
-    NF == 2 && $2 ~ /^[0-9]+$/ { active = ($1 == wanted); next }
+    $1 == "***" { active = (($2 "") == wanted); next }
+    NF == 2 && $2 ~ /^[0-9]+$/ { active = (($1 "") == wanted); next }
     active { print }
   ')"
   codex_origin_is_official "$version_policy"
