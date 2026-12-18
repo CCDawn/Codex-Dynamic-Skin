@@ -1687,6 +1687,15 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [data-thread-summ
   --app-shell-panel-background: transparent;
 }
 
+/* The reveal cover below paints on body::before at z-index -1, and a
+   negative-z layer only lands above body's own wallpaper once body is a
+   stacking context; without this rule the reveal slider does nothing for
+   static wallpapers. (The aurora/starfield rule above already isolates
+   body when an animation is on.) */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:not(:has(#codex-dream-skin-media)) body {
+  isolation: isolate;
+}
+
 /* Static wallpapers have no media element: the image is painted once on body
    and --dream-wallpaper-reveal had no consumer, so the reveal slider did
    nothing for them once the window stopped carrying a panel tint. Cover the

@@ -862,6 +862,10 @@ export async function runRendererRuntimeTest(assetRoot) {
     // which paints after body::before so wallpaper and animation dim together.
     new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\]:not\\(:has\\(#codex-dream-skin-media\\)\\):not\\(:is\\(\\[data-dream-animation="aurora"\\], \\[data-dream-animation="starfield"\\]\\)\\) body::before \\{\\s*content: "" !important;\\s*position: fixed !important;\\s*inset: 0 !important;\\s*z-index: -1 !important;\\s*pointer-events: none !important;\\s*background-color: var\\(--codex-base-surface, var\\(--color-surface, #181818\\)\\) !important;\\s*background-image: none !important;\\s*opacity: calc\\(1 - var\\(--dream-wallpaper-reveal, 1\\)\\) !important;\\s*\\}`),
     new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\]:not\\(:has\\(#codex-dream-skin-media\\)\\):is\\(\\[data-dream-animation="aurora"\\], \\[data-dream-animation="starfield"\\]\\) body::after \\{\\s*content: "" !important;\\s*position: fixed !important;\\s*inset: 0 !important;\\s*z-index: -1 !important;\\s*pointer-events: none !important;\\s*background-color: var\\(--codex-base-surface, var\\(--color-surface, #181818\\)\\) !important;\\s*background-image: none !important;\\s*opacity: calc\\(1 - var\\(--dream-wallpaper-reveal, 1\\)\\) !important;\\s*\\}`),
+    // A negative-z cover only paints above body's own wallpaper once body is
+    // a stacking context; without the isolation the reveal slider measurably
+    // changes 0 pixels for static wallpapers.
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\]:not\\(:has\\(#codex-dream-skin-media\\)\\) body \\{\\s*isolation: isolate;\\s*\\}`),
     // 26.1120 gives the panel slider a new job: the window shell stops carrying
     // a tint entirely and the slider resolves once into --ds-card-alpha on the
     // root element, so every card and panel below composes to one alpha.
