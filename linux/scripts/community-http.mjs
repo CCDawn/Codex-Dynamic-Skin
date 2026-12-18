@@ -9,7 +9,7 @@ export const COMMUNITY_API_ORIGIN = "https://api.dreamskin.cc";
 const MAX_HEADER_BYTES = 8 * 1024;
 const MAXIMUM_PACKAGE_BYTES = 32 * 1024 * 1024;
 // Repository-branded client identity (fork convention: CCDawn/Codex-Dynamic-Skin).
-export const USER_AGENT = `CCDawn/Codex-Dynamic-Skin-Linux/${process.env.SKIN_VERSION || "1.10.0"}`;
+export const USER_AGENT = `CCDawn/Codex-Dynamic-Skin-Linux/${process.env.SKIN_VERSION || "1.10.1"}`;
 const VERSION_ID_PATTERN = /^ver_[a-z0-9]{8,64}$/;
 const LINK_PATTERN = /^dreamskin:\/\/apply\?version=(ver_[a-z0-9]{8,64})$/;
 const UNSAFE_CODEPOINTS = new Set([

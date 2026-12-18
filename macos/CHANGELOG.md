@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.1
+
+- 共享渲染器的样式文件同步两项修复：壁纸浓度遮罩的层叠顺序（macOS 目前没有壁纸浓度滑杆）与 Linux 动画背景在壁纸独占模式下的显示；同时同步 Linux 启动来源校验的修复（见 [Linux 安装指南](../docs/install-linux.md)）。macOS 没有其他行为变化。
+
+完整说明见 [v1.10.1 发布说明](../docs/releases/v1.10.1.md)。
+
 ## 1.10.0
 
 - 新增 Linux 支持：面向官方 `chatgpt` apt 包（Codex 桌面版 Linux 构建）的换肤引擎、`dreamskin` 终端菜单、amd64 deb 与 tar.gz 打包及 CI；安装步骤与已知差异见 [Linux 安装指南](../docs/install-linux.md)。
