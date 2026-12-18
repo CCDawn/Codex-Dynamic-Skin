@@ -37,7 +37,7 @@ INJECTOR_ERROR_LOG="$STATE_ROOT/injector-error.log"
 APP_LOG="$STATE_ROOT/codex-launch.log"
 APP_ERROR_LOG="$STATE_ROOT/codex-launch-error.log"
 START_ERROR_LOG="$STATE_ROOT/start-error.log"
-SKIN_VERSION="1.9.2"
+SKIN_VERSION="1.10.0"
 
 fail() {
   local message="$*"
