@@ -115,11 +115,67 @@ installed_codex_origin_is_official() {
   [ -n "$installed_version" ] || return 1
   local version_policy=""
   version_policy="$(printf '%s\n' "$policy_output" | /usr/bin/awk -v wanted="$installed_version" '
-    $1 == "***" { active = ($2 == wanted); next }
-    NF == 2 && $2 ~ /^[0-9]+$/ { active = ($1 == wanted); next }
+    $1 == "***" { active = (($2 "") == wanted); next }
+    NF == 2 && $2 ~ /^[0-9]+$/ { active = (($1 "") == wanted); next }
     active { print }
   ')"
   codex_origin_is_official "$version_policy"
+}
+
+# Pure helper: admit an installed Codex version that the official repository
+# no longer serves. The official apt repository only keeps the latest
+# release: once OpenAI publishes a newer version, an official install that
+# has not upgraded yet loses its repository entry and apt-cache policy shows
+# the installed version only under /var/lib/dpkg/status — the checks above
+# would fail-closed a legitimate official install. Admit exactly that shape:
+# the installed version has a policy section with no repository entry at all
+# (in particular none from a third-party mirror), the policy still lists at
+# least one official-served version, and the installed version is not newer
+# than every official-served one (dpkg version ordering, so 26.9 < 26.10).
+# Anything else — a third-party entry for the installed version, an
+# installed version newer than all official ones, no official version, or a
+# missing installed section — stays rejected.
+installed_codex_is_stale_official() {
+  local policy_output="${1:-}" installed_version="${2:-}"
+  [ -n "$installed_version" ] || return 1
+  local installed_section=""
+  # Same section extraction as installed_codex_origin_is_official: the lines
+  # that belong to the installed version's entry in the version table. The
+  # "" concatenation forces STRING comparison: pure-numeric-looking versions
+  # (1.1 vs 1.10) compare equal as awk strnums yet are distinct dpkg
+  # versions, and a numerically merged section would smear another version's
+  # repository lines into the installed one.
+  installed_section="$(printf '%s\n' "$policy_output" | /usr/bin/awk -v wanted="$installed_version" '
+    $1 == "***" { active = (($2 "") == wanted); next }
+    NF == 2 && $2 ~ /^[0-9]+$/ { active = (($1 "") == wanted); next }
+    active { print }
+  ')"
+  [ -n "$installed_section" ] || return 1
+  # Any repository serving the exact installed version (official or not)
+  # keeps the version-level verdict authoritative: official service is
+  # already handled by installed_codex_origin_is_official, third-party
+  # service must stay fail-closed.
+  if /usr/bin/printf '%s\n' "$installed_section" | /usr/bin/grep -Eq '(^|[[:space:]])https?://'; then
+    return 1
+  fi
+  # Emit "<version>\t<line>" for every repository line of every version and
+  # filter through codex_origin_is_official, so the official-origin verdict
+  # reuses the single URL pattern instead of a second copy of it.
+  local official_version="" official_line=""
+  while IFS=$'\t' read -r official_version official_line; do
+    [ -n "$official_version" ] || continue
+    codex_origin_is_official "$official_line" || continue
+    # One official-served version at or above the installed one admits the
+    # install.
+    if /usr/bin/dpkg --compare-versions "$installed_version" le "$official_version"; then
+      return 0
+    fi
+  done < <(printf '%s\n' "$policy_output" | /usr/bin/awk '
+    $1 == "***" { version = $2; next }
+    NF == 2 && $2 ~ /^[0-9]+$/ { version = $1; next }
+    $0 ~ /https?:\/\// { print version "\t" $0 }
+  ')
+  return 1
 }
 
 # Pure helper: does the apt-cache policy output carry any repository entry at
@@ -254,17 +310,28 @@ verify_codex_install() {
       [ -x /usr/bin/apt-cache ] || fail "apt-cache is required to verify the installed Codex package."
       policy_output="$(LC_ALL=C /usr/bin/apt-cache policy "$CODEX_PACKAGE" 2>/dev/null)" || fail "Could not read Codex package origin metadata."
       installed_version="$(/usr/bin/dpkg-query -W -f='${Version}' "$CODEX_PACKAGE" 2>/dev/null)" || fail "Could not read the installed Codex version."
-      # Primary evidence: the installed version is served by the official
-      # repository per apt-cache policy. Fallback: the official repository is
-      # configured in the apt source definitions — admissible only when the
-      # policy output has no repository entries at all (installs that have
-      # not fetched package lists yet show only /var/lib/dpkg/status). With
-      # any repository line present the version-level verdict above is
-      # authoritative, so a same-named package from another origin stays
-      # fail-closed.
-      installed_codex_origin_is_official "$policy_output" "$installed_version" \
-        || { policy_has_only_dpkg_status "$policy_output" && codex_apt_sources_are_official; } \
-        || fail "The installed Codex version is not available from the official OpenAI repository. Restore or reinstall the official app before continuing."
+      # Admission evidence, checked in order. Primary: the installed version
+      # is served by the official repository per apt-cache policy. Second:
+      # the official repository is configured in the apt source definitions
+      # — admissible only when the policy output has no repository entries
+      # at all (installs that have not fetched package lists yet show only
+      # /var/lib/dpkg/status). Third: the official repository only keeps the
+      # latest release, so an official install that has not upgraded yet
+      # shows its version only under /var/lib/dpkg/status once a newer
+      # release exists; admit it (with an upgrade hint) when no repository
+      # serves that exact version, an official version is still listed, and
+      # the installed version is not newer than the official one. With any
+      # repository line present the version-level verdict is authoritative,
+      # so a same-named package from another origin stays fail-closed.
+      if installed_codex_origin_is_official "$policy_output" "$installed_version"; then
+        :
+      elif { policy_has_only_dpkg_status "$policy_output" && codex_apt_sources_are_official; }; then
+        :
+      elif installed_codex_is_stale_official "$policy_output" "$installed_version"; then
+        printf 'ChatGPT Dream Skin: the installed Codex version %s is older than the latest release in the official OpenAI repository; update with: sudo apt update && sudo apt install --only-upgrade %s\n' "$installed_version" "$CODEX_PACKAGE" >&2
+      else
+        fail "The installed Codex version is not available from the official OpenAI repository. Restore or reinstall the official app before continuing."
+      fi
       local integrity_output="" integrity_rc=0
       # dpkg -V exits 0 (clean) or 1 (differences found); anything else means
       # the verify itself failed and must fail closed.

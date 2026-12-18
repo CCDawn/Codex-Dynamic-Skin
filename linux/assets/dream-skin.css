@@ -1687,14 +1687,40 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [data-thread-summ
   --app-shell-panel-background: transparent;
 }
 
+/* The reveal cover below paints on body::before at z-index -1, and a
+   negative-z layer only lands above body's own wallpaper once body is a
+   stacking context; without this rule the reveal slider does nothing for
+   static wallpapers. (The aurora/starfield rule above already isolates
+   body when an animation is on.) */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:not(:has(#codex-dream-skin-media)) body {
+  isolation: isolate;
+}
+
 /* Static wallpapers have no media element: the image is painted once on body
    and --dream-wallpaper-reveal had no consumer, so the reveal slider did
    nothing for them once the window stopped carrying a panel tint. Cover the
    body art with the native base surface as the reveal drops, the same blend
    the video layer gets from its own opacity. Video themes render
    #codex-dream-skin-media and are excluded, or the cover would dim the video
-   a second time. */
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:not(:has(#codex-dream-skin-media)) body::before {
+   a second time. The cover used to paint body::before unconditionally, but
+   the built-in aurora/starfield animation paints that same pseudo-element,
+   which killed the animation in wallpaper-only mode. Split by the animation
+   attribute: with presets off the body::before cover below is unchanged;
+   with one running the cover moves to body::after, which paints later in
+   document order, so the wallpaper and the animation dim together as the
+   reveal drops. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:not(:has(#codex-dream-skin-media)):not(:is([data-dream-animation="aurora"], [data-dream-animation="starfield"])) body::before {
+  content: "" !important;
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: -1 !important;
+  pointer-events: none !important;
+  background-color: var(--codex-base-surface, var(--color-surface, #181818)) !important;
+  background-image: none !important;
+  opacity: calc(1 - var(--dream-wallpaper-reveal, 1)) !important;
+}
+
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:not(:has(#codex-dream-skin-media)):is([data-dream-animation="aurora"], [data-dream-animation="starfield"]) body::after {
   content: "" !important;
   position: fixed !important;
   inset: 0 !important;

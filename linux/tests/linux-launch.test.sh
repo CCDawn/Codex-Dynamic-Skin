@@ -175,11 +175,130 @@ if policy_has_only_dpkg_status ''; then
   exit 1
 fi
 
+# The version-table section match must be a STRING comparison: pure-numeric
+# looking versions compare equal as awk strnums ("1.1" == "1.10"), so the
+# official 1.1 section would otherwise authenticate an installed 1.10 served
+# only by a third-party repository.
+if installed_codex_origin_is_official 'chatgpt:
+  Installed: 1.10
+  Candidate: 2.0
+  Version table:
+     2.0 500
+        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages
+ *** 1.10 500
+        500 https://untrusted.example/repo stable/main amd64 Packages
+        100 /var/lib/dpkg/status
+     1.1 500
+        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages
+' '1.10'; then
+  printf 'a numeric-looking installed version must not be authenticated by a different official version\n' >&2
+  exit 1
+fi
+
+# Stale official installs: the official apt repository only keeps the latest
+# release, so an official install that has not upgraded yet shows its version
+# only under /var/lib/dpkg/status once a newer release exists (real-machine
+# shape: installed 26.1212.41730, official candidate 26.1215.22330). It is
+# admitted; third-party entries for the exact installed version, versions
+# newer than every official-served one, policies without any official
+# version and policies without the installed section stay rejected.
+if ! installed_codex_is_stale_official 'chatgpt:
+  Installed: 26.1212.41730
+  Candidate: 26.1215.22330
+  Version table:
+ *** 26.1215.22330 500
+        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages
+ *** 26.1212.41730 100
+        100 /var/lib/dpkg/status
+' '26.1212.41730'; then
+  printf 'stale official install must be admitted\n' >&2
+  exit 1
+fi
+if installed_codex_is_stale_official 'chatgpt:
+  Installed: 1.0
+  Candidate: 2.0
+  Version table:
+     2.0 500
+        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages
+ *** 1.0 500
+        500 https://untrusted.example/repo stable/main amd64 Packages
+        100 /var/lib/dpkg/status
+' '1.0'; then
+  printf 'a third-party entry for the installed version must stay rejected\n' >&2
+  exit 1
+fi
+if installed_codex_is_stale_official 'chatgpt:
+  Installed: 30.0
+  Candidate: 26.1215.22330
+  Version table:
+ *** 26.1215.22330 500
+        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages
+ *** 30.0 100
+        100 /var/lib/dpkg/status
+' '30.0'; then
+  printf 'an installed version newer than every official version must stay rejected\n' >&2
+  exit 1
+fi
+if installed_codex_is_stale_official 'chatgpt:
+  Installed: 1.0
+  Candidate: 1.0
+  Version table:
+ *** 1.0 100
+        100 /var/lib/dpkg/status
+' '1.0'; then
+  printf 'policy without any official version must stay rejected\n' >&2
+  exit 1
+fi
+if installed_codex_is_stale_official 'chatgpt:
+  Installed: 1.0
+  Candidate: 2.0
+  Version table:
+     2.0 500
+        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages
+' '1.0'; then
+  printf 'policy without the installed version section must stay rejected\n' >&2
+  exit 1
+fi
+if installed_codex_is_stale_official 'chatgpt:
+  Installed: 1.0
+  Candidate: 1.0
+  Version table:
+ *** 1.0 500
+        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages
+        100 /var/lib/dpkg/status
+' '1.0'; then
+  printf 'official service of the installed version belongs to the primary gate, not the stale helper\n' >&2
+  exit 1
+fi
+if installed_codex_is_stale_official '' '1.0'; then
+  printf 'empty policy output must stay rejected\n' >&2
+  exit 1
+fi
+if installed_codex_is_stale_official 'chatgpt:' ''; then
+  printf 'missing installed version must stay rejected\n' >&2
+  exit 1
+fi
+# Version comparison must follow dpkg ordering, not string order: 26.9 is
+# older than 26.10 even though "26.9" > "26.10" lexicographically.
+if ! installed_codex_is_stale_official 'chatgpt:
+  Installed: 26.9.100
+  Candidate: 26.10.1
+  Version table:
+ *** 26.10.1 500
+        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages
+ *** 26.9.100 100
+        100 /var/lib/dpkg/status
+' '26.9.100'; then
+  printf 'version comparison must use dpkg semantics (26.9 < 26.10)\n' >&2
+  exit 1
+fi
+
 # verify_codex_install wiring guards: the deb path must fall back to the
 # configured apt sources gated on the dpkg-status-only condition, and the
 # integrity verdict must come from the regular-file violation filter
 # (conffiles pass).
 /usr/bin/grep -Fq 'policy_has_only_dpkg_status "$policy_output" && codex_apt_sources_are_official' "$ROOT/scripts/linux-launch.sh"
 /usr/bin/grep -Fq 'dpkg_verify_regular_file_violations "$integrity_output"' "$ROOT/scripts/linux-launch.sh"
+/usr/bin/grep -Fq 'installed_codex_is_stale_official "$policy_output" "$installed_version"' "$ROOT/scripts/linux-launch.sh"
 
 printf 'linux-launch tests passed\n'
