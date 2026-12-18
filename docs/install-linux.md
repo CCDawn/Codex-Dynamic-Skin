@@ -223,9 +223,16 @@ Dream Skin 优先使用官方 apt 源安装的 Codex：启动前用 `apt-cache p
 版本确实由官方 OpenAI 仓库提供（`platform.openai.com/codex` 或
 `*.oaistatic.com/codex-app-prod`），并用 `dpkg -V` 检查包文件完整性。仅当本机从未
 拉取过任何软件源列表（policy 只剩 `/var/lib/dpkg/status` 一行）时，才退而接受
-「apt 源配置里确有官方仓库 + `dpkg -V` 通过」。两点边界如实说明：`dpkg -V` 对照的是
-包内自带的 md5sums，挡不住携带相同版本号的重新打包；手工安装官方 deb 但未配置官方
-apt 源的机器会被故意拒绝（fail closed）——按本页开头的方式改用官方 apt 仓库安装即可。
+「apt 源配置里确有官方仓库 + `dpkg -V` 通过」。官方 apt 源只保留最新版本：官方发布
+新版后尚未升级的机器，其已装版本在 policy 里只剩 dpkg status 一行；只要没有任何
+仓库（尤其是第三方仓库）提供这个确切版本、官方仓库仍提供至少一个版本、且已装版本
+不高于官方提供的某个版本（按 dpkg 版本序比较），启动校验同样放行，并提示用
+`sudo apt update && sudo apt install --only-upgrade <包名>` 升级。仍然拒绝
+（fail closed）：第三方仓库提供与已装版本相同版本号的同名包；已装版本比官方仓库
+提供的所有版本都新；policy 里没有任何官方版本；已装版本在 policy 里找不到对应
+小节。两点边界如实说明：`dpkg -V` 对照的是包内自带的 md5sums，挡不住携带相同版本号
+的重新打包；手工安装官方 deb 但未配置官方 apt 源的机器会被故意拒绝（fail closed）——
+按本页开头的方式改用官方 apt 仓库安装即可。
 AppImage（放在 `~/Applications/`，
 或通过 `CODEX_APP_IMAGE` 指定）也能被发现，但下载文件没有仓库签名可溯源。出于安全，
 换肤前需要一次性确认该文件是官方下载：核对来源后运行一次

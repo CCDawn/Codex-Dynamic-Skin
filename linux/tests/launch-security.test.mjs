@@ -47,6 +47,108 @@ test("an official candidate does not authenticate a different installed version"
   assert.notEqual(shell('installed_codex_origin_is_official "$1" "$2"', policy, "3.0").status, 0);
 });
 
+test("an installed official version the repository no longer serves is admitted when stale", () => {
+  const officialLine =
+    "        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages";
+  // Real-machine shape: the official repository only keeps the latest
+  // release, so an official install left on 26.1212.41730 after
+  // 26.1215.22330 shipped shows its version only under
+  // /var/lib/dpkg/status.
+  const stale = `chatgpt:
+  Installed: 26.1212.41730
+  Candidate: 26.1215.22330
+  Version table:
+ *** 26.1215.22330 500
+${officialLine}
+ *** 26.1212.41730 100
+        100 /var/lib/dpkg/status
+`;
+  assert.equal(shell('installed_codex_is_stale_official "$1" "$2"', stale, "26.1212.41730").status, 0);
+  // Comparison must follow dpkg ordering, not string order: 26.9 < 26.10.
+  const nineTen = `chatgpt:
+  Installed: 26.9.100
+  Candidate: 26.10.1
+  Version table:
+ *** 26.10.1 500
+${officialLine}
+ *** 26.9.100 100
+        100 /var/lib/dpkg/status
+`;
+  assert.equal(shell('installed_codex_is_stale_official "$1" "$2"', nineTen, "26.9.100").status, 0);
+  // dpkg equality semantics: "le" admits an equal version (2.0 == 2.00).
+  const equal = `chatgpt:
+  Installed: 2.0
+  Candidate: 2.00
+  Version table:
+ *** 2.00 500
+${officialLine}
+ *** 2.0 100
+        100 /var/lib/dpkg/status
+`;
+  assert.equal(shell('installed_codex_is_stale_official "$1" "$2"', equal, "2.0").status, 0);
+});
+
+test("the stale-official admission stays fail-closed otherwise", () => {
+  const officialLine =
+    "        500 https://persistent.oaistatic.com/codex-app-prod/linux/deb stable/main amd64 Packages";
+  // A third-party repository serving the exact installed version keeps the
+  // version-level verdict authoritative: same-named package, no admission.
+  const thirdParty = `chatgpt:
+  Installed: 1.0
+  Candidate: 2.0
+  Version table:
+     2.0 500
+${officialLine}
+ *** 1.0 500
+        500 https://untrusted.example/repo stable/main amd64 Packages
+        100 /var/lib/dpkg/status
+`;
+  assert.notEqual(shell('installed_codex_is_stale_official "$1" "$2"', thirdParty, "1.0").status, 0);
+  // Newer than every official-served version: reject.
+  const newer = `chatgpt:
+  Installed: 30.0
+  Candidate: 26.1215.22330
+  Version table:
+ *** 26.1215.22330 500
+${officialLine}
+ *** 30.0 100
+        100 /var/lib/dpkg/status
+`;
+  assert.notEqual(shell('installed_codex_is_stale_official "$1" "$2"', newer, "30.0").status, 0);
+  // No official version in the policy at all: reject.
+  const noOfficial = `chatgpt:
+  Installed: 1.0
+  Candidate: 1.0
+  Version table:
+ *** 1.0 100
+        100 /var/lib/dpkg/status
+`;
+  assert.notEqual(shell('installed_codex_is_stale_official "$1" "$2"', noOfficial, "1.0").status, 0);
+  // The installed version has no policy section: reject.
+  const missing = `chatgpt:
+  Installed: 1.0
+  Candidate: 2.0
+  Version table:
+     2.0 500
+${officialLine}
+`;
+  assert.notEqual(shell('installed_codex_is_stale_official "$1" "$2"', missing, "1.0").status, 0);
+  // Official service of the installed version belongs to the primary gate;
+  // the stale helper must never become a bypass for it.
+  const served = `chatgpt:
+  Installed: 1.0
+  Candidate: 1.0
+  Version table:
+ *** 1.0 500
+${officialLine}
+        100 /var/lib/dpkg/status
+`;
+  assert.notEqual(shell('installed_codex_is_stale_official "$1" "$2"', served, "1.0").status, 0);
+  // Degenerate inputs: reject.
+  assert.notEqual(shell('installed_codex_is_stale_official "$1" "$2"', "", "1.0").status, 0);
+  assert.notEqual(shell('installed_codex_is_stale_official "$1" "$2"', "chatgpt:", "").status, 0);
+});
+
 test("window raise is best-effort via wmctrl/xdotool and silent without them", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "dreamskin-raise-"));
   const mkStubTool = async (dir, name, exitCode) => {
