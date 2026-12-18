@@ -1,5 +1,13 @@
 # Windows Changelog
 
+## 1.10.0
+
+- 壁纸独占模式下面板透明度滑杆只作用于输入框、用户消息、摘要与差异 / 资源卡片、侧栏和浮动工具条，不再给整个窗口染色；保存的透明度在重启后保持。
+- 修复 Node 运行时的警告输出在 Windows PowerShell 5.1 下被当成终止错误或混进脚本 JSON 输出的问题；校验与启动的 JSON 通道保持干净。
+- 本版同步发布 Linux 支持（amd64 deb 与 tar.gz，`dreamskin` 终端菜单），与 macOS / Windows 共享同一渲染器与主题合同；安装见 [Linux 安装指南](../docs/install-linux.md)。
+
+完整说明见 [v1.10.0 发布说明](../docs/releases/v1.10.0.md)。
+
 ## 1.9.2
 
 - 管理器跟随 Windows 显示语言，也可在「Language / 语言」手动切换简体中文或英文。
