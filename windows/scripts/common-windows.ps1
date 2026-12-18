@@ -687,24 +687,95 @@ function Get-DreamSkinProcessExecutablePath {
 # Windows PowerShell 5.1 promotes redirected native-command stderr lines to
 # ErrorRecords; while $ErrorActionPreference is 'Stop' the first stderr line
 # becomes a terminating NativeCommandError before the exit code can be read.
-# Run the command with the preference relaxed and report output + exit code.
+# The 5.1 redirection machinery can also wedge forever after the child has
+# already exited (observed as a silent 30s CI hang under PowerShell 5.1), so
+# the child is started through System.Diagnostics.Process instead of PowerShell
+# redirection: both pipes drain concurrently before the exit code is read,
+# stderr never reaches the error pipeline, and Node's UTF-8 output decodes
+# identically on every PowerShell version regardless of the console code page.
+function ConvertTo-DreamSkinNativeQuotedArgument {
+  param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$Value)
+  # Windows setargv quoting so spaces, tabs and quotes survive the single
+  # command line that ProcessStartInfo builds for the child.
+  if ($Value -and $Value.IndexOfAny([char[]]@(' ', [char]9, '"')) -lt 0) { return $Value }
+  $builder = New-Object System.Text.StringBuilder
+  $null = $builder.Append('"')
+  $backslashes = 0
+  foreach ($character in $Value.ToCharArray()) {
+    if ($character -eq '\') { $backslashes++; continue }
+    if ($character -eq '"') {
+      $null = $builder.Append('\', $backslashes * 2 + 1).Append('"')
+    } else {
+      if ($backslashes -gt 0) { $null = $builder.Append('\', $backslashes) }
+      $null = $builder.Append($character)
+    }
+    $backslashes = 0
+  }
+  $null = $builder.Append('\', $backslashes * 2).Append('"')
+  return $builder.ToString()
+}
+
 function Invoke-DreamSkinNative {
   param(
     [Parameter(Mandatory = $true)][string]$FilePath,
     [string[]]$ArgumentList = @(),
-    [switch]$DiscardStderr
+    [switch]$DiscardStderr,
+    [switch]$SeparateStderr
   )
+  if ($DiscardStderr -and $SeparateStderr) {
+    throw 'Choose either discarded or separate native stderr.'
+  }
   $previousPreference = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
+  # PowerShell 7 callers may opt into native exit-code errors. This wrapper
+  # reports the actual exit code instead, without changing the caller's policy.
+  $PSNativeCommandUseErrorActionPreference = $false
   try {
-    if ($DiscardStderr) {
-      $nativeOutput = @(& $FilePath @ArgumentList 2>$null)
-    } else {
-      $nativeOutput = @(& $FilePath @ArgumentList 2>&1)
+    $commandLine = foreach ($argument in $ArgumentList) {
+      ConvertTo-DreamSkinNativeQuotedArgument -Value $argument
     }
-    $exitCode = $LASTEXITCODE
-    $output = @($nativeOutput | ForEach-Object { "$_" })
-    return [pscustomobject]@{ Output = $output; ExitCode = $exitCode }
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $FilePath
+    if ($commandLine) {
+      $startInfo.Arguments = [System.String]::Join(' ', [string[]]$commandLine)
+    }
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $startInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    try {
+      $null = $process.Start()
+      # Start both readers before waiting so neither pipe can fill and block
+      # the child; after WaitForExit the buffered results are already there.
+      $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+      $stderrTask = $process.StandardError.ReadToEndAsync()
+      $process.WaitForExit()
+      $stdoutText = $stdoutTask.Result
+      $stderrText = $stderrTask.Result
+      $exitCode = $process.ExitCode
+    } finally {
+      $process.Dispose()
+    }
+    $output = @()
+    if ($stdoutText.Length -gt 0) {
+      $output = @($stdoutText -split '\r?\n')
+      if ($output.Count -gt 1 -and $output[-1] -eq '') {
+        $output = @($output[0..($output.Count - 2)])
+      }
+    }
+    if (-not ($DiscardStderr -or $SeparateStderr)) {
+      # Merged mode mirrors the old 2>&1 capture: caller-side diagnostics read
+      # these lines only when the exit code already reported a failure.
+      $stderrLines = @($stderrText -split '\r?\n' | Where-Object { $_.Length -gt 0 })
+      $output = @($output + $stderrLines)
+    }
+    $errorOutput = @($stderrText -split '\r?\n' | Where-Object { $_.Length -gt 0 })
+    if ($DiscardStderr) { $errorOutput = @() }
+    return [pscustomobject]@{ Output = $output; ErrorOutput = $errorOutput; ExitCode = $exitCode }
   } finally {
     $ErrorActionPreference = $previousPreference
   }

@@ -660,7 +660,8 @@ function Invoke-DreamSkinNative {
   param(
     [string]$FilePath,
     [object[]]$ArgumentList,
-    [switch]$DiscardStderr
+    [switch]$DiscardStderr,
+    [switch]$SeparateStderr
   )
   $script:communityBaselineVerifyCalls += 1
   $script:communityBaselineVerifyArguments = @($ArgumentList)
@@ -671,7 +672,7 @@ function Invoke-DreamSkinNative {
     $script:communityPaused = $true
   }
   $exitCode = if ($script:communityMode -in @('baseline-renderer-mismatch', 'baseline-bootstrap-no-session')) { 1 } else { 0 }
-  return [pscustomobject]@{ ExitCode = $exitCode; Output = @('{}') }
+  return [pscustomobject]@{ ExitCode = $exitCode; Output = @('{}'); ErrorOutput = @() }
 }
 
 function Set-DreamSkinActiveThemeFromSnapshot {

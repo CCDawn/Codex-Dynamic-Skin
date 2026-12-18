@@ -159,12 +159,13 @@ try {
       param(
         [Parameter(Mandatory = $true)][string]$FilePath,
         [string[]]$ArgumentList = @(),
-        [switch]$DiscardStderr
+        [switch]$DiscardStderr,
+        [switch]$SeparateStderr
       )
       if ($ArgumentList -contains 'process.versions.node') {
-        return [pscustomobject]@{ Output = @('22.23.1'); ExitCode = 0 }
+        return [pscustomobject]@{ Output = @('22.23.1'); ErrorOutput = @(); ExitCode = 0 }
       }
-      return [pscustomobject]@{ Output = @('////'); ExitCode = 0 }
+      return [pscustomobject]@{ Output = @('////'); ErrorOutput = @(); ExitCode = 0 }
     }
     $invalidPathProbeRejected = $false
     try {
@@ -1951,6 +1952,7 @@ try {
   }
   $node = Get-DreamSkinNodeRuntime
   & (Join-Path $PSScriptRoot 'community-theme-link.tests.ps1') -Root $Root
+  & (Join-Path $PSScriptRoot 'native-stderr.tests.ps1') -Root $Root
   & (Join-Path $PSScriptRoot 'theme-zip-import.tests.ps1') -Root $Root
   & (Join-Path $PSScriptRoot 'config-startup-rollback.tests.ps1') -Root $Root
   & (Join-Path $PSScriptRoot 'start-result-contract.tests.ps1') -Root $Root
@@ -2065,7 +2067,7 @@ try {
     (Join-Path $Root 'scripts\injector.mjs'), '--check-payload')
   if ($payloadTest.ExitCode -ne 0) { throw 'Injector self-test failed.' }
   $managedPayloadTest = Invoke-DreamSkinNative -FilePath $node.Path -ArgumentList @(
-    (Join-Path $Root 'scripts\injector.mjs'), '--check-payload', '--theme-dir', $themePaths.Active)
+    (Join-Path $Root 'scripts\injector.mjs'), '--check-payload', '--theme-dir', $themePaths.Active) -SeparateStderr
   if ($managedPayloadTest.ExitCode -ne 0) { throw 'Managed theme payload validation failed.' }
   $managedPayload = ($managedPayloadTest.Output -join "`n") | ConvertFrom-Json
   if (-not $managedPayload.pass -or $managedPayload.hasPalette -or -not $managedPayload.hasColors -or
