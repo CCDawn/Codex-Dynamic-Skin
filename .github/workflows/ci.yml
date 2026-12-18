@@ -271,7 +271,10 @@ jobs:
 
   macos-tests:
     name: macOS repository regressions
-    runs-on: macos-latest
+    # macos-latest is the arm64 image; on 2026-12-18 those runners left jobs
+    # unacquired until GitHub cancelled them. The Intel image of the same macOS
+    # version builds the identical universal DMG.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
