@@ -17,15 +17,15 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/wallpaper-demo.gif" alt="Codex 动态壁纸实拍演示（阳光沙滩动态壁纸）" width="100%">
+  <img src="docs/images/wallpaper-demo.gif" alt="Codex 动态壁纸实拍演示（Wallpaper Engine「House on small island」场景壁纸）" width="100%">
 </p>
 
 <p align="center">
   <a href="https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest"><strong>下载 Windows 安装包</strong></a>
   ·
-  <a href="https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest/download/CodexDreamSkinManager.exe">单文件 EXE</a>
-  ·
   <a href="#macos-安装">macOS 安装</a>
+  ·
+  <a href="#linux-安装">Linux 安装</a>
   ·
   <a href="./docs/showcase.md">查看效果展厅</a>
   ·
@@ -57,40 +57,32 @@
 - **壁纸独占模式（默认）**：只透明化表面露出壁纸，配色、字体、布局 100% 保持 Codex 官方样式；想要完整主题皮肤可切换回 full 模式。未选择壁纸时不画任何示例图，界面保持官方原样。
 - **Codex 内部动态壁纸**：Windows 支持本地 MP4/WebM 静音循环，并能自动搜索本机所有 Steam 库里的 Wallpaper Engine 工坊目录（视频与 Scene 场景一键导入），不是修改桌面壁纸。
 - **社区主题生态**：导入主题 ZIP（manifest + 本机 Safe CSS 校验），托盘内置主题库 Gallery 与在线 Studio 入口；主题 CSS 只作用于注册部件，不能执行任意命令。
-- **紧跟 Codex 更新**：v1.6.0 采用选择器合同引擎（`selectors.json` 三重兜底），已适配到 2026 年 12 月版 Codex——Windows 实测 26.1103 / 26.1106 / 26.1120，Linux 实测 26.1212 / 26.1215（v1.10.1）：CSP 回环放行、直连视频流、无下划线 CSS Module 类名等断点全部打通。
+- **紧跟 Codex 更新**：v1.6.0 采用选择器合同引擎（`selectors.json` 三重兜底），已适配到 2026 年 12 月版 Codex——Windows 实测 26.1103 / 26.1106 / 26.1120，Linux 实测 26.1212 / 26.1215（v1.10.1）；Windows 26.1215 首页另补测了标题栏胶囊与面板透明度。CSP 回环放行、直连视频流、无下划线 CSS Module 类名等断点全部打通。
 - **一键式 Windows 管理器**：浏览、搜索、预览和切换壁纸，调整壁纸浓度与面板透明度，暂停或恢复官方外观；界面按 DPI 自适应缩放。
+- **面板透明度**：界面卡片与面板（输入框、会话卡片、横幅、左侧栏、右侧停靠面板与标题栏胶囊按钮）可单独调节磨玻璃透明度，背景与卡片分开调。
 - **图片变主题**：导入喜欢的 PNG、JPEG 或 WebP，自动适配全窗背景与内容可读性。
 - **可恢复、可审计**：不改官方二进制；随时停止注入并恢复 Codex 官方外观。
-- **Windows + macOS + Linux**：Windows 提供中英文安装向导与自包含 EXE，macOS 提供菜单栏 Studio 与安装脚本，Linux 提供 `.deb` 安装包与便携 tarball，装好后通过终端菜单 `dreamskin` 操作（暂无图形管理器）。
+- **Windows + macOS + Linux**：Windows 提供中英文安装向导（内置运行时），macOS 提供菜单栏 Studio 与 DMG 安装包，Linux 提供 `.deb` 安装包与便携 tarball，装好后通过终端菜单 `dreamskin` 操作（暂无图形管理器）。
 
 ## Windows：30 秒开始
 
-**方式一：安装包（推荐）**
+1. 先从 Microsoft Store 安装官方 ChatGPT / Codex 桌面应用，至少启动一次后退出。
+2. 从 [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest) 下载最新的 `CodexDreamSkin-Setup-vX.Y.Z.exe`。
+3. 双击安装（请先退出 Codex）。向导支持简体中文和英文，按当前用户安装（LocalAppData），无需管理员权限；安装包内置 Node.js 运行时，可选开机自启。
+4. 安装完成后从开始菜单「Codex 动态壁纸」启动，系统托盘会出现主题图标，用它切换壁纸、导入主题 ZIP、暂停或恢复官方外观。
 
-1. 从 [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest) 下载最新的 `CodexDreamSkin-Setup-vX.Y.Z.exe`。
-2. 双击安装。安装向导支持简体中文和英文，按当前用户安装，无需管理员权限。安装包内置 Node.js，可选开机自启。
-3. 从开始菜单「Codex 动态壁纸」启动，或勾选后由开机自启的托盘接管。
+> 首次启用会使用独立的受管 CDP 配置启动 Codex，需要在 Codex 中重新登录一次，之后保持登录。
 
-**方式二：单文件管理器 EXE**
-
-1. 下载 [`CodexDreamSkinManager.exe`](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest/download/CodexDreamSkinManager.exe)。
-2. 双击运行，点击「添加壁纸」导入 PNG、JPEG、WebP、MP4 或 WebM。
-3. 点击「应用到 Codex」。需要时点击「启动 / 重新应用」。
-
-管理器是自包含的单文件程序，内置经过测试的动态壁纸引擎与 Node.js 运行时；最终用户不需要安装 .NET SDK、Node.js 或手动执行 PowerShell。
-
-> 两种方式共用同一套本机数据（主题、图片与受管引擎），可互换或共存。首次启用会使用独立的受管 CDP 配置启动 Codex，需要在 Codex 中重新登录一次，之后保持登录。
-
-> 当前发布版尚未进行代码签名，Windows 可能显示“未知发布者”。请只从本仓库的 [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases) 下载，并使用同页 `.sha256` 文件核对。
+> 当前发布版尚未进行代码签名，Windows 可能显示“未知发布者”。请只从本仓库的 [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases) 下载，并使用同页 [`SHA256SUMS.txt`](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest/download/SHA256SUMS.txt) 核对。遇到 SmartScreen 提示时点「更多信息 → 仍要运行」，不要关闭 Defender 或 SmartScreen。更新是覆盖安装：先退出托盘并关闭 Codex，再运行新的 Setup。完整步骤见 [Windows 安装与更新](./docs/install-windows.md)。
 
 ### 壁纸透出与面板透明度
 
-在 Windows 开发版中，选中壁纸并点击 **调整画面**，预览框会按 Codex 窗口比例展开。默认的 **填满窗口** 模式支持拖动画面和 100%–300% 缩放。选择 **完整显示** 可以保留整个画面，比例不同时会留边。点击 **应用到 Codex** 保存这张壁纸的构图，或按 Esc 放弃修改。
+在 Windows 管理器里，选中壁纸并点击 **调整画面**，预览框会按 Codex 窗口比例展开。默认的 **填满窗口** 模式支持拖动画面和 100%–300% 缩放。选择 **完整显示** 可以保留整个画面，比例不同时会留边。点击 **应用到 Codex** 保存这张壁纸的构图，或按 Esc 放弃修改。
 
 管理器右侧有两个独立的滑杆，一个管背景，一个管卡片：
 
 - **壁纸浓度**：只管背景，也就是壁纸画面本身的浓淡。`100%` 显示原始壁纸/视频画面；数值越低，壁纸越淡、越接近 Codex 原生底色，适合文字看不清的高对比背景。
-- **面板透明度**：只管界面上的卡片与面板——输入框、会话里的卡片（用户消息、改动摘要等）、提示横幅、左侧栏和右侧停靠面板。数值越低卡片越实，越高越透，`100%` 时完全透出壁纸；背景不受它影响。
+- **面板透明度**：只管界面上的卡片与面板——输入框、会话里的卡片（用户消息、改动摘要等）、提示横幅、左侧栏、右侧停靠面板，以及标题栏右侧的胶囊按钮（如「续订」）。数值越低卡片越实，越高越透，`100%` 时完全透出壁纸；背景不受它影响。
 
 <p align="center">
   <img src="docs/images/screenshot-manager.png" alt="Windows 管理器：壁纸库（含 Wallpaper Engine 场景）、预览与壁纸浓度、面板透明度双滑杆" width="100%">
@@ -112,7 +104,7 @@
 
 **前提条件**
 
-- Windows 管理器（安装包或单文件 EXE 均可）。
+- Windows 管理器（通过 Setup 安装包安装）。
 - Steam 与 Wallpaper Engine 已安装，并已在创意工坊订阅并下载壁纸。
 - 想用 Scene 场景壁纸时：Wallpaper Engine 需保持安装（管理器只读取其 assets 目录，不要求它正在运行），并按下文说明手动放置场景渲染器 SceneViewer.exe。
 
@@ -126,7 +118,7 @@
 **视频与场景如何播放**
 
 - **视频（`type: video`）**：直接引用工坊目录里的 MP4/WebM 原文件，不复制、不修改，静音循环播放；超过 1080p 的视频首次应用时用 Windows 自带的转码器在本地转出 1080p 流畅代理，缓存到 `%LOCALAPPDATA%\CodexDreamSkin\media-cache\`，转码失败则回退原视频。单个视频上限 128MB。
-- **场景（`type: scene`）**由独立渲染器 SceneViewer.exe 在本机渲染。当前开发版管理器从 `scene.pkg` 的场景元数据读取画布宽高，让竖屏、方形和超宽壁纸都能保留原始构图。视频流通过带随机令牌的 `127.0.0.1` 地址送入 Codex。应用失败时会尝试使用该场景的静态预览图。
+- **场景（`type: scene`）**由独立渲染器 SceneViewer.exe 在本机渲染。管理器从 `scene.pkg` 的场景元数据读取画布宽高，让竖屏、方形和超宽壁纸都能保留原始构图。视频流通过带随机令牌的 `127.0.0.1` 地址送入 Codex。应用失败时会尝试使用该场景的静态预览图。
 
 两条路径都只发生在本机，全部走 `127.0.0.1`：
 
@@ -156,30 +148,26 @@ SceneViewer 是 GPL-3.0 的独立组件，不随本项目安装包分发，管�
 
 - 仅 Windows 提供，macOS 没有此入口。
 - Web 壁纸与项目脚本不会执行；无声音、无播放列表。
-- 视频上限为 128 MB。开发版以 15 fps 渲染场景，横屏最大 1280×720，竖屏最大 720×1280。缺少可识别画布尺寸的场景沿用 v1.8.8 的 1280×720。
+- 视频上限为 128 MB。场景以 15 fps 渲染，横屏最大 1280×720，竖屏最大 720×1280。缺少可识别画布尺寸的场景沿用 v1.8.8 的 1280×720。
 - 场景兼容性仍在持续验证；远程桌面会话中视频壁纸降级为单帧画面。
 - 暂停皮肤或恢复官方外观会停止场景渲染器；重新启动管理器时会自动恢复当前场景。
 
 ## macOS 安装
 
-在仓库的 [`macos/`](./macos/) 目录双击：
+从 [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest) 下载最新的 `CodexDreamSkin-vX.Y.Z.dmg`（同页 `SHA256SUMS.txt` 可选核对）。系统要求 macOS 13 Ventura 或更新版本。
 
-```text
-Install Codex Dynamic Skin.command
-```
+1. 先安装官方 ChatGPT / Codex 桌面应用，至少启动一次后退出。
+2. 双击 DMG，把 **Codex Dynamic Skin.app** 拖到 **Applications（应用程序）**。
+3. 第一次打开时，如果 macOS 提示应用来自无法验证的开发者，在提示框点「完成」，再到 **系统设置 → 隐私与安全性** 的“安全性”区域点「仍要打开」，输入登录密码确认。
+4. 应用启动后会在用户目录部署或升级主题引擎；若 Codex 正在运行，按提示先退出，再从菜单选择“安装 / 升级引擎”。完成后菜单栏右上角会出现 Dream Skin 图标，用它导入、保存和切换图片主题。
 
-也可在终端执行：
+主题与图片保存在 `~/Library/Application Support/CodexDreamSkinStudio`，引擎位于 `~/.codex/codex-dream-skin-studio`。
 
-```bash
-cd macos
-./scripts/install-dream-skin-macos.sh
-```
-
-安装后通过菜单栏 Studio 导入、保存和切换图片主题。完整说明见 [`macos/README.md`](./macos/README.md)。
+开发者和高级用户仍可在仓库的 [`macos/`](./macos/) 目录双击 `Install Codex Dynamic Skin.command`，或在终端执行 `cd macos && ./scripts/install-dream-skin-macos.sh` 从源码安装。完整说明见 [macOS 安装与更新](./docs/install-macos.md) 与 [`macos/README.md`](./macos/README.md)。
 
 ## Linux 安装
 
-在终端执行（`.deb` 与便携 tarball 任选其一）：
+从 [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest) 下载 `codex-dream-skin_<version>_amd64.deb` 或 `CodexDreamSkin-v<version>-linux-amd64.tar.gz`，然后在终端执行（二者任选其一）：
 
 ```bash
 sudo apt install ./codex-dream-skin_<version>_amd64.deb
@@ -201,7 +189,7 @@ Linux 支持来自上游 PR #410，当前通过终端菜单驱动（暂无图形
 | Wallpaper Engine 目录自动搜索与视频/场景接入 | ✅ | — | — |
 | 社区主题 ZIP（Safe CSS 校验） | ✅ | ✅ | ✅ |
 | 中英双语托盘 / 界面 | ✅ | ✅ | — 终端菜单（菜单文案固定中文；操作提示随 `DREAMSKIN_LANG`/locale 中英切换，默认英文；部分输出固定英文） |
-| 图形化主题管理 | ✅ 安装包 + 独立 EXE | ✅ 菜单栏 Studio | — 终端菜单代替 |
+| 图形化主题管理 | ✅ 安装包（Setup） | ✅ 菜单栏 Studio | — 终端菜单代替 |
 | 壁纸库搜索与预览 | ✅ | ✅ | — |
 | 保存与切换主题 | ✅ | ✅ | ✅ |
 | 壁纸独占模式（界面 100% 官方） | ✅ 默认 | ✅ 默认 | ✅ 默认 |
@@ -215,7 +203,7 @@ Linux 支持来自上游 PR #410，当前通过终端菜单驱动（暂无图形
 
 | Windows / 通用主题 | macOS 暗色主题 |
 |---|---|
-| ![Codex 动态壁纸红白科幻主题](docs/images/screenshot-demo-art.png) | ![Codex 动态壁纸 macOS 暗色主题](docs/images/screenshot-macos-home.png) |
+| ![Codex 动态壁纸 Gothic Void Crusade 完整主题（v1.10.1 实拍）](docs/images/screenshot-gothic-void-crusade.png) | ![Codex 动态壁纸 macOS 暗色主题](docs/images/screenshot-macos-home.png) |
 
 更多实机截图、人物预设与八种概念方向见 [`docs/showcase.md`](./docs/showcase.md)。
 
@@ -269,7 +257,7 @@ bash linux/scripts/dreamskin.sh
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\app\build-manager.ps1
 ```
 
-输出位于 `windows/dist/`。构建会运行 Windows 回归测试、发布自包含 `win-x64` EXE，并执行发布后自检。
+输出位于 `windows/dist/`。构建会运行 Windows 回归测试、发布自包含 `win-x64` EXE，并执行发布后自检。这个单文件管理器仅供开发者本地构建；Release 只分发 Setup 安装包。
 
 ### 测试
 
@@ -300,9 +288,9 @@ v1.1.0 及更早版本依赖旧版 DOM 选择器，在 Codex 26.915 上会失效
 </details>
 
 <details>
-<summary><strong>安装包和单文件 EXE 用哪个？</strong></summary>
+<summary><strong>如何更新到新版本？</strong></summary>
 
-两者功能等价、共用本机数据。安装包提供开始菜单快捷方式、中英文向导和卸载入口，适合长期使用；单文件 EXE 免安装、适合便携场景。已安装上游 Codex Dream Skin v1.5.x 的机器可直接用 v1.6.0 安装包原地升级，旧的英文快捷方式会自动清理。
+从 [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases) 下载新的 `CodexDreamSkin-Setup-vX.Y.Z.exe`，先退出托盘并关闭 Codex，再运行安装器覆盖安装。活动主题、已保存主题、图片和配置都会保留。托盘里的「检查更新」只在点击时访问 GitHub Releases，不会后台下载或静默替换安装包。
 </details>
 
 <details>
@@ -331,9 +319,9 @@ v1.1.0 及更早版本依赖旧版 DOM 选择器，在 Codex 26.915 上会失效
 
 ## 文档
 
-- [Windows 使用说明](./windows/README.md)
-- [macOS 使用说明](./macos/README.md)
-- [Linux 使用说明](./docs/install-linux.md)
+- [Windows 安装与更新](./docs/install-windows.md) · [Windows 使用说明](./windows/README.md)
+- [macOS 安装与更新](./docs/install-macos.md) · [macOS 使用说明](./macos/README.md)
+- [Linux 安装与更新](./docs/install-linux.md)
 - [平台与路径对照](./docs/platforms.md)
 - [效果展厅](./docs/showcase.md)
 - [参考生图提示词](./docs/reference-background-prompt-guide.md)
