@@ -2183,6 +2183,25 @@ html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_FLOATING_D
   background-color: rgb(var(--ds-panel-rgb) / var(--ds-upload-panel-alpha, 1)) !important;
 }
 
+/* Codex 26.1215 adds capsule controls to the titlebar end cluster
+   (data-app-shell-titlebar="true" [data-control-group] — measured live on
+   Windows 26.1215.2850.0: the "显示标签页" icon and the "续订" button; contract
+   anchor titlebar-capsule). The capsule's ::before paints a 96% white
+   gradient pill, which the panel slider never reached, so the button stayed
+   an opaque slab over the wallpaper. Treat the capsule pill like every other
+   leaf panel: wallpaper-only swaps the gradient for the single card material
+   at --ds-card-alpha, full mode uses the themed panel material. The native
+   ring/shadow and the button's own hover/ink paint stay untouched; builds
+   without capsule controls never match this rule. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] __DREAM_SELECTOR_TITLEBAR_CAPSULE__::before {
+  background-image: none !important;
+  background-color: rgb(from var(--color-surface, #ffffff) r g b / var(--ds-card-alpha)) !important;
+}
+html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_TITLEBAR_CAPSULE__::before {
+  background-image: none !important;
+  background-color: rgb(var(--ds-panel-rgb) / var(--ds-upload-panel-alpha, 1)) !important;
+}
+
 /* Conversation cards normally read as cards because their surface token paints
    a tint. With that paint cleared they fall back to a 0.5px ring, which is
    invisible over a wallpaper, so the thread lost every boundary. Draw an

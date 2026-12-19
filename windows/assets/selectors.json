@@ -2,8 +2,13 @@
   "schema": "codex-dream-skin-selectors/1",
   "description": "双端统一选择器契约。scope 与 required 来自双端 DOM 快照实测；shell-main 与 header-tint 另由 2026-07-31 Codex 26.727.40816 真实 macOS renderer 复核。doctor / CI 应逐条 querySelector 并按 tier 判级：L1 缺失=皮肤主行为受损，L2 缺失=精修静默降级。",
   "verifiedAgainst": {
-    "date": "2026-12-16",
+    "date": "2026-12-19",
     "codexVersions": [
+      {
+        "version": "26.1215.2850.0",
+        "platform": "windows",
+        "evidence": "maintainer: 本机 Microsoft Store 版 Codex 26.1215.2850.0 真实首页 renderer loopback CDP 只读 DOM 实测（2026-12-19，壁纸独占模式）：标题栏右侧操作区 header[data-app-shell-titlebar=\"true\"]（内层 data-app-shell-floating-page-actions / --titlebar-end-controls）新增胶囊控件组 div[data-control-group]，旧版不渲染。实测两个胶囊：aria-label「显示标签页」图标（rect≈[2068,45,28,28]）与「续订」按钮（rect≈[2104,43,78,32]）；胶囊的 ::before（content:\"\"、position:absolute、inset:0、z-index:-10、border-radius:9999px）用 linear-gradient(white / 0.96) 画白色药丸底，并保留 1px 环 + 阴影，按钮本体透明底蓝字；面板透明度滑杆与 full 主题材质都够不到它，壁纸独占下始终是 96% 白底。据此新增 titlebar-capsule 锚点（L2 非必需），CSS 经 __DREAM_SELECTOR_TITLEBAR_CAPSULE__::before 在壁纸独占模式换成 --ds-card-alpha 卡片材质、full 模式换成主题面板材质"
+      },
       {
         "version": "26.1212.41730",
         "platform": "linux",
@@ -72,6 +77,7 @@
     ],
     "verdict": "双端运行时继续共用一份 selector/CSS 合同。26.727.40816 起主表面与顶栏的旧语义类改为 CSS Modules，26.803~26.818 又把输入框壳迁到 _ComposerLayoutRoot_，26.1117 则把顶栏降为纯 Tailwind 工具类；合同的做法始终是保留旧锚点、追加稳定属性或模块名前缀，绝不匹配完整 hash。中间一段（26.803~26.924）的证据多来自报告者，维护者缺少对应平台的本机 renderer 复核，不要把它们当成与 26.727/26.1106/26.1117 同等强度的验收。装饰性锚点（header-tint）缺失只允许降级外观，不允许触发拆除；结构判定以 shell-main / left-panel 等 required 锚点为准。Linux 26.1212.41730 实测（2026-12-16）同一合同在 Linux renderer 上 L1 全命中，header-tint 仅经 .draggable 兜底命中；这是该合同首份 Linux 平台实测记录。",
     "gaps": [
+      "Windows 26.1215.2850.0 仅实测首页（标题栏胶囊锚点与面板透明度相关样式）；thread / detail / settings 等其余路由未在该版本逐条复测",
       "Windows 26.1117.4957.0 仅复核了顶栏锚点（h-toolbar/draggable、旧三段兜底失配）与 app-shell 属性族仍在；composer / 主表面等其余锚点未在该版本逐条实测",
       "#376：26.814.5517.0 上 Codex 设置→外观切换深浅色后主题混色，settings/appearance 路径的锚点行为未验证",
       "#371：Windows 顶部与底部区域配色与主区不一致，尚未确认是 header-tint 未命中还是原生层未被覆盖（26.1117 实测旧兜底全部失配，证实 header-tint 确曾未命中）",
@@ -112,6 +118,7 @@
     { "key": "markdown", "selector": ":is([class*=\"_markdown\"], [class*=\"MarkdownRoot\"])", "tier": "L2", "scope": "thread", "required": false, "notes": "会话内容块，单页可达 100+ 个，样式规则注意性能。Linux 26.1212.41730 实测（2026-12-16）：模块类名族已无下划线，会话内容块为 MarkdownRoot-<hash>（[class*=\"_markdown\"] 0 命中、[class*=\"markdown\"] 大小写不合），故追加 MarkdownRoot 备选；旧版 _markdown 形式保留兼容" },
     { "key": "thread-surface", "selector": ".thread-scroll-container", "tier": "L2", "scope": "thread", "required": false, "notes": "会话滚动表面；双端活动会话快照均存在" },
     { "key": "floating-dock", "selector": "[class*=\"app-shell-panel-background\"]", "tier": "L2", "scope": "thread", "required": false, "notes": "26.1117 新增的右侧浮动停靠（侧边对话）面板容器，用户开启侧边对话时才出现。稳定锚点是外壳自带 panel-background 令牌的 Tailwind 任意值类 bg-[var(--app-shell-panel-background,var(--color-surface))]——app-shell 自定义属性族跨版本稳定、非 CSS Module hash；旧版 Codex 不渲染该类，选择器自然不命中，也不会与 bg-surface 令牌族的元素重叠。required=false：面板缺失只降级诊断，不影响结构判定。CSS 经 __DREAM_SELECTOR_FLOATING_DOCK__ 消费同一锚点：壁纸独占模式清除其原生不透明底色（v1.8.8 实测根因，唯一漏网的停靠面板绘制层），full 模式经同一令牌上主题面板材质" },
+    { "key": "titlebar-capsule", "selector": "[data-app-shell-titlebar=\"true\"] [data-control-group]", "tier": "L2", "scope": "all", "required": false, "notes": "26.1215 在标题栏右侧操作区新增的胶囊控件组（「显示标签页」图标、续订按钮；旧版不渲染）。稳定锚点是外壳语义属性 data-control-group + data-app-shell-titlebar=\"true\"，不匹配 capsule-uG_Zor 这类 CSS Module hash。胶囊 ::before 画 96% 白色药丸底，面板透明度滑杆与 full 主题材质够不到它；CSS 经 __DREAM_SELECTOR_TITLEBAR_CAPSULE__::before 在壁纸独占模式换 --ds-card-alpha 卡片材质、full 模式换主题面板材质。可选锚点：缺失只降级诊断，不影响结构判定" },
     { "key": "message", "selector": ":is([data-message-author-role], [data-local-conversation-user-anchor], [data-local-conversation-final-assistant])", "tier": "L2", "scope": "thread", "required": false, "notes": "用户与助手消息的稳定语义边界；兼容旧版 role 属性和 Codex 26.727+ 语义属性。当前全宽 user anchor 在运行时优先映射到内部自适应圆角气泡，找不到气泡时保留旧版 anchor fallback" },
     { "key": "settings-panel", "selector": "[data-settings-panel-slug=\"general-settings\"]", "tier": "L2", "scope": "settings", "required": false, "notes": "Codex 26.727 设置页稳定导航锚点；设置页可先落在 General，不再保证 appearance-theme 或 theme-preview 存在" },
     { "key": "appearance-radio", "selector": "input[name=\"appearance-theme\"]", "tier": "L2", "scope": "settings", "required": false, "notes": "旧版外观三选一；新设置页可能仅有 settings-panel" },
