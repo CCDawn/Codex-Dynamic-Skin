@@ -17,15 +17,15 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/wallpaper-demo.gif" alt="Codex Dynamic Wallpaper live demo (sunny beach live wallpaper)" width="100%">
+  <img src="docs/images/wallpaper-demo.gif" alt="Codex Dynamic Wallpaper live demo (Wallpaper Engine scene wallpaper &quot;House on small island&quot;)" width="100%">
 </p>
 
 <p align="center">
   <a href="https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest"><strong>Download Windows Setup</strong></a>
   ·
-  <a href="https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest/download/CodexDreamSkinManager.exe">Single-file EXE</a>
-  ·
   <a href="#macos-installation">Install on macOS</a>
+  ·
+  <a href="#linux-installation">Install on Linux</a>
   ·
   <a href="./docs/showcase.en.md">View showcase</a>
   ·
@@ -57,41 +57,32 @@
 - **Wallpaper-only mode (default)** — Only surfaces are made transparent to show the wallpaper through; colors, fonts, and layout stay 100% official Codex. Switch back to full mode whenever you want the complete themed skin. When no wallpaper is selected, no sample artwork is drawn and the UI keeps its official look.
 - **Live wallpapers inside Codex** — Windows supports muted, looping local MP4/WebM backgrounds and automatically discovers your Steam libraries to scan Wallpaper Engine Workshop directories (import video and Scene wallpapers in one click). It does not change your desktop wallpaper.
 - **Community themes** — Import theme ZIPs (manifest + local Safe CSS validation); the tray includes Gallery and Online Studio entries. Theme CSS only affects registered parts and can never execute commands.
-- **Tracks Codex updates** — v1.6.0 ships the selector-contract engine (`selectors.json` with triple fallbacks) and is adapted to the December 2026 Codex releases — verified on Windows with 26.1103 / 26.1106 / 26.1120 and on Linux with 26.1212 / 26.1215 (v1.10.1): the CSP loopback allowance, direct video streaming, and no-underline CSS Module class-name breakpoints are all cleared.
+- **Tracks Codex updates** — v1.6.0 ships the selector-contract engine (`selectors.json` with triple fallbacks) and is adapted to the December 2026 Codex releases — verified on Windows with 26.1103 / 26.1106 / 26.1120 and on Linux with 26.1212 / 26.1215 (v1.10.1); on Windows 26.1215 the home screen was additionally checked for the titlebar capsules and panel transparency. The CSP loopback allowance, direct video streaming, and no-underline CSS Module class-name breakpoints are all cleared.
 - **One Windows manager** — Browse, search, preview, and switch wallpapers; adjust wallpaper reveal and panel transparency; pause the skin or restore the stock appearance. The UI scales with your DPI.
-- **Panel transparency** — Frosted-glass transparency for the UI's cards and panels (composer, conversation cards, banners, sidebar, dock) is independently adjustable, so cards and background can be tuned separately.
+- **Panel transparency** — Frosted-glass transparency for the UI's cards and panels (composer, conversation cards, banners, sidebar, dock, and the titlebar capsule buttons such as **续订**) is independently adjustable, so cards and background can be tuned separately.
 - **Turn images into themes** — Import PNG, JPEG, or WebP artwork and keep full-window composition readable.
 - **Reversible and auditable** — No official binary patching. Stop injection and return to the stock Codex appearance at any time.
-- **Windows, macOS, and Linux** — Windows ships a localized Setup installer plus a self-contained EXE; macOS ships a menu-bar Studio and installation scripts; Linux ships a `.deb` package and a portable tarball, managed through the `dreamskin` terminal menu after install (no graphical manager yet).
+- **Windows, macOS, and Linux** — Windows ships a localized Setup installer (runtime bundled); macOS ships a menu-bar Studio and a DMG installer; Linux ships a `.deb` package and a portable tarball, managed through the `dreamskin` terminal menu after install (no graphical manager yet).
 
 ## Windows: start in 30 seconds
 
-**Option 1: Setup installer (recommended)**
+1. Install the official ChatGPT / Codex desktop app from the Microsoft Store first, launch it once, and quit it.
+2. Download the latest `CodexDreamSkin-Setup-vX.Y.Z.exe` from [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest).
+3. Run the installer (quit Codex first). The wizard speaks Simplified Chinese and English; it installs per user into LocalAppData, needs no administrator rights, bundles the Node.js runtime, and offers optional launch-at-sign-in.
+4. After installation, start **Codex 动态壁纸** from the Start Menu. The system-tray icon lets you switch wallpapers, import theme ZIPs, and pause or restore the stock appearance.
 
-1. Download the latest `CodexDreamSkin-Setup-vX.Y.Z.exe` from [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest).
-2. Run it: per-user install, no administrator rights required, Node.js runtime bundled, optional launch-at-sign-in.
-3. Start from the Start Menu entry **Codex 动态壁纸**, or let the autostart tray handle it.
+> The first start launches Codex with a separate managed CDP profile; sign in to Codex once, and the login is retained afterwards.
 
-**Option 2: single-file manager EXE**
-
-1. Download [`CodexDreamSkinManager.exe`](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest/download/CodexDreamSkinManager.exe).
-2. Run it and choose **添加壁纸** to import a PNG, JPEG, WebP, MP4, or WebM wallpaper.
-3. Click **应用到 Codex**. Use **启动 / 重新应用** if Codex needs the skin reapplied.
-
-The manager is a self-contained single-file app with the tested wallpaper engine and Node.js runtime embedded. End users do not need the .NET SDK, Node.js, or manual PowerShell commands.
-
-> Both options share the same local data (themes, images, managed engine) and can be used interchangeably. The first start uses a separate managed CDP profile; sign in to Codex once, and the login is retained afterwards.
-
-> Releases are currently unsigned, so Windows may show an unknown-publisher prompt. Download only from this repository's [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases) page and verify the companion `.sha256` file.
+> Releases are currently unsigned, so Windows may show an unknown-publisher prompt. Download only from this repository's [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases) page and verify against the [`SHA256SUMS.txt`](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest/download/SHA256SUMS.txt) on the same page. If SmartScreen appears, choose **更多信息 → 仍要运行** (More info → Run anyway); do not disable Defender or SmartScreen. Updates are in-place: exit the tray app, close Codex, and run the new Setup. See [Windows install and update](./docs/install-windows.md) for the full steps.
 
 ### Wallpaper reveal and panel transparency
 
-In the Windows development build, select a wallpaper and choose **调整画面** (Adjust picture) to expand its preview to the aspect ratio of your Codex window. The default **填满窗口** mode fills the window and lets you drag and zoom from 100% to 300%. Choose **完整显示** to keep the entire frame, with margins when needed. **应用到 Codex** applies and saves this wallpaper’s framing. Esc discards the draft.
+In the Windows manager, select a wallpaper and choose **调整画面** (Adjust picture) to expand its preview to the aspect ratio of your Codex window. The default **填满窗口** mode fills the window and lets you drag and zoom from 100% to 300%. Choose **完整显示** to keep the entire frame, with margins when needed. **应用到 Codex** applies and saves this wallpaper’s framing. Esc discards the draft.
 
 The manager provides two independent sliders on the right — one for the background, one for the cards:
 
 - **Wallpaper reveal** controls only the background: how strong the wallpaper itself is. `100%` shows the original wallpaper/video; lower values fade it toward Codex's native base color, which suits high-contrast backgrounds where text is hard to read.
-- **Panel transparency** controls only the cards and panels in the UI — the composer, conversation cards (user messages, change summaries, and so on), prompt banners, the left sidebar, and the right-side dock. Lower values make them more solid, higher values more transparent; at `100%` they show the wallpaper through entirely. The background is not affected by it.
+- **Panel transparency** controls only the cards and panels in the UI — the composer, conversation cards (user messages, change summaries, and so on), prompt banners, the left sidebar, the right-side dock, and the titlebar capsule buttons (such as **续订**). Lower values make them more solid, higher values more transparent; at `100%` they show the wallpaper through entirely. The background is not affected by it.
 
 <p align="center">
   <img src="docs/images/screenshot-manager.png" alt="Windows manager: wallpaper library (with Wallpaper Engine scenes), preview, and the two sliders for wallpaper reveal and panel transparency" width="100%">
@@ -113,7 +104,7 @@ Already subscribed to Wallpaper Engine? The manager **automatically searches you
 
 **Prerequisites**
 
-- The Windows manager (Setup installer or single-file EXE).
+- The Windows manager (installed via the Setup installer).
 - Steam and Wallpaper Engine installed, with wallpapers subscribed and downloaded in the Steam Workshop.
 - For Scene wallpapers: Wallpaper Engine must stay installed (the manager only reads its assets folder; it does not need to be running), and you must place the scene renderer SceneViewer.exe yourself as described below.
 
@@ -127,7 +118,7 @@ Already subscribed to Wallpaper Engine? The manager **automatically searches you
 **How videos and scenes play**
 
 - **Video (`type: video`)**: the workshop MP4/WebM file is referenced in place — never copied or modified — and plays as a muted loop. Above 1080p, the first apply transcodes a smooth local 1080p proxy with Windows' built-in transcoder and caches it in `%LOCALAPPDATA%\CodexDreamSkin\media-cache\`; if transcoding fails, the original video is used. One video is capped at 128 MB.
-- **Scene (`type: scene`)** projects render locally in the separate SceneViewer.exe process. The development build reads the canvas dimensions from the scene metadata in `scene.pkg` to preserve portrait, square and ultrawide compositions. Codex receives the stream over a token-protected loopback address on `127.0.0.1`. If the stream fails, the manager tries the scene's static preview.
+- **Scene (`type: scene`)** projects render locally in the separate SceneViewer.exe process. The manager reads the canvas dimensions from the scene metadata in `scene.pkg` to preserve portrait, square and ultrawide compositions. Codex receives the stream over a token-protected loopback address on `127.0.0.1`. If the stream fails, the manager tries the scene's static preview.
 
 Both paths stay entirely on your machine, over `127.0.0.1` only:
 
@@ -157,30 +148,26 @@ The manager looks it up in this order: the path in the `CODEX_DREAM_SKIN_SCENE_V
 
 - Windows only; there is no such entry on macOS.
 - Web wallpapers and project scripts are never executed; no audio, no playlists.
-- Videos are capped at 128 MB. The development build renders scenes at 15 fps, up to 1280×720 in landscape or 720×1280 in portrait. Scenes with unknown dimensions use the v1.8.8 default of 1280×720.
+- Videos are capped at 128 MB. Scenes render at 15 fps, up to 1280×720 in landscape or 720×1280 in portrait. Scenes with unknown dimensions use the v1.8.8 default of 1280×720.
 - Scene compatibility is still being verified; in remote-desktop sessions video wallpapers degrade to a single poster frame.
 - Pausing the skin or restoring the stock appearance stops the scene renderer; restarting the manager restores the current scene automatically.
 
 ## macOS installation
 
-Open [`macos/`](./macos/) and double-click:
+Download the latest `CodexDreamSkin-vX.Y.Z.dmg` from [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest) (`SHA256SUMS.txt` on the same page is the optional checksum file). Requires macOS 13 Ventura or later.
 
-```text
-Install Codex Dynamic Skin.command
-```
+1. Install the official ChatGPT / Codex desktop app first, launch it once, and quit it.
+2. Open the DMG and drag **Codex Dynamic Skin.app** into **Applications**.
+3. On first launch, if macOS says the app is from an unidentified developer, click Done in the dialog, then open **System Settings → Privacy & Security** and click **仍要打开** (Open Anyway) in the Security section; confirm with your login password.
+4. The app deploys or upgrades the theme engine in your home folder. If Codex is running, quit it when prompted and choose “安装 / 升级引擎” from the menu. A Dream Skin icon then appears in the menu bar for importing, saving, and switching image themes.
 
-Or run:
+Themes and images live in `~/Library/Application Support/CodexDreamSkinStudio`; the engine lives in `~/.codex/codex-dream-skin-studio`.
 
-```bash
-cd macos
-./scripts/install-dream-skin-macos.sh
-```
-
-Use the menu-bar Studio to import, save, and switch image themes. See [`macos/README.md`](./macos/README.md) for the full guide.
+Developers can still install from source by double-clicking `Install Codex Dynamic Skin.command` in [`macos/`](./macos/) or running `cd macos && ./scripts/install-dream-skin-macos.sh`. See [macOS install and update](./docs/install-macos.md) and [`macos/README.md`](./macos/README.md) for the full guide.
 
 ## Linux installation
 
-Run one of the following in a terminal (`.deb` or portable tarball):
+Download `codex-dream-skin_<version>_amd64.deb` or `CodexDreamSkin-v<version>-linux-amd64.tar.gz` from [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest), then run one of the following in a terminal:
 
 ```bash
 sudo apt install ./codex-dream-skin_<version>_amd64.deb
@@ -204,7 +191,7 @@ terminal menu (no graphical tray yet).
 | Wallpaper Engine auto-discovery (video & scene) | ✅ | — | — |
 | Community theme ZIPs (Safe CSS) | ✅ | ✅ | ✅ |
 | Bilingual tray / UI (EN / 中文) | ✅ | ✅ | — terminal menu (menu text is fixed Chinese; operation messages switch EN/中文 via `DREAMSKIN_LANG`/locale, English by default; some output is fixed English) |
-| Graphical theme manager | ✅ Setup + standalone EXE | ✅ Menu-bar Studio | — terminal menu instead |
+| Graphical theme manager | ✅ Setup installer | ✅ Menu-bar Studio | — terminal menu instead |
 | Wallpaper search and preview | ✅ | ✅ | — |
 | Save and switch themes | ✅ | ✅ | ✅ |
 | Wallpaper-only mode (100% official UI) | ✅ default | ✅ default | ✅ default |
@@ -218,7 +205,7 @@ terminal menu (no graphical tray yet).
 
 | Windows / shared theme | macOS dark theme |
 |---|---|
-| ![Codex 动态壁纸 red-white sci-fi theme](docs/images/screenshot-demo-art.png) | ![Codex 动态壁纸 macOS dark theme](docs/images/screenshot-macos-home.png) |
+| ![Codex 动态壁纸 Gothic Void Crusade full theme (captured on v1.10.1)](docs/images/screenshot-gothic-void-crusade.png) | ![Codex 动态壁纸 macOS dark theme](docs/images/screenshot-macos-home.png) |
 
 See [`docs/showcase.en.md`](./docs/showcase.en.md) for more real screenshots, the character preset, and eight concept directions.
 
@@ -272,7 +259,7 @@ Requires the .NET 8 SDK and Node.js 22+:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\app\build-manager.ps1
 ```
 
-Output is written to `windows/dist/`. The build runs the Windows regression suite, publishes a self-contained `win-x64` EXE, and executes a post-publish self-test.
+Output is written to `windows/dist/`. The build runs the Windows regression suite, publishes a self-contained `win-x64` EXE, and executes a post-publish self-test. This single-file manager is a local developer build; Releases only distribute the Setup installer.
 
 ### Tests
 
@@ -303,9 +290,9 @@ v1.1.0 and earlier relied on legacy DOM selectors and fail on Codex 26.915. Upgr
 </details>
 
 <details>
-<summary><strong>Setup installer or single-file EXE?</strong></summary>
+<summary><strong>How do I update to a new version?</strong></summary>
 
-They are feature-equivalent and share local data. The Setup installer adds Start Menu shortcuts, an English and Simplified Chinese wizard, and an uninstall entry for long-term use; the single-file EXE is install-free and portable. Machines running upstream Codex Dream Skin v1.5.x can upgrade in place with the v1.6.0 Setup; the legacy English shortcuts are cleaned up automatically.
+Download the new `CodexDreamSkin-Setup-vX.Y.Z.exe` from [Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases), exit the tray app, close Codex, and run the installer over the existing install. The active theme, saved themes, images, and settings are kept. The tray's “检查更新” entry only contacts GitHub Releases when you click it; it never downloads or replaces installers in the background.
 </details>
 
 <details>
@@ -334,9 +321,9 @@ No. Wallpapers and themes stay local, and injection uses only a loopback connect
 
 ## Documentation
 
-- [Windows guide](./windows/README.en.md)
-- [macOS guide](./macos/README.md)
-- [Linux guide](./docs/install-linux.md)
+- [Windows install and update](./docs/install-windows.md) · [Windows guide](./windows/README.en.md)
+- [macOS install and update](./docs/install-macos.md) · [macOS guide](./macos/README.md)
+- [Linux install and update](./docs/install-linux.md)
 - [Platform and path map](./docs/platforms.md)
 - [Showcase](./docs/showcase.en.md)
 - [Reference image-generation prompts](./docs/reference-background-prompt-guide.en.md)
