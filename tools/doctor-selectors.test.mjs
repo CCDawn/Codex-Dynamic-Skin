@@ -69,6 +69,25 @@ assert.equal(
   "L2",
   "floating-dock degrades silently; it must stay a non-required L2 anchor.",
 );
+// 26.1215: the titlebar end-cluster capsule buttons (显示标签页 / 续订) paint a
+// 96% white pill through ::before; the anchor must stay hash-free and optional.
+assert.equal(
+  selectorFor("titlebar-capsule"),
+  '[data-app-shell-titlebar="true"] [data-control-group]',
+  "The titlebar capsule contract must match the shell's own titlebar + control-group markers.",
+);
+assert.doesNotMatch(selectorFor("titlebar-capsule"), /_[A-Za-z]+_[a-z0-9]{4,}/,
+  "The titlebar capsule anchor must not match a CSS module hash.");
+assert.equal(
+  contract.selectors.find((entry) => entry.key === "titlebar-capsule")?.required,
+  false,
+  "titlebar-capsule is optional (older builds render no titlebar capsules); it must never gate structurePass.",
+);
+assert.equal(
+  contract.selectors.find((entry) => entry.key === "titlebar-capsule")?.tier,
+  "L2",
+  "titlebar-capsule degrades silently; it must stay a non-required L2 anchor.",
+);
 assert.equal(
   selectorFor("settings-panel"),
   '[data-settings-panel-slug="general-settings"]',

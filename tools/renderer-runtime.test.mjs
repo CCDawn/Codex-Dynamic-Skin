@@ -804,6 +804,7 @@ export async function runRendererRuntimeTest(assetRoot) {
   const leftPanel = '(?:__DREAM_SELECTOR_LEFT_PANEL__|aside\\.app-shell-left-panel)';
   const composerChrome = '(?:__DREAM_SELECTOR_COMPOSER_CHROME__|:is\\(\\.composer-surface-chrome, \\[class\\*="ComposerLayoutRoot"\\], \\[data-composer-surface-variant\\]\\[data-composer-radius-variant\\]\\))';
   const floatingDock = '(?:__DREAM_SELECTOR_FLOATING_DOCK__|\\[class\\*="app-shell-panel-background"\\])';
+  const titlebarCapsule = '(?:__DREAM_SELECTOR_TITLEBAR_CAPSULE__|\\[data-app-shell-titlebar="true"\\] \\[data-control-group\\])';
   const threadFade = 'div[aria-hidden="true"].pointer-events-none.absolute.inset-x-0.top-0.z-20[class*="bg-[image:var(--app-shell-content-fade,"]:empty';
   assert.ok(
     css.replace(/\s+/g, " ").includes(
@@ -852,6 +853,12 @@ export async function runRendererRuntimeTest(assetRoot) {
     // catch-all.
     new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] ${floatingDock}:not\\(\\[role="dialog"\\]\\):not\\(\\[role="menu"\\]\\):not\\(\\[role="listbox"\\]\\):not\\(button\\):not\\(a\\):not\\(input\\):not\\(textarea\\):not\\(select\\) \\{\\s*background-color: ${cardMaterial};\\s*\\}`),
     new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="full"\\] ${floatingDock}:not\\(\\[role="dialog"\\]\\):not\\(\\[role="menu"\\]\\):not\\(\\[role="listbox"\\]\\):not\\(button\\):not\\(a\\):not\\(input\\):not\\(textarea\\):not\\(select\\) \\{\\s*background-color: rgb\\(var\\(--ds-panel-rgb\\) / var\\(--ds-upload-panel-alpha, 1\\)\\) !important;\\s*\\}`),
+    // Codex 26.1215's titlebar end-cluster capsule buttons (显示标签页 / 续订)
+    // paint a 96% white gradient pill on ::before, outside the panel slider's
+    // reach. The pill now carries the same material as every other leaf panel:
+    // card alpha in wallpaper-only, themed panel material in full mode.
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] ${titlebarCapsule}::before \\{\\s*background-image: none !important;\\s*background-color: ${cardMaterial};\\s*\\}`),
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="full"\\] ${titlebarCapsule}::before \\{\\s*background-image: none !important;\\s*background-color: rgb\\(var\\(--ds-panel-rgb\\) / var\\(--ds-upload-panel-alpha, 1\\)\\) !important;\\s*\\}`),
     // Static wallpapers have no media element, so --dream-wallpaper-reveal had
     // no consumer once the window stopped carrying a panel tint. The veil
     // covers the body art with the native base surface as the reveal drops;
