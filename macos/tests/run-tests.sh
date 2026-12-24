@@ -374,7 +374,6 @@ STANDALONE_DOCS="$TMP/standalone-source-docs"
   '- `presets/preset-arina-hashimoto/background.jpg`' \
   '- `../windows/assets/dream-reference.jpg`' \
   '- `../docs/images/presets/arina-hashimoto-source.png`' \
-  "They are included at the maintainer's direction as a local theme preset, source archive, and real runtime previews." \
   > "$STANDALONE_ROOT/NOTICE.md"
 "$ROOT/scripts/prepare-standalone-docs.sh" "$STANDALONE_ROOT" "$STANDALONE_DOCS"
 /usr/bin/grep -F -q 'presets/preset-arina-hashimoto/' \
@@ -390,6 +389,13 @@ STANDALONE_DOCS="$TMP/standalone-source-docs"
   "$STANDALONE_ROOT/NOTICE.md"
 /usr/bin/grep -F -q 'not included in this macOS archive' \
   "$STANDALONE_ROOT/NOTICE.md"
+
+# The current notice no longer lists a legacy Windows-only image.
+CURRENT_ARCHIVE="$TMP/standalone-current"
+/bin/mkdir -p "$CURRENT_ARCHIVE"
+/bin/cp "$ROOT/NOTICE.md" "$CURRENT_ARCHIVE/NOTICE.md"
+"$ROOT/scripts/prepare-standalone-docs.sh" "$CURRENT_ARCHIVE" "$STANDALONE_DOCS"
+[ ! -e "$CURRENT_ARCHIVE/docs/images/presets/arina-hashimoto-source.png" ]
 
 # A standalone studio can build another archive from its already-rewritten
 # docs. Source discovery must stay inside that studio and URL rewriting must

@@ -11,8 +11,13 @@
   <ItemGroup>
     <Compile Include="../../shared/ManagerLanguage.cs" Link="ManagerLanguage.cs" />
     <Compile Include="../CodexDreamSkin.Manager/GlobalUsings.cs" Link="GlobalUsings.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/ManagerUiStyle.cs" Link="ManagerUiStyle.cs" />
     <Compile Include="../CodexDreamSkin.Manager/ManagerLayout.cs" Link="ManagerLayout.cs" />
     <Compile Include="../CodexDreamSkin.Manager/Models.cs" Link="Models.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/PerformanceMode.cs" Link="PerformanceMode.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/SceneExitCoordinator.cs" Link="SceneExitCoordinator.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/SceneExitPauseStore.cs" Link="SceneExitPauseStore.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/SceneExitPolicy.cs" Link="SceneExitPolicy.cs" />
     <Compile Include="../CodexDreamSkin.Manager/ScenePreview.cs" Link="ScenePreview.cs" />
     <Compile Include="../CodexDreamSkin.Manager/ScenePreviewStream.cs" Link="ScenePreviewStream.cs" />
     <Compile Include="../CodexDreamSkin.Manager/SceneStreamHost.cs" Link="SceneStreamHost.cs" />

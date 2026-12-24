@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "gallery-cyan",
+  "name": "青蓝虚拟歌姬 · Azure Diva",
+  "tagline": "薄荷青节拍，把今天唱成舞台。",
+  "image": "background.png",
+  "appearance": "auto",
+  "ui": "full",
+  "art": {
+    "focusX": 0.75,
+    "focusY": 0.45,
+    "safeArea": "left",
+    "taskMode": "ambient"
+  }
+}

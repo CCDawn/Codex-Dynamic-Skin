@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "gallery-violet",
+  "name": "紫夜星光 · Violet Starlight",
+  "tagline": "星云与蝶翼，陪你进入深夜心流。",
+  "image": "background.png",
+  "appearance": "auto",
+  "ui": "full",
+  "art": {
+    "focusX": 0.75,
+    "focusY": 0.45,
+    "safeArea": "left",
+    "taskMode": "ambient"
+  }
+}

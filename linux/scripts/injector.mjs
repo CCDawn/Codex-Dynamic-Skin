@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import { readAnimationSettings, DEFAULT_ANIMATION_SETTINGS } from "./animation-settings.mjs";
-import { constants as fsConstants, watch as watchFs } from "node:fs";
+import { constants as fsConstants, mkdirSync, watch as watchFs } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,9 +13,19 @@ import {
 import { decodeAndValidateSafeCss } from "../assets/safe-css-validator.mjs";
 import {
   normalizeWallpaperFraming,
+  readPerformanceMode,
   readThemeTransparency,
   themePreferencesPath,
 } from "../assets/theme-preferences.mjs";
+import {
+  normalizeAuthoredWallpaperOpacity,
+  readWallpaperOpacityPreference,
+} from "./wallpaper-opacity.mjs";
+import {
+  DEFAULT_PERFORMANCE_MODE,
+  PERFORMANCE_MODE_FILENAME,
+  normalizePerformanceMode,
+} from "./performance-mode.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const here = path.dirname(scriptPath);
@@ -46,7 +56,7 @@ const stableTestidLiteral = (testid) => {
   }
   return JSON.stringify(`[data-testid="${testid}"]`);
 };
-const SKIN_VERSION = "1.10.2";
+const SKIN_VERSION = "1.11.0";
 // .github/workflows/ci.yml's version-consistency check greps this file for a
 // literal `const SKIN_VERSION = "...";` line, so the export stays a separate
 // statement rather than an inline `export const`.
@@ -738,6 +748,7 @@ export async function loadTheme(themeDir, preferenceOptions = {}) {
     safeArea: choice(rawArt.safeArea, "art.safeArea", ["auto", "left", "right", "center", "none"]),
     taskMode: choice(rawArt.taskMode, "art.taskMode", ["auto", "ambient", "banner", "full", "off"]),
   };
+  const authoredWallpaperOpacity = normalizeAuthoredWallpaperOpacity(raw, configPath);
   const theme = {
     schemaVersion: 1,
     id: normalizeThemeText(raw.id, "custom", 80, "id", configPath),
@@ -768,11 +779,32 @@ export async function loadTheme(themeDir, preferenceOptions = {}) {
   // Local manager preferences (per-theme transparency) ride on the same
   // XDG-scoped state root the shell layer uses; a missing file keeps the
   // theme's own defaults. Matches the macOS injector's behavior.
-  const userTransparency = await readThemeTransparency(theme.id, {
-    preferencesPath: themePreferencesPath("linux"),
-    ...preferenceOptions,
-  });
+  const preferencesPath = preferenceOptions.preferencesPath ?? themePreferencesPath("linux");
+  const preferenceLookupOptions = { preferencesPath, ...preferenceOptions };
+  const userTransparency = await readThemeTransparency(theme.id, preferenceLookupOptions);
   if (userTransparency !== undefined) theme.userTransparency = userTransparency;
+  // Global, local-only rendering budget. A corrupt or absent file preserves
+  // the full-motion default; animation.power and every other user setting
+  // stay untouched and are never derived from this preference.
+  try {
+    theme.performanceMode = normalizePerformanceMode(
+      await readPerformanceMode({ preferencesPath }),
+    );
+  } catch {
+    theme.performanceMode = DEFAULT_PERFORMANCE_MODE;
+    console.error("[dream-skin] Local performance mode unavailable or invalid; using smooth mode.");
+  }
+  // Image wallpapers only: the local per-theme opacity overrides the authored
+  // media.opacity, and only the validated 0..1 number reaches the renderer.
+  // Video/stream fields from an imported theme.json are never copied here.
+  const userWallpaperOpacity = await readWallpaperOpacityPreference(
+    theme.id,
+    preferenceLookupOptions,
+  );
+  theme.media = {
+    type: "image",
+    opacity: userWallpaperOpacity ?? authoredWallpaperOpacity,
+  };
   theme.appearance = appearance ?? "none";
   theme.ui = ui;
   if (Object.values(art).some((value) => value !== undefined)) {
@@ -881,11 +913,12 @@ export async function loadPayload(themeDir, animationSettingsPath = null, prefer
   const mime = extension === ".jpg" || extension === ".jpeg" ? "image/jpeg"
     : extension === ".webp" ? "image/webp" : "image/png";
   const artDataUrl = `data:${mime};base64,${art.toString("base64")}`;
-  const revision = createHash("sha256")
-    .update(SKIN_VERSION)
-    .update(combinedCss)
-    .update(template)
-    .update(JSON.stringify(theme))
+  const base = createHash("sha256").update(SKIN_VERSION).update(combinedCss).update(template);
+  // A live opacity edit must not reinstall the image or reset a running animation.
+  const opacityBase = base.copy().update(JSON.stringify({
+    ...theme, media: { ...theme.media, opacity: undefined },
+  })).digest("hex");
+  const revision = base.update(JSON.stringify(theme))
     .digest("hex")
     .slice(0, 20);
   // Every replacement value must be supplied as a function. A plain string
@@ -904,6 +937,7 @@ export async function loadPayload(themeDir, animationSettingsPath = null, prefer
     imageBytes: art.length,
     payload,
     revision,
+    opacityBase,
     safeCssStatus,
     theme,
     timings: {
@@ -1603,8 +1637,13 @@ export function watchPayloadSources(themeDir, onDirty, animationSettingsPath = n
           (!name || name === "dream-skin.css" || name === "renderer-inject.js");
         if (kind === "static" && !staticChanged) return;
         if (kind === "animation" && name && name !== path.basename(animationSettingsPath)) return;
-        if (kind === "preferences" && name && name !== "theme-preferences.json") return;
-        onDirty({ staticChanged, animationChanged: kind === "animation" });
+        if (kind === "preferences" && name
+          && name !== "theme-preferences.json" && name !== PERFORMANCE_MODE_FILENAME) return;
+        onDirty({
+          staticChanged,
+          animationChanged: kind === "animation",
+          performanceChanged: kind === "preferences" && name === PERFORMANCE_MODE_FILENAME,
+        });
       });
       watcher.on("error", (error) => {
         console.error(`[dream-skin] file watch unavailable for ${directory}: ${error.message}`);
@@ -1617,10 +1656,28 @@ export function watchPayloadSources(themeDir, onDirty, animationSettingsPath = n
   add(themeRoot, "theme");
   if (themeRoot !== assetsRoot) add(assetsRoot, "static");
   if (animationSettingsPath) add(path.dirname(animationSettingsPath), "animation");
-  // Local transparency preferences live outside the theme directory (XDG data
-  // root); restage the payload when the manager rewrites them, like macOS.
-  add(path.dirname(themePreferencesPath("linux")), "preferences");
+  // Local transparency and wallpaper preferences live outside the theme
+  // directory (XDG data root). Ensure the directory exists before watching so
+  // a fresh profile still observes its very first preference write.
+  const preferencesDirectory = path.dirname(themePreferencesPath("linux"));
+  try {
+    mkdirSync(preferencesDirectory, { recursive: true, mode: 0o700 });
+    add(preferencesDirectory, "preferences");
+  } catch (error) {
+    console.error(`[dream-skin] file watch unavailable for ${preferencesDirectory}: ${error.message}`);
+  }
   return () => watchers.forEach((watcher) => watcher.close());
+}
+
+export async function applyWallpaperOpacity(session, expectedRevision, next) {
+  return await session.evaluate(`(() => {
+    const state = window.__CODEX_DREAM_SKIN_STATE__;
+    if (window.__CODEX_DREAM_SKIN_DISABLED__ || state?.revision !== ${JSON.stringify(expectedRevision)}) return false;
+    const opacity = ${JSON.stringify(next.theme.media.opacity)};
+    if (state.setWallpaperReveal?.(opacity) !== opacity) return false;
+    state.revision = ${JSON.stringify(next.revision)};
+    return true;
+  })()`) === true;
 }
 
 export async function verifyAnimationRefresh(session, revision, settings) {
@@ -1631,6 +1688,18 @@ export async function verifyAnimationRefresh(session, revision, settings) {
     return !window.__CODEX_DREAM_SKIN_DISABLED__ &&
       root?.getAttribute("data-dream-skin") === "active" &&
       root?.getAttribute("data-dream-animation") === ${JSON.stringify(preset)} &&
+      state?.revision === ${JSON.stringify(revision)};
+  })()`) === true;
+}
+
+export async function verifyPerformanceRefresh(session, revision, performanceMode) {
+  return await session.evaluate(`(() => {
+    const root = document.documentElement;
+    const state = window.__CODEX_DREAM_SKIN_STATE__;
+    return !window.__CODEX_DREAM_SKIN_DISABLED__ &&
+      root?.getAttribute("data-dream-skin") === "active" &&
+      root?.getAttribute("data-dream-performance") === ${JSON.stringify(performanceMode)} &&
+      state?.config?.performanceMode === ${JSON.stringify(performanceMode)} &&
       state?.revision === ${JSON.stringify(revision)};
   })()`) === true;
 }
@@ -1871,7 +1940,7 @@ async function runWatch(options) {
     wakeControlLoop();
   };
 
-  const refreshPayload = async ({ animationOnly = false } = {}) => {
+  const refreshPayload = async ({ animationOnly = false, performanceOnly = false } = {}) => {
     const refreshEpoch = mutationEpoch;
     let next;
     try {
@@ -1893,6 +1962,7 @@ async function runWatch(options) {
       throw error;
     }
     if (next.revision === current.revision) return;
+    const opacityBaseRevision = next.opacityBase === current.opacityBase ? current.revision : null;
     current = next;
     if (controlOnly || mutationEpoch !== refreshEpoch) {
       console.log(`[dream-skin] staged theme ${current.theme.id} while skin is paused`);
@@ -1902,12 +1972,13 @@ async function runWatch(options) {
       const { session } = record;
       if (session.closed) continue;
       const externalOperation = activeOperation;
-      const quietAnimationRefresh = animationOnly && !externalOperation;
+      const quietRefresh = (animationOnly || performanceOnly || opacityBaseRevision !== null)
+        && !externalOperation;
       const operationToken = externalOperation?.token ?? nextOperationToken();
       record.operationToken = operationToken;
       record.operationExternal = Boolean(externalOperation);
       try {
-        if (!quietAnimationRefresh) {
+        if (!quietRefresh) {
           await presentOperationUi(
             session, operationToken, "loading", `正在应用「${current.theme.name}」…`,
           );
@@ -1925,14 +1996,18 @@ async function runWatch(options) {
         }
         record.earlyScriptId = nextIdentifier;
         record.needsLoadFallback = !nextIdentifier;
+        if (opacityBaseRevision && !externalOperation &&
+            await applyWallpaperOpacity(session, opacityBaseRevision, current)) continue;
+        if (controlOnly || mutationEpoch !== refreshEpoch) continue;
         await applyToSession(session, current.payload);
         if (controlOnly || mutationEpoch !== refreshEpoch) continue;
-        if (quietAnimationRefresh) {
+        if (quietRefresh) {
           // Preferences can be changed while Codex is minimized. Check the
           // exact installed state without focusing the window or showing a
           // theme-switch overlay; its own visibility handler keeps motion off.
-          if (!await verifyAnimationRefresh(session, current.revision, current.theme.animation)) {
-            throw new Error("Animated background refresh verification failed");
+          if (!await verifyAnimationRefresh(session, current.revision, current.theme.animation) ||
+              !await verifyPerformanceRefresh(session, current.revision, current.theme.performanceMode)) {
+            throw new Error("Background refresh verification failed");
           }
           continue;
         }
@@ -1955,7 +2030,7 @@ async function runWatch(options) {
         }
       } catch (error) {
         record.needsLoadFallback = true;
-        if (!externalOperation && !quietAnimationRefresh) {
+        if (!externalOperation && !quietRefresh) {
           await presentOperationUi(session, operationToken, "error", "主题切换失败，未确认应用");
         }
         console.error(`[dream-skin] theme refresh failed: ${error.message}`);
@@ -1965,15 +2040,21 @@ async function runWatch(options) {
   };
 
   let animationOnlyDirty = true;
-  const queuePayloadRefresh = ({ staticChanged = false, animationChanged = false } = {}) => {
-    animationOnlyDirty &&= animationChanged && !staticChanged;
+  let performanceOnlyDirty = true;
+  const queuePayloadRefresh = ({
+    staticChanged = false, animationChanged = false, performanceChanged = false,
+  } = {}) => {
+    animationOnlyDirty &&= animationChanged && !staticChanged && !performanceChanged;
+    performanceOnlyDirty &&= performanceChanged && !staticChanged && !animationChanged;
     if (staticChanged) invalidateStaticPayloadAssets();
     if (reloadTimer) clearTimeout(reloadTimer);
     reloadTimer = setTimeout(() => {
       reloadTimer = null;
       const animationOnly = animationOnlyDirty;
+      const performanceOnly = performanceOnlyDirty;
       animationOnlyDirty = true;
-      reloadChain = reloadChain.then(() => refreshPayload({ animationOnly })).catch((error) => {
+      performanceOnlyDirty = true;
+      reloadChain = reloadChain.then(() => refreshPayload({ animationOnly, performanceOnly })).catch((error) => {
         console.error(`[dream-skin] theme reload failed: ${error.message}`);
       });
     }, 45);
@@ -2318,6 +2399,7 @@ if (path.resolve(process.argv[1] || "") === path.resolve(scriptPath)) {
         payloadBytes: Buffer.byteLength(loaded.payload),
         safeCssStatus: loaded.safeCssStatus,
         animation: loaded.theme.animation ?? DEFAULT_ANIMATION_SETTINGS,
+        performanceMode: loaded.theme.performanceMode ?? DEFAULT_PERFORMANCE_MODE,
         artMetadata: loaded.theme.artMetadata ?? null,
         timings: loaded.timings,
       }, null, 2));

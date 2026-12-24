@@ -573,7 +573,194 @@ function Get-DreamSkinThemePaths {
     MediaCache = Join-Path $fullRoot 'media-cache'
     PauseFile = Join-Path $fullRoot 'paused'
     State = Join-Path $fullRoot 'state.json'
+    ThemePreferences = Join-Path $fullRoot 'theme-preferences.json'
+    PerformanceMode = Join-Path $fullRoot 'performance-mode.json'
   }
+}
+
+function Get-DreamSkinPerformanceMode {
+  param([string]$StateRoot = (Join-Path $env:LOCALAPPDATA 'CodexDreamSkin'))
+  $path = (Get-DreamSkinThemePaths -StateRoot $StateRoot).PerformanceMode
+  try {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return 'smooth' }
+    Assert-DreamSkinNoReparseComponents -Path $path
+    $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+    if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0 -or
+        $item.Length -gt 1024) { return 'smooth' }
+    $bytes = [System.IO.File]::ReadAllBytes($path)
+    if ($bytes.Length -gt 1024) { return 'smooth' }
+    $json = ConvertFrom-DreamSkinUtf8Bytes -Bytes $bytes -Path $path
+    $document = $json | ConvertFrom-Json -ErrorAction Stop
+    if ($null -eq $document -or $document -is [string] -or $document -is [array]) { return 'smooth' }
+    $schema = $document.PSObject.Properties['schemaVersion']
+    $mode = $document.PSObject.Properties['mode']
+    if ($null -eq $schema -or $null -eq $mode -or
+        $schema.Value -is [bool] -or $schema.Value -isnot [System.ValueType] -or
+        $mode.Value -isnot [string]) { return 'smooth' }
+    try {
+      if ([double]$schema.Value -ne 1) { return 'smooth' }
+    } catch {
+      return 'smooth'
+    }
+    if ($mode.Value -cin @('smooth', 'balanced', 'saver')) { return $mode.Value }
+  } catch {
+    # Missing, racing, or damaged preferences keep full motion.
+  }
+  return 'smooth'
+}
+
+function Set-DreamSkinPerformanceMode {
+  param(
+    [Parameter(Mandatory = $true)][string]$Mode,
+    [string]$StateRoot = (Join-Path $env:LOCALAPPDATA 'CodexDreamSkin')
+  )
+  if ($Mode -cnotin @('smooth', 'balanced', 'saver')) {
+    throw 'Performance mode must be smooth, balanced, or saver.'
+  }
+  $paths = Get-DreamSkinThemePaths -StateRoot $StateRoot
+  Ensure-DreamSkinManagedDirectory -Path $paths.Root -Root $paths.Root
+  Assert-DreamSkinNoReparseComponents -Path $paths.PerformanceMode
+  if (Test-Path -LiteralPath $paths.PerformanceMode -PathType Container) {
+    throw 'Performance mode settings path is a directory.'
+  }
+  $content = '{"schemaVersion":1,"mode":"' + $Mode + '"}' + "`r`n"
+  Write-DreamSkinUtf8FileAtomically -Path $paths.PerformanceMode -Content $content
+  return $Mode
+}
+
+function Get-DreamSkinPerformanceLocalCachePrefix {
+  param([Parameter(Mandatory = $true)][string]$Path)
+  $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+  if ($hash -cnotmatch '^[a-f0-9]{64}$') { throw 'Could not fingerprint the local video for its performance cache.' }
+  return 'local-' + $hash.Substring(0, 16)
+}
+
+function Get-DreamSkinPerformanceProxyPlan {
+  param(
+    [Parameter(Mandatory = $true)][string]$Mode,
+    [Parameter(Mandatory = $true)][object]$Dimensions,
+    [Parameter(Mandatory = $true)][string]$CachePrefix,
+    [Parameter(Mandatory = $true)][int64]$SourceLength,
+    [Parameter(Mandatory = $true)][int64]$SourceVersion,
+    [switch]$WorkshopLimit1080p
+  )
+  if ($Mode -cnotin @('smooth', 'balanced', 'saver')) { $Mode = 'smooth' }
+  if ($CachePrefix -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$') {
+    throw 'Performance cache prefix contains unsupported characters.'
+  }
+  $width = [int64]$Dimensions.Width
+  $height = [int64]$Dimensions.Height
+  if ($width -lt 1 -or $height -lt 1) { return $null }
+
+  $rateMilli = $null
+  $milliProperty = $Dimensions.PSObject.Properties['FrameRateMilli']
+  if ($null -ne $milliProperty -and $null -ne $milliProperty.Value) {
+    try {
+      $candidateMilli = [double]$milliProperty.Value
+      if (-not [double]::IsNaN($candidateMilli) -and -not [double]::IsInfinity($candidateMilli) -and
+          $candidateMilli -gt 0) { $rateMilli = $candidateMilli }
+    } catch {}
+  }
+  if ($null -eq $rateMilli) {
+    $fpsProperty = $Dimensions.PSObject.Properties['FramesPerSecond']
+    if ($null -ne $fpsProperty -and $null -ne $fpsProperty.Value) {
+      try {
+        $candidateFps = [double]$fpsProperty.Value
+        if (-not [double]::IsNaN($candidateFps) -and -not [double]::IsInfinity($candidateFps) -and
+            $candidateFps -gt 0) { $rateMilli = $candidateFps * 1000 }
+      } catch {}
+    }
+  }
+
+  $over1080 = $width -gt 1920 -or $height -gt 1080
+  $downscale = $WorkshopLimit1080p -and $over1080
+  $targetFps = if ($Mode -ceq 'balanced') { 30 } elseif ($Mode -ceq 'saver') { 24 } else { $null }
+  $needsFrameLimit = $null -ne $targetFps -and $null -ne $rateMilli -and
+    $rateMilli -gt ([double]$targetFps * 1000 + 0.5)
+  if (-not $downscale -and -not $needsFrameLimit) { return $null }
+
+  $outputWidth = $width
+  $outputHeight = $height
+  if ($downscale) {
+    # Workshop over-1080 media keeps its existing proxy compatibility, but the
+    # fitted box preserves the source aspect ratio (even dimensions avoid codec
+    # rejection and mismatched cropping). Local videos are never downscaled.
+    $scale = [Math]::Min(1920.0 / [double]$width, 1080.0 / [double]$height)
+    $outputWidth = [int64]([Math]::Round(([double]$width * $scale) / 2.0,
+      [MidpointRounding]::AwayFromZero) * 2.0)
+    $outputHeight = [int64]([Math]::Round(([double]$height * $scale) / 2.0,
+      [MidpointRounding]::AwayFromZero) * 2.0)
+    if ($outputWidth -lt 2) { $outputWidth = 2 }
+    if ($outputHeight -lt 2) { $outputHeight = 2 }
+    if ($outputWidth -gt 1920) { $outputWidth = 1920 }
+    if ($outputHeight -gt 1080) { $outputHeight = 1080 }
+  }
+
+  $legacy16x9 = $downscale -and $outputWidth -eq 1920 -and $outputHeight -eq 1080
+  $sizeSuffix = if ($legacy16x9) { '1080p' } else { '{0}x{1}' -f $outputWidth, $outputHeight }
+  $suffix = if ($Mode -ceq 'smooth') {
+    $sizeSuffix
+  } else {
+    $sizeSuffix + '-' + $targetFps + 'fps'
+  }
+  $cacheName = '{0}-{1}-{2}-{3}.mp4' -f $CachePrefix, $SourceLength, $SourceVersion, $suffix
+  $setFrameRate = $false
+  $numerator = 0
+  $denominator = 1
+  if ($needsFrameLimit) {
+    $setFrameRate = $true
+    $numerator = [int64]$targetFps
+    $denominator = 1
+  } elseif ($downscale -and $Mode -cne 'smooth' -and $null -ne $rateMilli) {
+    # The over-1080 compatibility transcode still has to run for a lower-rate
+    # source; retain its measured rate instead of letting the profile rush it
+    # up to the mode cap.
+    $setFrameRate = $true
+    $numerator = [int64][math]::Round($rateMilli)
+    $denominator = 1000
+    $left = $numerator
+    $right = $denominator
+    while ($right -ne 0) {
+      $remainder = $left % $right
+      $left = $right
+      $right = $remainder
+    }
+    if ($left -gt 1) {
+      $numerator = [int64]($numerator / $left)
+      $denominator = [int64]($denominator / $left)
+    }
+  }
+
+  return [pscustomobject]@{
+    Mode = $Mode
+    CacheName = $cacheName
+    Width = [uint32]$outputWidth
+    Height = [uint32]$outputHeight
+    SetResolution = $true
+    SetFrameRate = $setFrameRate
+    FrameRateNumerator = [uint32]$numerator
+    FrameRateDenominator = [uint32]$denominator
+    TargetFps = $targetFps
+  }
+}
+
+function Test-DreamSkinPerformanceProxyCacheForMode {
+  param(
+    [Parameter(Mandatory = $true)][string]$FileName,
+    [Parameter(Mandatory = $true)][AllowEmptyString()][string]$WorkshopId,
+    [Parameter(Mandatory = $true)][string]$Mode
+  )
+  if ($WorkshopId) {
+    if ($FileName -cnotmatch ('^' + [regex]::Escape($WorkshopId) + '-.+')) { return $false }
+  } elseif ($FileName -cnotmatch '^local-[a-f0-9]{16}-.+') {
+    return $false
+  }
+  if ($Mode -ceq 'smooth') {
+    if (-not $WorkshopId) { return $false }
+    return $FileName -imatch '-(?:1080p|[0-9]+x[0-9]+)\.mp4$'
+  }
+  $targetFps = if ($Mode -ceq 'balanced') { 30 } elseif ($Mode -ceq 'saver') { 24 } else { return $false }
+  return $FileName -imatch ('-' + $targetFps + 'fps\.mp4$')
 }
 
 function Test-DreamSkinThemePathWithin {
@@ -654,13 +841,20 @@ function Resolve-DreamSkinPerformanceProxy {
   }
   $stateRoot = Get-DreamSkinThemeStateRoot -ThemeDirectory $ThemeDirectory
   if (-not $stateRoot) { throw 'Theme performance proxy requires a managed theme directory.' }
-  $cacheRoot = Join-Path $stateRoot 'media-cache'
+  $cacheRoot = [System.IO.Path]::GetFullPath((Join-Path $stateRoot 'media-cache')).TrimEnd('\')
   $proxyPath = [System.IO.Path]::GetFullPath((Join-Path $stateRoot $normalized))
-  if (-not (Test-DreamSkinThemePathWithin -Path $proxyPath -Root $cacheRoot)) {
-    throw 'Theme performance proxy is unavailable or escaped media-cache.'
+  if (-not $proxyPath.StartsWith($cacheRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Theme performance proxy escaped media-cache.'
   }
-  if ((Assert-DreamSkinMediaFile -Path $proxyPath) -cne 'video') {
-    throw 'Theme performance proxy must be an MP4 or WebM video.'
+  # Path escape remains a hard contract error. A damaged, missing, or stale
+  # cache entry is only a failed optimization, so callers fall back to playing
+  # the original video.
+  if (-not (Test-Path -LiteralPath $proxyPath -PathType Leaf)) { return $null }
+  try {
+    Assert-DreamSkinNoReparseComponents -Path $proxyPath
+    if ((Assert-DreamSkinMediaFile -Path $proxyPath) -cne 'video') { return $null }
+  } catch {
+    return $null
   }
   return $proxyPath
 }
@@ -1047,17 +1241,43 @@ function Read-DreamSkinTheme {
       throw 'Theme image must match its Wallpaper Engine relative media path.'
     }
     $imagePath = $reference.MediaPath
-    $mediaPath = Resolve-DreamSkinPerformanceProxy -ThemeDirectory $directory -Theme $theme
-    if (-not $mediaPath) { $mediaPath = $imagePath }
     $mediaType = $reference.MediaType
+    $mediaPath = $imagePath
+    if ($mediaType -ceq 'video') {
+      $performanceProxy = Resolve-DreamSkinPerformanceProxy -ThemeDirectory $directory -Theme $theme
+      $stateRoot = Get-DreamSkinThemeStateRoot -ThemeDirectory $directory
+      $performanceMode = if ($stateRoot) { Get-DreamSkinPerformanceMode -StateRoot $stateRoot } else { 'smooth' }
+      if ($performanceProxy -and (Test-DreamSkinPerformanceProxyCacheForMode `
+          -FileName ([System.IO.Path]::GetFileName($performanceProxy)) `
+          -WorkshopId "$($reference.WorkshopId)" -Mode $performanceMode)) {
+        $mediaPath = $performanceProxy
+      } else {
+        $proxyProperty = if ($theme.media) { $theme.media.PSObject.Properties['proxy'] } else { $null }
+        if ($null -ne $proxyProperty) { $theme.media.PSObject.Properties.Remove('proxy') }
+      }
+    }
   } else {
-    $mediaPath = [System.IO.Path]::GetFullPath((Join-Path $directory $media))
-    if (-not (Test-DreamSkinThemePathWithin -Path $mediaPath -Root $directory) -or
-      -not (Test-Path -LiteralPath $mediaPath -PathType Leaf)) {
+    $sourceMediaPath = [System.IO.Path]::GetFullPath((Join-Path $directory $media))
+    if (-not (Test-DreamSkinThemePathWithin -Path $sourceMediaPath -Root $directory) -or
+      -not (Test-Path -LiteralPath $sourceMediaPath -PathType Leaf)) {
       throw 'Theme media must remain inside its theme directory and exist.'
     }
-    $mediaType = Assert-DreamSkinMediaFile -Path $mediaPath -SkipImageMetadata:$SkipImageMetadata
-    $imagePath = $mediaPath
+    $mediaType = Assert-DreamSkinMediaFile -Path $sourceMediaPath -SkipImageMetadata:$SkipImageMetadata
+    $imagePath = $sourceMediaPath
+    $mediaPath = $sourceMediaPath
+    if ($mediaType -ceq 'video') {
+      $performanceProxy = Resolve-DreamSkinPerformanceProxy -ThemeDirectory $directory -Theme $theme
+      $stateRoot = Get-DreamSkinThemeStateRoot -ThemeDirectory $directory
+      $performanceMode = if ($stateRoot) { Get-DreamSkinPerformanceMode -StateRoot $stateRoot } else { 'smooth' }
+      if ($performanceProxy -and (Test-DreamSkinPerformanceProxyCacheForMode `
+          -FileName ([System.IO.Path]::GetFileName($performanceProxy)) `
+          -WorkshopId '' -Mode $performanceMode)) {
+        $mediaPath = $performanceProxy
+      } else {
+        $proxyProperty = if ($theme.media) { $theme.media.PSObject.Properties['proxy'] } else { $null }
+        if ($null -ne $proxyProperty) { $theme.media.PSObject.Properties.Remove('proxy') }
+      }
+    }
   }
   $declaredMediaType = if ($theme.media -and $theme.media.type) {
     "$($theme.media.type)"
@@ -1275,10 +1495,12 @@ function Get-DreamSkinVideoDimensions {
     $height = [int64]$item.ExtendedProperty('System.Video.FrameHeight')
     $frameRate = [int64]$item.ExtendedProperty('System.Video.FrameRate')
     if ($width -lt 1 -or $height -lt 1) { return $null }
+    $frameRateMilli = if ($frameRate -gt 0) { [int64]$frameRate } else { $null }
     return [pscustomobject]@{
       Width = $width
       Height = $height
-      FramesPerSecond = if ($frameRate -gt 0) { [double]$frameRate / 1000 } else { 30 }
+      FramesPerSecond = if ($null -ne $frameRateMilli) { [double]$frameRateMilli / 1000 } else { $null }
+      FrameRateMilli = $frameRateMilli
     }
   } catch {
     return $null
@@ -1311,19 +1533,44 @@ function Invoke-DreamSkinWinRtProgressAction {
 
 function New-DreamSkinPerformanceProxy {
   param(
-    [Parameter(Mandatory = $true)][object]$Reference,
+    [AllowNull()][object]$Reference,
+    [string]$SourcePath,
+    [string]$CachePrefix,
+    [string]$Mode,
     [string]$StateRoot = (Join-Path $env:LOCALAPPDATA 'CodexDreamSkin')
   )
-  $dimensions = Get-DreamSkinVideoDimensions -Path $Reference.MediaPath
-  if ($null -eq $dimensions -or ($dimensions.Width -le 1920 -and $dimensions.Height -le 1080)) {
+  if (-not $SourcePath -and $null -ne $Reference) { $SourcePath = "$($Reference.MediaPath)" }
+  if (-not $SourcePath) { throw 'Performance proxy generation requires a source video.' }
+  $sourcePath = [System.IO.Path]::GetFullPath($SourcePath)
+  if (-not $Mode) { $Mode = Get-DreamSkinPerformanceMode -StateRoot $StateRoot }
+  # Full-motion local files need neither a metadata probe nor a content hash.
+  if ($null -eq $Reference -and $Mode -ceq 'smooth') { return $null }
+  $dimensions = Get-DreamSkinVideoDimensions -Path $sourcePath
+  if ($null -eq $dimensions) {
     return $null
   }
+  if (-not $CachePrefix -and $null -ne $Reference -and $Reference.WorkshopId) {
+    $CachePrefix = "$($Reference.WorkshopId)"
+  }
+  if (-not $CachePrefix) {
+    $limit = if ($Mode -ceq 'balanced') { 30 } else { 24 }
+    if ($null -eq $dimensions.FramesPerSecond -or $dimensions.FramesPerSecond -le $limit) { return $null }
+    $CachePrefix = Get-DreamSkinPerformanceLocalCachePrefix -Path $sourcePath
+  }
+  $workshopSource = $null -ne $Reference -and
+    $null -ne $Reference.PSObject.Properties['WorkshopId'] -and
+    -not [string]::IsNullOrWhiteSpace("$($Reference.WorkshopId)")
   $paths = Get-DreamSkinThemePaths -StateRoot $StateRoot
   Ensure-DreamSkinManagedDirectory -Path $paths.Root -Root $paths.Root
   Ensure-DreamSkinManagedDirectory -Path $paths.MediaCache -Root $paths.Root
-  $source = [System.IO.FileInfo]::new($Reference.MediaPath)
-  $cacheName = '{0}-{1}-{2}-1080p.mp4' -f $Reference.WorkshopId, $source.Length, $source.LastWriteTimeUtc.Ticks
+  $source = [System.IO.FileInfo]::new($sourcePath)
+  $plan = Get-DreamSkinPerformanceProxyPlan -Mode $Mode -Dimensions $dimensions `
+    -CachePrefix $CachePrefix -SourceLength $source.Length -SourceVersion $source.LastWriteTimeUtc.Ticks `
+    -WorkshopLimit1080p:$workshopSource
+  if ($null -eq $plan) { return $null }
+  $cacheName = $plan.CacheName
   $proxyPath = Join-Path $paths.MediaCache $cacheName
+  Assert-DreamSkinNoReparseComponents -Path $proxyPath
   if (Test-Path -LiteralPath $proxyPath -PathType Leaf) {
     try {
       if ((Assert-DreamSkinMediaFile -Path $proxyPath) -ceq 'video') {
@@ -1343,13 +1590,21 @@ function New-DreamSkinPerformanceProxy {
     $null = [Windows.Media.Transcoding.MediaTranscoder, Windows.Media.Transcoding, ContentType=WindowsRuntime]
     $null = [Windows.Media.Transcoding.PrepareTranscodeResult, Windows.Media.Transcoding, ContentType=WindowsRuntime]
     $inputFile = Invoke-DreamSkinWinRtOperation `
-      -Operation ([Windows.Storage.StorageFile]::GetFileFromPathAsync($Reference.MediaPath)) `
+      -Operation ([Windows.Storage.StorageFile]::GetFileFromPathAsync($sourcePath)) `
       -ResultType ([Windows.Storage.StorageFile])
     $outputFile = Invoke-DreamSkinWinRtOperation `
       -Operation ([Windows.Storage.StorageFile]::GetFileFromPathAsync($partialPath)) `
       -ResultType ([Windows.Storage.StorageFile])
     $profile = [Windows.Media.MediaProperties.MediaEncodingProfile]::CreateMp4(
       [Windows.Media.MediaProperties.VideoEncodingQuality]::HD1080p)
+    if ($plan.SetResolution) {
+      $profile.Video.Width = [uint32]$plan.Width
+      $profile.Video.Height = [uint32]$plan.Height
+    }
+    if ($plan.SetFrameRate) {
+      $profile.Video.FrameRate.Numerator = [uint32]$plan.FrameRateNumerator
+      $profile.Video.FrameRate.Denominator = [uint32]$plan.FrameRateDenominator
+    }
     $transcoder = [Windows.Media.Transcoding.MediaTranscoder]::new()
     $prepared = Invoke-DreamSkinWinRtOperation `
       -Operation ($transcoder.PrepareFileTranscodeAsync($inputFile, $outputFile, $profile)) `
@@ -1358,6 +1613,19 @@ function New-DreamSkinPerformanceProxy {
     Invoke-DreamSkinWinRtProgressAction -Operation ($prepared.TranscodeAsync())
     if ((Assert-DreamSkinMediaFile -Path $partialPath) -cne 'video') {
       throw 'Generated performance proxy is not a supported video.'
+    }
+    # Some system codecs ignore requested dimensions or frame rates. Never
+    # publish a distorted proxy or a file that failed to reach the requested cadence.
+    $actual = Get-DreamSkinVideoDimensions -Path $partialPath
+    if ($null -eq $actual -or $actual.Width -ne $plan.Width -or $actual.Height -ne $plan.Height) {
+      throw 'The transcoder did not preserve the requested video dimensions.'
+    }
+    if ($plan.SetFrameRate) {
+      $expectedFps = [double]$plan.FrameRateNumerator / $plan.FrameRateDenominator
+      if ($null -eq $actual.FramesPerSecond -or
+          [Math]::Abs($actual.FramesPerSecond - $expectedFps) -gt 0.5) {
+        throw 'The transcoder did not produce the requested frame rate.'
+      }
     }
     Move-Item -LiteralPath $partialPath -Destination $proxyPath -Force
     return [pscustomobject]@{ Path = $proxyPath; RelativePath = 'media-cache/' + $cacheName }
@@ -1376,6 +1644,7 @@ function Set-DreamSkinActiveWallpaperEngineTheme {
     [AllowNull()][object]$WallpaperFraming,
     [string]$StateRoot = (Join-Path $env:LOCALAPPDATA 'CodexDreamSkin')
   )
+  $explicitName = $Name
   if ($MediaPath) {
     $reference = Get-DreamSkinWallpaperEngineReferenceFromMediaPath -MediaPath $MediaPath
     $project = $null
@@ -1394,37 +1663,68 @@ function Set-DreamSkinActiveWallpaperEngineTheme {
   Ensure-DreamSkinManagedDirectory -Path $paths.Active -Root $paths.Root
   $oldImage = $null
   try { $oldImage = (Read-DreamSkinTheme -ThemeDirectory $paths.Active).ImagePath } catch {}
+  $reusedActiveTheme = $false
   if ($null -eq $Theme) {
-    $Theme = [pscustomobject]@{
-      schemaVersion = 1
-      id = 'wallpaper-engine-' + $reference.WorkshopId
-      name = $reference.Name
-      appearance = 'none'
-      art = [pscustomobject]@{ focusX = $null; focusY = $null; safeArea = 'auto'; taskMode = 'auto' }
-      palette = [pscustomobject]@{}
-      media = [pscustomobject]@{ type = 'video'; playbackRate = 1; opacity = 1 }
+    # Reapplying the same active Workshop video (for example after a
+    # performance-mode change) keeps its saved name, palette, framing and
+    # reveal. A different Workshop item still starts from the normal contract.
+    try {
+      $activeMetadata = Read-DreamSkinThemeMetadata -ThemePath (Join-Path $paths.Active 'theme.json')
+      $activeReference = Get-DreamSkinWallpaperEngineReference -Theme $activeMetadata
+      if ($null -ne $activeReference -and
+          $activeReference.WorkshopId -ceq $reference.WorkshopId -and
+          $activeReference.WorkshopRoot -ieq $reference.WorkshopRoot -and
+          $activeReference.RelativePath -ieq $reference.RelativePath) {
+        $Theme = $activeMetadata | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+        $reusedActiveTheme = $true
+      }
+    } catch {}
+    if ($null -eq $Theme) {
+      $Theme = [pscustomobject]@{
+        schemaVersion = 1
+        id = 'wallpaper-engine-' + $reference.WorkshopId
+        name = $reference.Name
+        appearance = 'none'
+        art = [pscustomobject]@{ focusX = $null; focusY = $null; safeArea = 'auto'; taskMode = 'auto' }
+        palette = [pscustomobject]@{}
+        media = [pscustomobject]@{ type = 'video'; playbackRate = 1; opacity = 1 }
+      }
     }
   }
   if (-not (Test-DreamSkinThemeSchemaV1 -Theme $Theme)) {
     throw 'Theme schemaVersion must equal 1.'
   }
   $performanceProxy = $null
+  $performanceMode = Get-DreamSkinPerformanceMode -StateRoot $StateRoot
   try {
     $existingProxy = Resolve-DreamSkinPerformanceProxy -ThemeDirectory $paths.Active -Theme $Theme
-    if ($existingProxy -and [System.IO.Path]::GetFileName($existingProxy).StartsWith(
-      "$($reference.WorkshopId)-", [System.StringComparison]::OrdinalIgnoreCase)) {
-      $performanceProxy = [pscustomobject]@{
-        Path = $existingProxy
-        RelativePath = "$($Theme.media.proxy)"
+    if ($existingProxy -and (Test-DreamSkinPerformanceProxyCacheForMode `
+        -FileName ([System.IO.Path]::GetFileName($existingProxy)) `
+        -WorkshopId "$($reference.WorkshopId)" -Mode $performanceMode)) {
+      $dimensions = Get-DreamSkinVideoDimensions -Path $reference.MediaPath
+      $existingName = [System.IO.Path]::GetFileName($existingProxy)
+      $reusable = $true
+      if ($null -ne $dimensions) {
+        $source = [System.IO.FileInfo]::new($reference.MediaPath)
+        $plan = Get-DreamSkinPerformanceProxyPlan -Mode $performanceMode -Dimensions $dimensions `
+          -CachePrefix "$($reference.WorkshopId)" -SourceLength $source.Length `
+          -SourceVersion $source.LastWriteTimeUtc.Ticks -WorkshopLimit1080p
+        $reusable = $null -ne $plan -and $plan.CacheName -ceq $existingName
+      }
+      if ($reusable) {
+        $performanceProxy = [pscustomobject]@{
+          Path = $existingProxy
+          RelativePath = "$($Theme.media.proxy)"
+        }
       }
     }
   } catch {}
   try {
     if ($null -eq $performanceProxy) {
-      $performanceProxy = New-DreamSkinPerformanceProxy -Reference $reference -StateRoot $StateRoot
+      $performanceProxy = New-DreamSkinPerformanceProxy -Reference $reference -Mode $performanceMode -StateRoot $StateRoot
     }
   } catch {
-    Write-Warning "Wallpaper performance proxy was unavailable; using the original video: $($_.Exception.Message)"
+    [Console]::Error.WriteLine('DreamSkin warning: wallpaper performance proxy unavailable; using the original video.')
   }
   $Theme | Add-Member -NotePropertyName image -NotePropertyValue $reference.RelativePath -Force
   $media = [pscustomobject]@{
@@ -1440,7 +1740,9 @@ function Set-DreamSkinActiveWallpaperEngineTheme {
     $media | Add-Member -NotePropertyName proxy -NotePropertyValue $performanceProxy.RelativePath
   }
   $Theme | Add-Member -NotePropertyName media -NotePropertyValue $media -Force
-  if ($Name) { $Theme | Add-Member -NotePropertyName name -NotePropertyValue $Name -Force }
+  if ($Name -and (-not $reusedActiveTheme -or $explicitName)) {
+    $Theme | Add-Member -NotePropertyName name -NotePropertyValue $Name -Force
+  }
   if (-not $Theme.id) { $Theme | Add-Member -NotePropertyName id -NotePropertyValue ('wallpaper-engine-' + $reference.WorkshopId) -Force }
   if (-not $Theme.appearance) { $Theme | Add-Member -NotePropertyName appearance -NotePropertyValue 'none' -Force }
   if (-not $Theme.art) {
@@ -1654,6 +1956,25 @@ function Set-DreamSkinActiveTheme {
   if (-not (Test-DreamSkinThemeSchemaV1 -Theme $Theme)) {
     throw 'Theme schemaVersion must equal 1.'
   }
+  $reusesActiveVideo = $mediaType -ceq 'video' -and -not $KeepThemeFraming -and $oldImage -and
+      [System.IO.Path]::GetFullPath($source) -ieq [System.IO.Path]::GetFullPath($oldImage) -and
+      (Test-DreamSkinThemePathWithin -Path $source -Root $paths.Active)
+  if ($reusesActiveVideo) {
+    if ($Theme.name -and (-not $Name -or $Name -ieq [System.IO.Path]::GetFileNameWithoutExtension($source))) {
+      # Manager replays the staged active filename when changing settings;
+      # keep the user's theme name instead of exposing that transient name.
+      $Name = $null
+    }
+    $existingIdentity = $Theme.PSObject.Properties['wallpaperFramingIdentity']
+    if ($null -ne $existingIdentity -and "$($existingIdentity.Value)" -cmatch '^[a-f0-9]{64}$') {
+      # Reapplying the active local video for a performance-mode change keeps
+      # its original framing identity instead of binding it to the staged copy.
+      $FramingIdentity = "$($existingIdentity.Value)"
+      if ($null -eq $WallpaperFraming -and $Theme.wallpaperFraming) {
+        $WallpaperFraming = $Theme.wallpaperFraming
+      }
+    }
+  }
   if ($FramingIdentity) {
     Set-DreamSkinWallpaperSelectionFraming -Theme $Theme -Paths $paths -Identity $FramingIdentity `
       -Framing $WallpaperFraming -KeepThemeFraming:$KeepThemeFraming
@@ -1663,6 +1984,8 @@ function Set-DreamSkinActiveTheme {
   $target = Join-Path $paths.Active $imageName
   $temporary = Join-Path $paths.Active ('.dream-tmp-' + [guid]::NewGuid().ToString('N') + $extension)
   $temporaryCss = $null
+  $performanceProxy = $null
+  $preservesActiveCss = $reusesActiveVideo -and -not $SafeCssPath
   try {
     if ($SafeCssPath) {
       $safeCssSource = [System.IO.Path]::GetFullPath($SafeCssPath)
@@ -1680,14 +2003,24 @@ function Set-DreamSkinActiveTheme {
     Move-Item -LiteralPath $temporary -Destination $target -Force
     Assert-DreamSkinNoReparseComponents -Path $target
     $null = Assert-DreamSkinMediaFile -Path $target
+    if (-not $SceneStream -and $mediaType -ceq 'video') {
+      try {
+        $performanceProxy = New-DreamSkinPerformanceProxy -SourcePath $target -StateRoot $StateRoot
+      } catch {
+        [Console]::Error.WriteLine('DreamSkin warning: video performance proxy unavailable; using the original video.')
+      }
+    }
     $Theme | Add-Member -NotePropertyName image -NotePropertyValue $imageName -Force
     # Keep the lean community contract intact for themes that never carried a
     # media object; dynamic (video) themes and existing media contracts keep one.
     if (-not $SceneStream -and ($null -ne $Theme.media -or $mediaType -ceq 'video')) {
-      $Theme | Add-Member -NotePropertyName media -NotePropertyValue `
-        ([pscustomobject]@{ type = $mediaType; playbackRate = if ($Theme.media -and $Theme.media.playbackRate) {
-          [double]$Theme.media.playbackRate
-        } else { 1 }; opacity = Get-DreamSkinThemeMediaOpacity -Theme $Theme }) -Force
+      $media = [pscustomobject]@{ type = $mediaType; playbackRate = if ($Theme.media -and $Theme.media.playbackRate) {
+        [double]$Theme.media.playbackRate
+      } else { 1 }; opacity = Get-DreamSkinThemeMediaOpacity -Theme $Theme }
+      if ($null -ne $performanceProxy) {
+        $media | Add-Member -NotePropertyName proxy -NotePropertyValue $performanceProxy.RelativePath
+      }
+      $Theme | Add-Member -NotePropertyName media -NotePropertyValue $media -Force
     }
     if ($Name) { $Theme | Add-Member -NotePropertyName name -NotePropertyValue $Name -Force }
     $Theme = Normalize-DreamSkinThemeContract -Theme $Theme
@@ -1697,7 +2030,7 @@ function Set-DreamSkinActiveTheme {
       Move-Item -LiteralPath $temporaryCss -Destination $activeCss -Force
       $temporaryCss = $null
       Assert-DreamSkinSafeCssFile -Path $activeCss
-    } else {
+    } elseif (-not $preservesActiveCss) {
       Remove-Item -LiteralPath $activeCss -Force -ErrorAction SilentlyContinue
     }
     Write-DreamSkinSelectedTheme -Paths $paths -Theme $Theme
@@ -1710,7 +2043,7 @@ function Set-DreamSkinActiveTheme {
     (Test-DreamSkinThemePathWithin -Path $oldImage -Root $paths.Active)) {
     Remove-Item -LiteralPath $oldImage -Force -ErrorAction SilentlyContinue
   }
-  if (-not $SceneStream) {
+  if (-not $SceneStream -and -not $reusesActiveVideo) {
     $imageArchive = Join-Path $paths.Images $imageName
     Assert-DreamSkinNoReparseComponents -Path $imageArchive
     Copy-Item -LiteralPath $target -Destination $imageArchive -Force
@@ -1803,7 +2136,7 @@ function Save-DreamSkinCurrentTheme {
     return Read-DreamSkinTheme -ThemeDirectory $destination
   }
   $extension = [System.IO.Path]::GetExtension($sourceImage).ToLowerInvariant()
-  $imageName = 'art' + $extension
+  $imageName = New-DreamSkinThemeImageName -Extension $extension
   $destinationImage = Join-Path $destination $imageName
   Assert-DreamSkinNoReparseComponents -Path $destinationImage
   Copy-Item -LiteralPath $sourceImage -Destination $destinationImage -Force

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "gallery-coral",
+  "name": "红白科幻 · Coral Future",
+  "tagline": "红白信号点亮克制工作台。",
+  "image": "background.png",
+  "appearance": "auto",
+  "ui": "full",
+  "art": {
+    "focusX": 0.75,
+    "focusY": 0.42,
+    "safeArea": "left",
+    "taskMode": "ambient"
+  }
+}

@@ -10,6 +10,9 @@ internal sealed class DreamSkinService : IDisposable
   private readonly RuntimeProvisioner _runtime;
   private readonly PowerShellRunner _runner;
   private readonly SemaphoreSlim _wallpaperChange = new(1, 1);
+  private readonly SceneExitPauseStore _exitPauseStore;
+  private readonly PerformanceModeStore _performanceModeStore;
+  private int _inFlightPerformanceMode = -1;
   private SceneStreamHost? _sceneStream;
   private SceneStreamHost? _pendingSceneStream;
   private bool _disposed;
@@ -18,9 +21,15 @@ internal sealed class DreamSkinService : IDisposable
   {
     _runtime = runtime;
     _runner = new PowerShellRunner(runtime);
+    _exitPauseStore = new SceneExitPauseStore(runtime.StateRoot);
+    _performanceModeStore = new PerformanceModeStore(runtime.StateRoot);
   }
 
   public Func<string, bool>? ConfirmCodexRestart { get; set; }
+
+  public bool HasActiveSceneStream => _sceneStream is not null || _pendingSceneStream is not null;
+
+  public PerformanceMode PerformanceMode => EffectivePerformanceMode();
 
   public async Task StartAsync(CancellationToken cancellationToken = default)
   {
@@ -48,12 +57,31 @@ internal sealed class DreamSkinService : IDisposable
   {
     return RunWallpaperChangeAsync(async () =>
     {
-      var restored = await RefreshActiveSceneStreamAsync(cancellationToken);
-      if (restored && !GetStatus().WatcherRunning)
+      var paused = GetStatus().Paused;
+      var exitPaused = paused && _exitPauseStore.MatchesCurrentPause();
+      switch (SceneExitPolicy.DecideStartupRestore(paused, exitPaused))
       {
-        await StartAsync(cancellationToken);
+        case SceneStartupRestore.ResumeAfterManagerExit:
+          // The pause was created by "Exit manager" while a scene was
+          // streaming. SetPausedCoreAsync(false) rebuilds the loopback stream
+          // from the preserved scene source before removing the pause.
+          await SetPausedCoreAsync(false, cancellationToken);
+          _exitPauseStore.Clear();
+          return true;
+        case SceneStartupRestore.RespectUserPause:
+          _exitPauseStore.Clear();
+          // Keep a user's manual pause. SetPausedAsync(false) refreshes the
+          // scene stream before resuming when the user explicitly resumes.
+          return false;
+        default:
+          _exitPauseStore.Clear();
+          var restored = await RefreshActiveSceneStreamAsync(cancellationToken);
+          if (restored && !GetStatus().WatcherRunning)
+          {
+            await StartAsync(cancellationToken);
+          }
+          return restored;
       }
-      return restored;
     }, cancellationToken);
   }
 
@@ -86,6 +114,182 @@ internal sealed class DreamSkinService : IDisposable
       }
       return result;
     }, cancellationToken);
+  }
+
+  public Task SetPerformanceModeAsync(PerformanceMode mode, CancellationToken cancellationToken = default)
+  {
+    if (!Enum.IsDefined(mode))
+    {
+      throw new ArgumentOutOfRangeException(nameof(mode));
+    }
+    return RunWallpaperChangeAsync(async () =>
+    {
+      var previous = _performanceModeStore.Load();
+      Volatile.Write(ref _inFlightPerformanceMode, (int)previous);
+      try
+      {
+        _performanceModeStore.Save(mode);
+        try
+        {
+          await ReapplyActiveVideoForPerformanceModeAsync(cancellationToken);
+          return true;
+        }
+        catch (Exception applyException)
+        {
+          try
+          {
+            _performanceModeStore.Save(previous);
+          }
+          catch (Exception rollbackException)
+          {
+            throw new InvalidOperationException(ManagerLanguage.Text(
+              $"性能档位应用失败，且无法恢复原档位：{applyException.Message}",
+              $"Applying the performance mode failed and the previous mode could not be restored: {applyException.Message}"),
+              new AggregateException(applyException, rollbackException));
+          }
+          throw;
+        }
+      }
+      finally
+      {
+        Volatile.Write(ref _inFlightPerformanceMode, -1);
+      }
+    }, cancellationToken);
+  }
+
+  private async Task ReapplyActiveVideoForPerformanceModeAsync(CancellationToken cancellationToken)
+  {
+    var activeDirectory = Path.Combine(_runtime.StateRoot, "active-theme");
+    var themePath = Path.Combine(activeDirectory, "theme.json");
+    if (!File.Exists(themePath))
+    {
+      return;
+    }
+
+    string operation;
+    string[] selection;
+    try
+    {
+      using var theme = JsonDocument.Parse(File.ReadAllText(themePath));
+      var root = theme.RootElement;
+      if (!root.TryGetProperty("image", out var imageElement) ||
+          imageElement.ValueKind != JsonValueKind.String ||
+          string.IsNullOrWhiteSpace(imageElement.GetString()))
+      {
+        throw new InvalidOperationException(ManagerLanguage.Text(
+          "当前主题缺少有效的视频来源，无法切换性能档位。",
+          "The active theme has no valid video source; the performance mode was not changed."));
+      }
+      var image = imageElement.GetString()!;
+      root.TryGetProperty("media", out var media);
+      if (media.ValueKind == JsonValueKind.Object &&
+          media.TryGetProperty("type", out var mediaType) &&
+          mediaType.ValueKind == JsonValueKind.String &&
+          mediaType.GetString()?.Equals("scene", StringComparison.OrdinalIgnoreCase) == true)
+      {
+        // Scenes keep their native renderer and stream cadence.
+        return;
+      }
+
+      if (media.ValueKind == JsonValueKind.Object &&
+          media.TryGetProperty("source", out var sourceElement) &&
+          sourceElement.ValueKind == JsonValueKind.String &&
+          sourceElement.GetString()?.Equals("wallpaper-engine-local", StringComparison.OrdinalIgnoreCase) == true)
+      {
+        var originalPath = ResolveActiveWorkshopVideoPath(media);
+        if (originalPath is null)
+        {
+          throw new InvalidOperationException(ManagerLanguage.Text(
+            "当前 Wallpaper Engine 视频源不可用，无法切换性能档位。",
+            "The active Wallpaper Engine video source is unavailable; the performance mode was not changed."));
+        }
+        operation = ManagerLanguage.Text("应用性能档位到 Wallpaper Engine 视频", "Apply the performance mode to the Wallpaper Engine video");
+        selection = new[] { "-Path", originalPath };
+        selection = WithFraming(new[] { "-Action", "UseWallpaperEngine" }.Concat(selection), GetActiveWallpaperFraming());
+      }
+      else
+      {
+        if (!WallpaperCatalog.IsSupported(image))
+        {
+          throw new InvalidOperationException(ManagerLanguage.Text(
+            "当前主题的视频格式不受支持，无法切换性能档位。",
+            "The active theme's video format is unsupported; the performance mode was not changed."));
+        }
+        if (WallpaperCatalog.GetKind(image) != WallpaperKind.Video) { return; }
+        var sourcePath = Path.GetFullPath(Path.Combine(activeDirectory, image));
+        if (!IsInsideDirectory(activeDirectory, sourcePath) || !File.Exists(sourcePath) ||
+            (File.GetAttributes(sourcePath) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+        {
+          throw new InvalidOperationException(ManagerLanguage.Text(
+            "当前本地视频来源不可用，无法切换性能档位。",
+            "The active local video source is unavailable; the performance mode was not changed."));
+        }
+        operation = ManagerLanguage.Text("应用性能档位到本地视频", "Apply the performance mode to the local video");
+        selection = WithFraming(new[] { "-Action", "SetWallpaper", "-Path", sourcePath }, GetActiveWallpaperFraming());
+      }
+    }
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)
+    {
+      throw new InvalidOperationException(ManagerLanguage.Text(
+        $"无法读取当前视频主题，性能档位保持原值：{exception.Message}",
+        $"The active video theme could not be read; the performance mode was not changed: {exception.Message}"), exception);
+    }
+
+    await ApplyNonSceneCommandAsync(selection, operation, cancellationToken);
+  }
+
+  private static string? ResolveActiveWorkshopVideoPath(JsonElement media)
+  {
+    if (!media.TryGetProperty("workshopRoot", out var rootElement) ||
+        rootElement.ValueKind != JsonValueKind.String ||
+        !media.TryGetProperty("workshopId", out var idElement) ||
+        idElement.ValueKind != JsonValueKind.String ||
+        !media.TryGetProperty("relativePath", out var relativeElement) ||
+        relativeElement.ValueKind != JsonValueKind.String)
+    {
+      return null;
+    }
+    var workshopRoot = rootElement.GetString();
+    var workshopId = idElement.GetString();
+    var relativePath = relativeElement.GetString();
+    if (string.IsNullOrWhiteSpace(workshopRoot) || string.IsNullOrWhiteSpace(workshopId) ||
+        string.IsNullOrWhiteSpace(relativePath) || workshopId.Length > 20 ||
+        workshopId.Any(character => character is < '0' or > '9') || Path.IsPathRooted(relativePath))
+    {
+      return null;
+    }
+    var normalizedRoot = Path.GetFullPath(workshopRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    var suffix = Path.Combine("steamapps", "workshop", "content", "431960");
+    if (!normalizedRoot.EndsWith(Path.DirectorySeparatorChar + suffix, StringComparison.OrdinalIgnoreCase))
+    {
+      return null;
+    }
+    var workshopDirectory = Path.Combine(normalizedRoot, workshopId);
+    var originalPath = Path.GetFullPath(Path.Combine(workshopDirectory, relativePath));
+    if (!IsInsideDirectory(workshopDirectory, originalPath) || !File.Exists(originalPath) ||
+        WallpaperCatalog.GetKind(originalPath) != WallpaperKind.Video)
+    {
+      return null;
+    }
+    if ((File.GetAttributes(originalPath) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+    {
+      return null;
+    }
+    return originalPath;
+  }
+
+  private PerformanceMode EffectivePerformanceMode()
+  {
+    var inFlight = Volatile.Read(ref _inFlightPerformanceMode);
+    return inFlight >= 0 ? (PerformanceMode)inFlight : _performanceModeStore.Load();
+  }
+
+  private static bool IsInsideDirectory(string directory, string path)
+  {
+    var relative = Path.GetRelativePath(Path.GetFullPath(directory), Path.GetFullPath(path));
+    return !Path.IsPathRooted(relative) &&
+      !relative.Equals("..", StringComparison.Ordinal) &&
+      !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
   }
 
   public async Task<IReadOnlyList<WallpaperEngineItem>> ListWallpaperEngineAsync(
@@ -426,23 +630,28 @@ internal sealed class DreamSkinService : IDisposable
     }
   }
 
-  public async Task SetPausedAsync(bool paused, CancellationToken cancellationToken = default)
-  {
-    await RunWallpaperChangeAsync(async () =>
+  public Task SetPausedAsync(bool paused, CancellationToken cancellationToken = default) =>
+    RunWallpaperChangeAsync(async () =>
     {
-      if (!paused && await RefreshActiveSceneStreamAsync(cancellationToken) && !GetStatus().WatcherRunning)
-      {
-        await StartAsync(cancellationToken);
-      }
-      var result = await RunManagerCommandAsync(
-        new[] { "-Action", paused ? "Pause" : "Resume" }, cancellationToken);
-      result.ThrowIfFailed(paused ? ManagerLanguage.Text("暂停皮肤", "Pause the skin") : ManagerLanguage.Text("恢复皮肤", "Resume the skin"));
-      if (paused)
-      {
-        await StopSceneStreamAsync();
-      }
-      return result;
+      await SetPausedCoreAsync(paused, cancellationToken);
+      // A user-initiated pause or resume supersedes any pending exit pause.
+      _exitPauseStore.Clear();
+      return true;
     }, cancellationToken);
+
+  private async Task SetPausedCoreAsync(bool paused, CancellationToken cancellationToken)
+  {
+    if (!paused && await RefreshActiveSceneStreamAsync(cancellationToken) && !GetStatus().WatcherRunning)
+    {
+      await StartAsync(cancellationToken);
+    }
+    var result = await RunManagerCommandAsync(
+      new[] { "-Action", paused ? "Pause" : "Resume" }, cancellationToken);
+    result.ThrowIfFailed(paused ? ManagerLanguage.Text("暂停皮肤", "Pause the skin") : ManagerLanguage.Text("恢复皮肤", "Resume the skin"));
+    if (paused)
+    {
+      await StopSceneStreamAsync();
+    }
   }
 
   public async Task RestoreAsync(CancellationToken cancellationToken = default)
@@ -467,6 +676,70 @@ internal sealed class DreamSkinService : IDisposable
       result.ThrowIfFailed(ManagerLanguage.Text("恢复 Codex 官方外观", "Restore the official Codex appearance"));
       await StopSceneStreamAsync();
       return result;
+    }, cancellationToken);
+  }
+
+  // Tray exit while SceneViewer is streaming would otherwise let
+  // DreamSkinService.Dispose kill the renderer and leave active-theme pointing
+  // at a dead loopback URL. Pause through the shared pause marker so the
+  // injector removes the live skin, wait for StopAsync to release the renderer
+  // and its stream file, and return only when it is safe for the caller to
+  // exit. Any failure restores the pre-exit state where possible and leaves
+  // the manager running.
+  public Task<bool> StopActiveSceneForExitAsync(CancellationToken cancellationToken = default)
+  {
+    return RunWallpaperChangeAsync(async () =>
+    {
+      if (_sceneStream is null)
+      {
+        return false;
+      }
+      var pausedBefore = GetStatus().Paused;
+      var exitPauseRecorded = false;
+      if (!pausedBefore)
+      {
+        // The explicit exit choice commits to pausing the scene. Finish the
+        // pause transaction instead of cancelling halfway through writing the
+        // shared pause marker.
+        var pauseResult = await RunManagerCommandAsync(
+          new[] { "-Action", "Pause" }, CancellationToken.None);
+        pauseResult.ThrowIfFailed(ManagerLanguage.Text("暂停皮肤", "Pause the skin"));
+        try
+        {
+          _exitPauseStore.RecordCurrentPause();
+          exitPauseRecorded = true;
+        }
+        catch (Exception exception)
+        {
+          await RestoreAfterFailedExitAsync(pausedBefore);
+          throw new InvalidOperationException(ManagerLanguage.Text(
+            $"无法记录退出时的场景暂停状态，管理器保持运行：{exception.Message}",
+            $"Could not record the scene pause for exit; the manager stays open: {exception.Message}"), exception);
+        }
+      }
+      try
+      {
+        await StopSceneStreamForExitAsync();
+      }
+      catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+      {
+        if (exitPauseRecorded)
+        {
+          await RestoreAfterFailedExitAsync(pausedBefore);
+        }
+        throw;
+      }
+      catch (Exception exception)
+      {
+        if (exitPauseRecorded)
+        {
+          await RestoreAfterFailedExitAsync(pausedBefore);
+        }
+        throw new InvalidOperationException(ManagerLanguage.Text(
+          $"无法安全停止场景渲染器，管理器保持运行：{exception.Message}",
+          $"Could not stop the scene renderer safely; the manager stays open: {exception.Message}"), exception);
+      }
+      return true;
     }, cancellationToken);
   }
 
@@ -574,7 +847,8 @@ internal sealed class DreamSkinService : IDisposable
       mediaPath,
       mediaKind,
       reveal,
-      ReadPanelTransparencyPercent(ThemePreferencesPath, activeThemeId));
+      ReadPanelTransparencyPercent(ThemePreferencesPath, activeThemeId),
+      EffectivePerformanceMode());
   }
 
   private Task<ProcessResult> RunManagerCommandAsync(
@@ -707,6 +981,47 @@ internal sealed class DreamSkinService : IDisposable
     {
       previous.Dispose();
       _sceneStream = null;
+    }
+  }
+
+  private async Task StopSceneStreamForExitAsync()
+  {
+    var previous = _sceneStream;
+    if (previous is null)
+    {
+      return;
+    }
+    // StopSceneStreamAsync swallows cleanup failures because a theme change
+    // is already committed. Before process exit the caller must know the
+    // renderer finished, so let StopAsync failures propagate and keep the
+    // host reachable for a retry instead of dropping it from _sceneStream.
+    await previous.StopAsync();
+    previous.Dispose();
+    if (ReferenceEquals(_sceneStream, previous))
+    {
+      _sceneStream = null;
+    }
+  }
+
+  private async Task RestoreAfterFailedExitAsync(bool pausedBefore)
+  {
+    if (pausedBefore)
+    {
+      _exitPauseStore.Clear();
+      return;
+    }
+    try
+    {
+      if (GetStatus().Paused)
+      {
+        await SetPausedCoreAsync(false, CancellationToken.None);
+      }
+      _exitPauseStore.Clear();
+    }
+    catch
+    {
+      // Keep the exit-pause marker when the pause is still present so the
+      // next manager start can recover it; the original failure is reported.
     }
   }
 

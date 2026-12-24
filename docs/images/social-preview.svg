@@ -85,7 +85,7 @@
     <circle cx="634" cy="91" r="6" fill="#f47f9c"/>
     <circle cx="654" cy="91" r="6" fill="#f2c56e"/>
     <circle cx="674" cy="91" r="6" fill="#78d8a7"/>
-    <image href="screenshot-demo-art.png" x="630" y="92" width="590" height="456" preserveAspectRatio="xMidYMid slice" clip-path="url(#screen)"/>
+    <image href="wallpaper-demo.gif" x="630" y="92" width="590" height="456" preserveAspectRatio="xMidYMid slice" clip-path="url(#screen)"/>
   </g>
 
   <text x="64" y="574" fill="#8f8993" font-family="Segoe UI, Arial, sans-serif" font-size="16">

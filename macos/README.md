@@ -112,10 +112,7 @@ The user-provided source PNG is `1672 × 941`. Its pack contains a standardized
 derived `2560 × 1440` JPEG plus theme metadata; the derived export does not add
 source detail. The byte-identical source PNG is archived at
 [`docs/images/presets/arina-hashimoto-source.png`](../docs/images/presets/arina-hashimoto-source.png).
-The [light](../docs/images/presets/arina-hashimoto-light.jpg) and
-[dark](../docs/images/presets/arina-hashimoto-dark.jpg) images are real injected
-Codex screenshots for preview only — never import either screenshot as a
-background. The artwork is a user-provided AI-generated example, not an
+The artwork is a user-provided AI-generated example, not an
 official OpenAI/Codex visual or endorsement; confirm likeness and asset rights
 before redistributing it.
 

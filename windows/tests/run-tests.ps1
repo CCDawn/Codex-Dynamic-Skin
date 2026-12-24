@@ -1108,14 +1108,60 @@ try {
     throw 'An invalid packaged-app application ID was accepted.'
   }
   $fakeManifest.Package.Applications.Application[1].Id = 'App'
-  $fakeManifest.Package.Applications.Application += [pscustomobject]@{ Id = 'Duplicate'; Executable = 'app\ChatGPT.exe' }
+
+  $fakeManifest.Package.Applications.Application = @(
+    [pscustomobject]@{ Id = 'Skydive'; Executable = 'app\ChatGPT.exe' },
+    [pscustomobject]@{ Id = 'App'; Executable = 'app/ChatGPT.exe' },
+    [pscustomobject]@{ Id = 'Other'; Executable = 'other\Other.exe' }
+  )
+  $dualEntryInstall = ConvertTo-DreamSkinCodexInstall -Package $fakePackage -Manifest $fakeManifest
+  if ($null -eq $dualEntryInstall -or
+    $dualEntryInstall.ApplicationId -cne 'App' -or
+    $dualEntryInstall.AppUserModelId -cne 'OpenAI.Codex_test!App' -or
+    -not (Test-DreamSkinPathEqual -Left $dualEntryInstall.Executable -Right $fakeExecutable)) {
+    throw 'The official App and Skydive dual-entry manifest did not resolve to the validated Store package.'
+  }
+  Assert-DreamSkinCodexDirectLaunchTarget -Codex $dualEntryInstall
+
+  $fakeManifest.Package.Applications.Application = @(
+    [pscustomobject]@{ Id = 'App'; Executable = 'app\ChatGPT.exe' },
+    [pscustomobject]@{ Id = 'App'; Executable = 'app\ChatGPT.exe' }
+  )
+  if ($null -ne (ConvertTo-DreamSkinCodexInstall -Package $fakePackage -Manifest $fakeManifest)) {
+    throw 'A duplicated App entry was accepted as an official dual-entry manifest.'
+  }
+  $fakeManifest.Package.Applications.Application = @(
+    [pscustomobject]@{ Id = 'Skydive'; Executable = 'app\ChatGPT.exe' },
+    [pscustomobject]@{ Id = 'Duplicate'; Executable = 'app\ChatGPT.exe' }
+  )
   if ($null -ne (ConvertTo-DreamSkinCodexInstall -Package $fakePackage -Manifest $fakeManifest)) {
     throw 'An ambiguous packaged-app manifest was accepted.'
   }
-  $fakeManifest.Package.Applications.Application = @($fakeManifest.Package.Applications.Application[0..1])
-  $fakePackage.SignatureKind = 'Developer'
+  $fakeManifest.Package.Applications.Application = @(
+    [pscustomobject]@{ Id = 'App'; Executable = 'app\ChatGPT.exe' },
+    [pscustomobject]@{ Id = 'Skydive'; Executable = 'app\ChatGPT.exe' },
+    [pscustomobject]@{ Id = 'Extra'; Executable = 'app\ChatGPT.exe' }
+  )
   if ($null -ne (ConvertTo-DreamSkinCodexInstall -Package $fakePackage -Manifest $fakeManifest)) {
-    throw 'A non-Store Appx package was accepted as official Codex.'
+    throw 'A third same-executable entry was accepted alongside App and Skydive.'
+  }
+  $fakeManifest.Package.Applications.Application = @(
+    [pscustomobject]@{ Id = 'Skydive'; Executable = 'app\ChatGPT.exe' },
+    [pscustomobject]@{ Id = 'Skydive'; Executable = 'app\ChatGPT.exe' }
+  )
+  if ($null -ne (ConvertTo-DreamSkinCodexInstall -Package $fakePackage -Manifest $fakeManifest)) {
+    throw 'A duplicated Skydive entry was accepted as an official dual-entry manifest.'
+  }
+
+  $fakeManifest.Package.Applications.Application = @(
+    [pscustomobject]@{ Id = 'Other'; Executable = 'other\Other.exe' },
+    [pscustomobject]@{ Id = 'App'; Executable = 'app/ChatGPT.exe' }
+  )
+  foreach ($signatureKind in @('Developer', 'Unknown')) {
+    $fakePackage.SignatureKind = $signatureKind
+    if ($null -ne (ConvertTo-DreamSkinCodexInstall -Package $fakePackage -Manifest $fakeManifest)) {
+      throw "A $signatureKind Appx package was accepted as official Codex."
+    }
   }
   $fakePackage.SignatureKind = 'Store'
   $pathOnlyState = [pscustomobject]@{

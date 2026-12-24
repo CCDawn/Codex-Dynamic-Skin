@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "gallery-sketch",
+  "name": "灵感小宇宙 · Idea Cosmos",
+  "tagline": "把涂鸦与满格灵感贴进每次创作。",
+  "image": "background.png",
+  "appearance": "auto",
+  "ui": "full",
+  "art": {
+    "focusX": 0.75,
+    "focusY": 0.47,
+    "safeArea": "left",
+    "taskMode": "ambient"
+  }
+}

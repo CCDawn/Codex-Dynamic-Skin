@@ -1,16 +1,9 @@
+using static CodexDreamSkin.Manager.ManagerUiStyle;
+
 namespace CodexDreamSkin.Manager;
 
 internal sealed class WallpaperEngineDialog : Form
 {
-  private static readonly Color Canvas = Color.FromArgb(17, 19, 24);
-  private static readonly Color Surface = Color.FromArgb(25, 28, 35);
-  private static readonly Color SurfaceRaised = Color.FromArgb(34, 38, 47);
-  private static readonly Color SurfaceHover = Color.FromArgb(44, 48, 58);
-  private static readonly Color Accent = Color.FromArgb(225, 105, 131);
-  private static readonly Color AccentHover = Color.FromArgb(240, 124, 149);
-  private static readonly Color TextPrimary = Color.FromArgb(244, 240, 243);
-  private static readonly Color TextMuted = Color.FromArgb(167, 170, 180);
-
   private readonly DreamSkinService _service;
   private readonly CancellationToken _cancellationToken;
   private readonly ListBox _items = new();
@@ -57,7 +50,7 @@ internal sealed class WallpaperEngineDialog : Form
       BackColor = Canvas,
     };
     layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
-    layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+    layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
     layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
     layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
     layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
@@ -77,7 +70,7 @@ internal sealed class WallpaperEngineDialog : Form
       Dock = DockStyle.Fill,
       Text = ManagerLanguage.Text("视频和 Scene 场景各显示一次；Scene 由独立本地渲染侧车播放，Web 暂不支持。", "Each video or scene appears once. Scenes render locally. Web wallpapers are currently unsupported."),
       ForeColor = TextMuted,
-      AutoEllipsis = true,
+      AutoEllipsis = false,
       TextAlign = ContentAlignment.MiddleLeft,
     };
     layout.Controls.Add(hint, 0, 1);
@@ -108,11 +101,11 @@ internal sealed class WallpaperEngineDialog : Form
       BackColor = Canvas,
       Padding = new Padding(0, 4, 0, 0),
     };
-    var closeButton = new ActionButton(ActionGlyph.Close) { DialogResult = DialogResult.Cancel, Width = 92, Height = 34 };
+    var closeButton = new ActionButton(ActionGlyph.Close) { DialogResult = DialogResult.Cancel, Width = 96, Height = 34 };
     ConfigureButton(closeButton, ManagerLanguage.Text("关闭", "Close"), false);
     closeButton.AccessibleName = ManagerLanguage.Text("关闭 Wallpaper Engine 本地壁纸窗口", "Close the local Wallpaper Engine wallpapers window");
     ConfigureButton(_importButton, ManagerLanguage.Text("导入到主页", "Import"), true);
-    _importButton.Width = 112;
+    _importButton.Width = 128;
     _importButton.Height = 34;
     _importButton.AccessibleName = ManagerLanguage.Text("将选中的 Wallpaper Engine 壁纸导入主页", "Import the selected Wallpaper Engine wallpapers into the library");
     _importButton.Click += (_, _) => ImportSelected();
@@ -199,19 +192,7 @@ internal sealed class WallpaperEngineDialog : Form
   private void ShowError(Exception exception)
   {
     _statusLabel.Text = exception.Message;
-    _statusLabel.ForeColor = Color.FromArgb(246, 128, 128);
+    _statusLabel.ForeColor = ErrorText;
     MessageBox.Show(exception.Message, ManagerLanguage.Text("Wallpaper Engine 本地壁纸", "Local Wallpaper Engine wallpapers"), MessageBoxButtons.OK, MessageBoxIcon.Error);
-  }
-
-  private static void ConfigureButton(Button button, string text, bool primary)
-  {
-    button.Text = text;
-    button.FlatStyle = FlatStyle.Flat;
-    button.FlatAppearance.BorderSize = primary ? 0 : 1;
-    button.FlatAppearance.BorderColor = Color.FromArgb(70, 75, 88);
-    button.BackColor = primary ? Accent : SurfaceRaised;
-    button.ForeColor = primary ? Color.White : TextPrimary;
-    button.Cursor = Cursors.Hand;
-    button.FlatAppearance.MouseOverBackColor = primary ? AccentHover : SurfaceHover;
   }
 }

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "gallery-rose",
+  "name": "粉色玫瑰 · Rose Whisper",
+  "tagline": "柔和玫瑰，慢慢展开灵感。",
+  "image": "background.png",
+  "appearance": "auto",
+  "ui": "full",
+  "art": {
+    "focusX": 0.75,
+    "focusY": 0.45,
+    "safeArea": "left",
+    "taskMode": "ambient"
+  }
+}

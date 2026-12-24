@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -23,6 +24,29 @@ export function themePreferencesPath(platform = process.platform, env = process.
       ? path.join(home, "Library", "Application Support", "CodexDreamSkinStudio")
       : path.join(env.XDG_DATA_HOME || path.join(home, ".local", "share"), "CodexDreamSkin");
   return path.join(stateRoot, "theme-preferences.json");
+}
+
+// This is a local, global preference. Never take a performance mode from
+// downloaded theme metadata. A missing or damaged file preserves full motion.
+export async function readPerformanceMode({ preferencesPath = themePreferencesPath() } = {}) {
+  const file = path.join(path.dirname(preferencesPath), "performance-mode.json");
+  let handle;
+  try {
+    const stat = await fs.lstat(file);
+    if (!stat.isFile() || stat.size > 1024) return "smooth";
+    handle = await fs.open(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0) | (fsConstants.O_NONBLOCK || 0));
+    if (!(await handle.stat()).isFile()) return "smooth";
+    const bytes = Buffer.alloc(1025);
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+    if (bytesRead > 1024) return "smooth";
+    const data = JSON.parse(bytes.toString("utf8", 0, bytesRead).replace(/^\uFEFF/, ""));
+    if (data?.schemaVersion === 1 && ["balanced", "saver"].includes(data.mode)) return data.mode;
+  } catch {
+    // Settings can be absent on first launch or mid-upgrade.
+  } finally {
+    await handle?.close();
+  }
+  return "smooth";
 }
 
 const MAX_BYTES = 256 * 1024;

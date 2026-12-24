@@ -535,9 +535,9 @@ function assertAnimationLifecycle(css) {
     "document:visibilitychange", "window:pagehide", "window:pageshow",
     `media:${motionQuery}:change`, "connection:change",
   ];
-  const install = (options = {}, animation = undefined) => {
+  const install = (options = {}, animation = undefined, theme = {}) => {
     const view = makeFixture(options);
-    vm.runInNewContext(view.payloadFor({ animation }), view.context);
+    vm.runInNewContext(view.payloadFor({ ...theme, animation }), view.context);
     return view;
   };
   const changeMotionPreference = (view, matches) => {
@@ -551,7 +551,7 @@ function assertAnimationLifecycle(css) {
     view.document.visibilityState = state;
     view.document.dispatchEvent({ type: "visibilitychange" });
   };
-  const assertNoFrameLoop = (view) => {
+  const assertNoFrameLoop = (view, expectedTimers = []) => {
     assert.equal(view.frameActivity.requested, 0, "Ambient effects must not request JavaScript frames");
     assert.equal(view.frames.size, 0);
     // The fork arms a page-level revival heartbeat (10s, cross-install by
@@ -560,11 +560,12 @@ function assertAnimationLifecycle(css) {
     const nonHeartbeat = [...view.intervals.values()].filter((entry) => entry.delay !== 10000);
     assert.equal(nonHeartbeat.length, 1, "Animation must retain only the existing renderer safety interval");
     assert.equal(nonHeartbeat[0].delay, 30000);
-    assert.equal(view.timers.size, 0, "Visibility and motion changes must not start a frame timer");
+    assert.deepEqual([...view.timers.values()].map(t => t.delay), expectedTimers,
+      "Only an explicitly expected one-shot decoder release may be scheduled");
   };
-  const assertMotion = (view, expected) => {
+  const assertMotion = (view, expected, expectedTimers = []) => {
     assert.equal(view.attrs.get("data-dream-motion"), expected);
-    assertNoFrameLoop(view);
+    assertNoFrameLoop(view, expectedTimers);
   };
 
   const staticView = install();
@@ -726,6 +727,125 @@ function assertAnimationLifecycle(css) {
   repeated.mediaQueries.get(motionQuery).dispatchEvent({ type: "change", matches: false });
   assert.equal(repeated.attrs.size, 0, "Events after pause must not recreate motion or skin attributes");
 
+  const ambient = { enabled: true, preset: "aurora", power: "auto" };
+  const coveredStatic = install({}, ambient, {
+    ui: "wallpaper-only",
+    media: { type: "image", opacity: 0 },
+  });
+  assert.equal(coveredStatic.attrs.get("data-dream-ui"), "wallpaper-only");
+  assert.equal(coveredStatic.rootStyle.getPropertyValue("--dream-wallpaper-reveal"), "0.00");
+  assert.equal(coveredStatic.rootStyle.getPropertyValue("--dream-wallpaper-cover"), "100%");
+  assertMotion(coveredStatic, "covered");
+  const coveredState = coveredStatic.window.__CODEX_DREAM_SKIN_STATE__;
+  assert.equal(coveredState.setWallpaperReveal(0.4), 0.4);
+  assertMotion(coveredStatic, "running");
+  assert.equal(coveredState.setWallpaperReveal(0), 0);
+  assertMotion(coveredStatic, "covered");
+  changeVisibility(coveredStatic, true);
+  assertMotion(coveredStatic, "hidden");
+  changeVisibility(coveredStatic, false);
+  assertMotion(coveredStatic, "covered");
+  coveredState.setWallpaperReveal(0.4);
+  changeVisibility(coveredStatic, true);
+  assertMotion(coveredStatic, "hidden");
+  changeVisibility(coveredStatic, false);
+  assertMotion(coveredStatic, "running");
+  coveredStatic.window.dispatchEvent({ type: "pagehide" });
+  assertMotion(coveredStatic, "suspended");
+  coveredStatic.window.dispatchEvent({ type: "pageshow" });
+  assertMotion(coveredStatic, "running");
+  coveredState.setWallpaperReveal(0);
+  assertMotion(coveredStatic, "covered");
+  coveredStatic.window.dispatchEvent({ type: "pagehide" });
+  assertMotion(coveredStatic, "suspended");
+  coveredStatic.window.dispatchEvent({ type: "pageshow" });
+  assertMotion(coveredStatic, "covered");
+  coveredStatic.window.__CODEX_DREAM_SKIN_STATE__.cleanup();
+
+  const fullRevealZero = install({}, ambient, {
+    ui: "full",
+    media: { type: "image", opacity: 0 },
+  });
+  assert.equal(fullRevealZero.attrs.get("data-dream-ui"), "full");
+  assertMotion(fullRevealZero, "running");
+  const fullRevealState = fullRevealZero.window.__CODEX_DREAM_SKIN_STATE__;
+  assert.equal(fullRevealState.setWallpaperReveal(0.4), 0.4);
+  assertMotion(fullRevealZero, "running");
+  assert.equal(fullRevealState.setWallpaperReveal(0), 0);
+  assertMotion(fullRevealZero, "running");
+  changeVisibility(fullRevealZero, true);
+  assertMotion(fullRevealZero, "hidden");
+  changeVisibility(fullRevealZero, false);
+  assertMotion(fullRevealZero, "running");
+  fullRevealZero.window.__CODEX_DREAM_SKIN_STATE__.cleanup();
+
+  const liveVideo = install({}, ambient, {
+    ui: "wallpaper-only",
+    media: { type: "video", mime: "video/mp4", size: 11, opacity: 0 },
+  });
+  const liveVideoState = liveVideo.window.__CODEX_DREAM_SKIN_STATE__;
+  const liveVideoElement = liveVideo.videoElements[0];
+  assert.ok(liveVideoElement, "Video wallpapers must retain their media element.");
+  assert.equal(liveVideoElement.paused, true, "Reveal 0 still pauses video playback.");
+  assertMotion(liveVideo, "running");
+  const liveVideoBytes = Buffer.from("video-frame");
+  assert.equal(liveVideoState.beginMedia({ mime: "video/mp4", size: liveVideoBytes.length }), true);
+  assert.equal(liveVideoState.appendMedia(liveVideoBytes.toString("base64")), true);
+  assert.equal(liveVideoState.commitMedia(), true);
+  assert.equal(liveVideoElement.paused, true, "Video stays paused while reveal remains 0.");
+  assert.equal(liveVideoState.setWallpaperReveal(0.5), 0.5);
+  assert.equal(liveVideoElement.paused, false, "Increasing reveal resumes video playback.");
+  assertMotion(liveVideo, "running");
+  changeVisibility(liveVideo, true);
+  assert.equal(liveVideoElement.paused, true, "A hidden page pauses video playback.");
+  assertMotion(liveVideo, "hidden", [30000]);
+  changeVisibility(liveVideo, false);
+  assert.equal(liveVideoElement.paused, false, "Showing the page resumes video playback.");
+  assertMotion(liveVideo, "running");
+  assert.equal(liveVideoState.setWallpaperReveal(0), 0);
+  assert.equal(liveVideoElement.paused, true, "Returning reveal to 0 pauses video playback.");
+  assertMotion(liveVideo, "running", [30000]);
+  changeVisibility(liveVideo, true);
+  changeVisibility(liveVideo, false);
+  assert.equal(liveVideoElement.paused, true);
+  liveVideoState.cleanup();
+  assert.equal(liveVideo.timers.size, 0);
+
+  for (const [performanceMode, delay] of [["smooth", 30000], ["balanced", 15000], ["saver", 8000], ["?bad", 30000]]) {
+    const player = install({}, ambient, {
+      performanceMode, ui: "wallpaper-only",
+      media: { type: "video", mime: "video/mp4", size: liveVideoBytes.length, opacity: 1 },
+    });
+    const state = player.window.__CODEX_DREAM_SKIN_STATE__;
+    assert.equal(player.attrs.get("data-dream-performance"), performanceMode === "?bad" ? "smooth" : performanceMode);
+    assert.ok(state.beginMedia({ mime: "video/mp4", size: liveVideoBytes.length }));
+    assert.ok(state.appendMedia(liveVideoBytes.toString("base64")));
+    assert.ok(state.commitMedia());
+    const element = player.videoElements[0];
+    const originalUrl = element.src;
+    element.currentTime = 7.25;
+    changeVisibility(player, true);
+    assertMotion(player, "hidden", [delay]);
+    state.ensure();
+    assert.equal(player.timers.size, 1, "Heartbeat must not keep postponing decoder release");
+    const [[id, timer]] = player.timers;
+    player.timers.delete(id);
+    timer.callback();
+    assert.equal(element.src, "");
+    element.currentTime = 0;
+    state.ensure();
+    assert.equal(element.src, "", "Idle heartbeat must not restart decoding");
+    assert.equal(state.mediaUrl, originalUrl);
+    changeVisibility(player, false);
+    assert.equal(element.src, originalUrl);
+    assert.equal(element.currentTime, 7.25);
+    assert.equal(element.paused, false);
+    assertMotion(player, "running");
+    state.cleanup();
+    assert.equal(player.attrs.has("data-dream-performance"), false);
+    assert.ok(player.revoked.includes(originalUrl));
+  }
+
   const layer = css.match(/html\[data-dream-skin="active"\]:is\(\[data-dream-animation="aurora"\], \[data-dream-animation="starfield"\]\) body::before\s*\{([^}]+)\}/)?.[1];
   assert.ok(layer, "The built-in layer must require an active skin and a recognized preset");
   assert.match(layer, /position:\s*fixed;/);
@@ -805,6 +925,22 @@ export async function runRendererRuntimeTest(assetRoot) {
   const composerChrome = '(?:__DREAM_SELECTOR_COMPOSER_CHROME__|:is\\(\\.composer-surface-chrome, \\[class\\*="ComposerLayoutRoot"\\], \\[data-composer-surface-variant\\]\\[data-composer-radius-variant\\]\\))';
   const floatingDock = '(?:__DREAM_SELECTOR_FLOATING_DOCK__|\\[class\\*="app-shell-panel-background"\\])';
   const titlebarCapsule = '(?:__DREAM_SELECTOR_TITLEBAR_CAPSULE__|\\[data-app-shell-titlebar="true"\\] \\[data-control-group\\])';
+  assert.ok(
+    css.replace(/\s+/g, " ").includes(
+      'html[data-dream-skin="active"] main:is(.main-surface, [data-app-shell-main-surface], [class*="MainContentSurface"]) ' +
+      '[class*="--thread-content-responsive-max-width:"] > div[data-app-shell-fade="true"][aria-hidden="true"].pointer-events-none.top-0:empty ' +
+      '{ background-image: none !important; }',
+    ),
+    "Codex 26.1215's top fade must not paint a solid band over wallpaper outside the old thread wrapper.",
+  );
+  const videoReading = 'html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:has(#codex-dream-skin-media)';
+  for (const target of [".shell-debug-panel-margins", ".thread-scroll-container[data-app-action-timeline-scroll]"]) {
+    const rule = css.replace(/\s+/g, " ").split(videoReading + " " + target + " {")[1]?.split("}")[0];
+    assert.ok(rule?.includes("var(--ds-reading-fill)") && rule.includes("linear-gradient("),
+      "Video contrast must stay anchored to the native toolbar and reading area: " + target);
+  }
+  assert.ok(css.includes("--ds-reading-alpha: clamp(0, calc((var(--dream-wallpaper-reveal, 1) - 0.35) * 2), 0.74)"),
+    "The reading tint must track live reveal changes and leave low-opacity video alone.");
   const threadFade = 'div[aria-hidden="true"].pointer-events-none.absolute.inset-x-0.top-0.z-20[class*="bg-[image:var(--app-shell-content-fade,"]:empty';
   assert.ok(
     css.replace(/\s+/g, " ").includes(
@@ -816,7 +952,7 @@ export async function runRendererRuntimeTest(assetRoot) {
   // Wallpaper-only card material: the relative-color fill every panel and leaf
   // card carries, and the catch-all's :not() chain repeated on each non-sidebar
   // line so a target that also carries a bg-surface* class still out-ranks it.
-  const cardMaterial = 'rgb\\(from var\\(--color-surface, #ffffff\\) r g b / var\\(--ds-card-alpha\\)\\) !important';
+  const cardMaterial = 'var\\(--ds-card-fill\\) !important';
   const dsExclusions = ':not\\(\\[role="dialog"\\]\\):not\\(\\[role="menu"\\]\\):not\\(\\[role="listbox"\\]\\):not\\(button\\):not\\(a\\):not\\(input\\):not\\(textarea\\):not\\(select\\)';
   for (const keptRule of [
     /html\[data-dream-skin="active"\] \[data-app-shell-page-surface="true"\],/,
@@ -838,11 +974,7 @@ export async function runRendererRuntimeTest(assetRoot) {
     // square ComposerLayoutRoot wrapper must clear instead, or translucent
     // white spikes poke out behind the rounded card (26.1106).
     new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] ${shellMain} ${composerChrome} \\{\\s*background: transparent !important;\\s*\\}`),
-    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] ${shellMain} aside\\[class\\*="banner-"\\] \\{\\s*background-color: rgb\\(from var\\(--color-surface, #ffffff\\) r g b / var\\(--ds-user-surface-alpha, var\\(--ds-upload-panel-alpha, 0\\.92\\)\\)\\) !important;\\s*\\}`),
-    // The composer body keeps its dark card colour but follows the panel
-    // slider now: it resolves --ds-card-alpha instead of a fixed tint, so the
-    // input field stays readable at any slider alpha.
-    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\]\\s+\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\[class\\*="ComposerLayoutBody"\\]\\s*\\{\\s*background-color: rgb\\(26 28 31 / var\\(--ds-card-alpha\\)\\) !important;`),
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] ${shellMain} aside\\[class\\*="banner-"\\] \\{\\s*background-color: var\\(--ds-card-fill\\) !important;\\s*\\}`),
     // Codex 26.1117's floating conversation dock paints an opaque native pane
     // through bg-[var(--app-shell-panel-background,...)] — no bg-surface token
     // and no module name — so neither the token-family rules nor the catch-all
@@ -867,8 +999,8 @@ export async function runRendererRuntimeTest(assetRoot) {
     // the veil stays on body::before behind an explicit preset-exclusion gate
     // (declarations unchanged), and with a preset on it moves to body::after,
     // which paints after body::before so wallpaper and animation dim together.
-    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\]:not\\(:has\\(#codex-dream-skin-media\\)\\):not\\(:is\\(\\[data-dream-animation="aurora"\\], \\[data-dream-animation="starfield"\\]\\)\\) body::before \\{\\s*content: "" !important;\\s*position: fixed !important;\\s*inset: 0 !important;\\s*z-index: -1 !important;\\s*pointer-events: none !important;\\s*background-color: var\\(--codex-base-surface, var\\(--color-surface, #181818\\)\\) !important;\\s*background-image: none !important;\\s*opacity: calc\\(1 - var\\(--dream-wallpaper-reveal, 1\\)\\) !important;\\s*\\}`),
-    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\]:not\\(:has\\(#codex-dream-skin-media\\)\\):is\\(\\[data-dream-animation="aurora"\\], \\[data-dream-animation="starfield"\\]\\) body::after \\{\\s*content: "" !important;\\s*position: fixed !important;\\s*inset: 0 !important;\\s*z-index: -1 !important;\\s*pointer-events: none !important;\\s*background-color: var\\(--codex-base-surface, var\\(--color-surface, #181818\\)\\) !important;\\s*background-image: none !important;\\s*opacity: calc\\(1 - var\\(--dream-wallpaper-reveal, 1\\)\\) !important;\\s*\\}`),
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\]:not\\(:has\\(#codex-dream-skin-media\\)\\):not\\(:is\\(\\[data-dream-animation="aurora"\\], \\[data-dream-animation="starfield"\\]\\)\\) body::before \\{\\s*content: "" !important;\\s*position: fixed !important;\\s*inset: 0 !important;\\s*z-index: -1 !important;\\s*pointer-events: none !important;\\s*background-color: var\\(--codex-base-surface, var\\(--ds-native-surface\\)\\) !important;\\s*background-image: none !important;\\s*opacity: calc\\(1 - var\\(--dream-wallpaper-reveal, 1\\)\\) !important;\\s*\\}`),
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\]:not\\(:has\\(#codex-dream-skin-media\\)\\):is\\(\\[data-dream-animation="aurora"\\], \\[data-dream-animation="starfield"\\]\\) body::after \\{\\s*content: "" !important;\\s*position: fixed !important;\\s*inset: 0 !important;\\s*z-index: -1 !important;\\s*pointer-events: none !important;\\s*background-color: var\\(--codex-base-surface, var\\(--ds-native-surface\\)\\) !important;\\s*background-image: none !important;\\s*opacity: calc\\(1 - var\\(--dream-wallpaper-reveal, 1\\)\\) !important;\\s*\\}`),
     // A negative-z cover only paints above body's own wallpaper once body is
     // a stacking context; without the isolation the reveal slider measurably
     // changes 0 pixels for static wallpapers.
@@ -876,7 +1008,7 @@ export async function runRendererRuntimeTest(assetRoot) {
     // 26.1120 gives the panel slider a new job: the window shell stops carrying
     // a tint entirely and the slider resolves once into --ds-card-alpha on the
     // root element, so every card and panel below composes to one alpha.
-    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\{\\s*--ds-card-alpha: var\\(--ds-user-surface-alpha, var\\(--ds-upload-panel-alpha, 0\\.70\\)\\);\\s*\\}`),
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\{[^}]*--ds-card-alpha: var\\(--ds-user-surface-alpha, var\\(--ds-upload-panel-alpha, 0\\.70\\)\\);[^}]*\\}`),
     // The shared card-material rule paints exactly five targets: the sidebar
     // column plus summary panels, user bubbles and the OUTERMOST turn-diff /
     // resource-card matches (the :is(...) guards skip nested matches). The
@@ -884,15 +1016,87 @@ export async function runRendererRuntimeTest(assetRoot) {
     // that also carries a bg-surface* class still wins.
     new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] ${leftPanel},\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[data-summary-panel-variant\\]${dsExclusions},\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="bg-user-message"\\]${dsExclusions},\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="turn-diff"\\]${dsExclusions}:not\\(:is\\(\\[class\\*="turn-diff"\\]\\) \\*\\),\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="resource-card"\\]${dsExclusions}:not\\(:is\\(\\[class\\*="resource-card"\\]\\) \\*\\) \\{\\s*background-color: ${cardMaterial};\\s*\\}`),
     // With the surface fills gone the cards need their hairline edges back:
-    // user bubbles keep 0.14, the outermost turn-diff / resource-card 0.12.
-    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="bg-user-message"\\] \\{\\s*box-shadow: 0 0 0 1px rgb\\(26 28 31 / 0\\.14\\) !important;\\s*\\}`),
-    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="turn-diff"\\]:not\\(:is\\(\\[class\\*="turn-diff"\\]\\) \\*\\),\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="resource-card"\\]:not\\(:is\\(\\[class\\*="resource-card"\\]\\) \\*\\) \\{\\s*box-shadow: 0 0 0 1px rgb\\(26 28 31 / 0\\.12\\) !important;\\s*\\}`),
+    // Bubbles and resource cards share the shell-aware edge color.
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="bg-user-message"\\] \\{\\s*box-shadow: 0 0 0 1px var\\(--ds-card-edge\\) !important;\\s*\\}`),
+    new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="turn-diff"\\]:not\\(:is\\(\\[class\\*="turn-diff"\\]\\) \\*\\),\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] \\[class\\*="resource-card"\\]:not\\(:is\\(\\[class\\*="resource-card"\\]\\) \\*\\) \\{\\s*box-shadow: 0 0 0 1px var\\(--ds-card-edge\\) !important;\\s*\\}`),
     // The window itself has no tint: wallpaper-only paints the wallpaper once
     // on body, and #root and every pane under it stay clear.
     new RegExp(`html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] #root,\\s*html\\[data-dream-skin="active"\\]\\[data-dream-ui="wallpaper-only"\\] #root main \\{\\s*background-color: transparent !important;\\s*\\}`),
   ]) {
     assert.match(css, keptRule, "Surface-transparency rules must stay active in wallpaper-only mode.");
   }
+  for (const token of [
+    "--ds-native-surface: var(--color-surface, var(--ds-surface-fallback));",
+    "--ds-surface-fallback: #1a1c1f;",
+    "--ds-card-fill: rgb(from var(--ds-native-surface) r g b / var(--ds-card-alpha));",
+    "--ds-card-edge: rgb(255 255 255 / 0.16);",
+  ]) assert.ok(singleLineCss.includes(token), token);
+  assert.ok(singleLineCss.includes(paper + '[data-dream-shell="light"] { --ds-surface-fallback: #fff; --ds-card-edge: rgb(26 28 31 / 0.12);'));
+  assert.ok(singleLineCss.includes(paper + ' ' + embedded +
+    ' .message-row:not(.self) .message-bubble[data-orbit-message-text-part] { background-color: var(--ds-card-fill) !important;'));
+  assert.match(css, /:is\(\[role="dialog"\].*?\[role="menu"\].*?\[role="listbox"\].*?\) \{\s*background-color: rgb\(from var\(--ds-native-surface\) r g b \/ 0\.98\) !important;/);
+  const clippedComposerSelector = '[class*="ComposerLayoutRoot"][data-composer-surface-variant][data-composer-radius-variant]:has(> [class*="ClippedBody-"])';
+  const bodyGuard = ':not(:where([data-composer-surface-variant][data-composer-radius-variant] > [class*="ClippedBody-"]))';
+  const legacyBody = '[class*="ComposerLayoutBody"]';
+  const composerSelector = paper + " " + clippedComposerSelector + ", " + paper + " " + legacyBody.repeat(6) + bodyGuard;
+  assert.ok(singleLineCss.includes(paper + " " + clippedComposerSelector + ":focus-within, " +
+    paper + " " + legacyBody + bodyGuard + ":focus-within { outline: 1px solid"));
+  assert.ok(singleLineCss.includes(paper + " " + clippedComposerSelector +
+    ' > [class*="ClippedBody-"] { background: transparent !important; box-shadow: none !important; backdrop-filter: none !important;'));
+  assert.ok(singleLineCss.includes(paper + ' [data-composer-body] .ProseMirror p.placeholder::before { opacity: 1 !important;'));
+  assert.ok(singleLineCss.includes(paper + ' [data-composer-request-card] { background-color: var(--ds-card-fill) !important;'));
+  assert.ok(singleLineCss.includes(':not(:has([data-testid="image-preview-dismiss-area"])):not([aria-modal="true"].inset-0) { background-color: rgb(from var(--ds-native-surface)'));
+  assert.ok(singleLineCss.includes(':is([class*="bg-surface"], [class*="bg-token-surface"]):not(:where( button, a, input, textarea, select,'));
+  const threadViewport = paper + ' .thread-scroll-container[data-app-action-timeline-scroll]:has(> [class*="footer-"] [data-thread-scroll-footer])';
+  assert.ok(singleLineCss.includes(threadViewport + " { container-type: size; }"));
+  assert.ok(singleLineCss.includes(threadViewport + ' > [class*="scrollColumn-"] { animation: dream-skin-transcript-clip linear both; animation-timeline: scroll(nearest block);'));
+  assert.ok(singleLineCss.includes("calc(100% - 100cqh + var(--thread-scroll-padding-bottom, 0px))"));
+  assert.ok(singleLineCss.includes("to { clip-path: inset(0 0 var(--thread-scroll-padding-bottom, 0px) 0); }"));
+  const composerBodyRule = singleLineCss.split(composerSelector + " {")[1]?.split("}")[0];
+  assert.ok(composerBodyRule?.includes("background-color: var(--ds-card-fill) !important;"));
+  assert.ok(composerBodyRule, "The wallpaper-only composer body rule must exist.");
+  assert.doesNotMatch(
+    composerBodyRule,
+    /rgb\(\s*26\s+28\s+31\s*\/\s*var\(--ds-card-alpha\)\s*\)/i,
+    "The composer must not force the dark literal over a light native surface.",
+  );
+  assert.match(
+    composerBodyRule,
+    /box-shadow:\s*var\(--ds-composer-shadow\)\s*!important;/,
+    "The composer shadow must resolve through the shell-aware shared shadow token.",
+  );
+  assert.match(
+    composerBodyRule,
+    /backdrop-filter:\s*blur\(20px\)\s+saturate\(1\.05\)\s*!important;/,
+    "Wallpaper-only composer frosting must be preserved.",
+  );
+  assert.match(
+    composerBodyRule,
+    /-webkit-backdrop-filter:\s*blur\(20px\)\s+saturate\(1\.05\)\s*!important;/,
+    "The prefixed composer frosting must be preserved.",
+  );
+  const darkComposerShadow = css.match(
+    /html\[data-dream-skin="active"\]\[data-dream-ui="wallpaper-only"\]\s*\{([^}]*--ds-composer-shadow:[^}]*)\}/,
+  )?.[1]?.match(/--ds-composer-shadow:\s*([^;]+);/)?.[1];
+  const lightComposerShadow = css.match(
+    /html\[data-dream-skin="active"\]\[data-dream-ui="wallpaper-only"\]\[data-dream-shell="light"\]\s*\{([^}]*--ds-composer-shadow:[^}]*)\}/,
+  )?.[1]?.match(/--ds-composer-shadow:\s*([^;]+);/)?.[1];
+  assert.ok(darkComposerShadow, "Wallpaper-only must keep the existing dark/default composer shadow.");
+  assert.ok(lightComposerShadow, "Light shell must provide a lighter composer shadow.");
+  assert.match(
+    darkComposerShadow,
+    /^0 0 0 1px rgb\(255 255 255 \/ 0\.14\), 0 16px 38px rgb\(0 0 0 \/ 0\.32\)$/,
+    "Dark wallpaper-only composer shadow must retain its existing contrast and depth.",
+  );
+  const shadowAlphaValues = (value) => [...value.matchAll(/rgb\([^)]*\/\s*([0-9.]+)\s*\)/g)].map((match) => Number(match[1]));
+  const darkShadowAlphas = shadowAlphaValues(darkComposerShadow);
+  const lightShadowAlphas = shadowAlphaValues(lightComposerShadow);
+  assert.ok(darkShadowAlphas.length >= 2 && lightShadowAlphas.length >= 2,
+    "Both composer shadows must expose parseable RGB alpha values.");
+  assert.ok(Math.max(...lightShadowAlphas) < Math.max(...darkShadowAlphas),
+    `Light composer shadow (${lightComposerShadow}) must be lighter than the dark shadow (${darkComposerShadow}).`);
+  assert.ok(Math.max(...lightShadowAlphas) <= 0.12,
+    `Light composer shadow alpha must stay light; got ${Math.max(...lightShadowAlphas)}.`);
   // The tint the slider used to paint on the window shell is gone: no #root or
   // main.bg-surface alpha fill may come back, the old #root sidebar clear is
   // retired (the aside carries the card material itself), and the retired
@@ -1013,6 +1217,10 @@ export async function runRendererRuntimeTest(assetRoot) {
     /:is\(\[class~="group\/application-menu-top-bar"\], \[class\*="_ApplicationMenuTopBar_"\]\)[\s\S]{0,140}background:\s*rgb\(var\(--ds-panel-rgb\) \/ var\(--ds-upload-panel-alpha, \.38\)\)/,
     "The current Windows application menu bar must use the themed acrylic surface.",
   );
+  const backingSheet = css.match(/\.inset-y-0\.end-0\.bg-surface\s*\{([^}]*)\}/)?.[1];
+  assert.match(backingSheet, /border-radius:\s*0 !important;/);
+  assert.match(css, /\.inset-y-0\.end-0\.bg-surface::after\s*\{\s*box-shadow:\s*none !important;/,
+    "The native inset outline must not leave a second curved seam beside the sidebar");
   const titlebarDecoration = css.match(/\[data-app-shell-titlebar="true"\]::after\s*\{([^}]*)\}/)?.[1];
   assert.ok(titlebarDecoration, "The native titlebar decoration must exist");
   assert.match(titlebarDecoration, /position:\s*fixed;/);
@@ -1052,7 +1260,11 @@ export async function runRendererRuntimeTest(assetRoot) {
   // suggestions and cmdk search. Blur the painted popup, not its outer portal,
   // without replacing the author's alpha or changing legacy opaque themes.
   const popupRules = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)];
-  const tablePreviewRules = popupRules.filter((rule) => rule[1].includes('[data-testid="image-preview-dismiss-area"]'));
+  const previewRules = popupRules.filter((rule) => rule[1].includes('[data-testid="image-preview-dismiss-area"]'));
+  const exclusions = previewRules.filter(rule => rule[1].includes(':not(:has([data-testid="image-preview-dismiss-area"]))'));
+  assert.equal(exclusions.length, 1, "Only the wallpaper-only dialog fill excludes native image previews");
+  assert.ok(exclusions[0][1].trim().startsWith(paper));
+  const tablePreviewRules = previewRules.filter(rule => !exclusions.includes(rule));
   assert.equal(tablePreviewRules.length, 5, "Table expansion needs scoped scrim, alpha-only backdrop blur, fullscreen shell, panel and nested-background rules");
   for (const rule of tablePreviewRules) {
     assert.ok(rule[1].trim().startsWith('html[data-dream-skin="active"]') && /\btable\b/.test(rule[1]),
@@ -1540,6 +1752,7 @@ export async function runRendererRuntimeTest(assetRoot) {
   assert.equal(wallpaperStaticReveal.rootStyle.values.get("--dream-wallpaper-reveal"), "0.45");
   assert.equal(wallpaperStaticReveal.rootStyle.values.get("--dream-wallpaper-cover"), "55%");
   assert.equal(wallpaperStaticReveal.window.__CODEX_DREAM_SKIN_STATE__.setWallpaperReveal(0.8), 0.8);
+  assert.equal(wallpaperStaticReveal.window.__CODEX_DREAM_SKIN_STATE__.config.wallpaperReveal, 0.8);
   assert.equal(wallpaperStaticReveal.rootStyle.values.get("--dream-wallpaper-reveal"), "0.80");
   assert.equal(wallpaperStaticReveal.rootStyle.values.get("--dream-wallpaper-cover"), "20%");
 
@@ -1551,6 +1764,63 @@ export async function runRendererRuntimeTest(assetRoot) {
   assert.equal(explicitFull.attrs.get("data-dream-ui"), "full");
   assert.equal(explicitFull.rootStyle.values.get("--ds-theme-surface-radius"), "12px",
     "full mode keeps writing the reskin tokens");
+
+  // Full image themes follow native light/dark switches in place without
+  // discarding either explicit concentration control: the user transparency
+  // override and the live wallpaper reveal must survive theme reapplication.
+  const fullImageTheme = {
+    appearance: "auto",
+    ui: "full",
+    art: { safeArea: "left", taskMode: "ambient" },
+    media: { type: "image", opacity: 0.35 },
+    userTransparency: 65,
+    colors: { panel: "#ff336633", background: "#33ff6640", panelAlt: "#3366ff4d" },
+  };
+  const fullImage = makeFixture({ nativeAppearance: "dark" });
+  fullImage.attrs.set("data-theme", "dark");
+  vm.runInNewContext(fullImage.payloadFor(fullImageTheme), fullImage.context);
+  const fullImageState = fullImage.window.__CODEX_DREAM_SKIN_STATE__;
+  const expectedUserAlpha = (100 - fullImageTheme.userTransparency) / 100;
+  let expectedWallpaperReveal = fullImageTheme.media.opacity;
+  const switchFullImageShell = (shell) => {
+    fullImage.attrs.set("data-theme", shell);
+    fullImage.observers
+      .find((observer) => observer.options?.attributeFilter?.includes("data-theme"))
+      .callback([]);
+    fullImage.flushTimers(64);
+  };
+  const assertFullImageOverrides = (expectedShell) => {
+    assert.equal(fullImage.attrs.get("data-dream-shell"), expectedShell);
+    assert.equal(fullImage.attrs.get("data-dream-ui"), "full",
+      "Full image themes must retain their reskin mode across light/dark switches.");
+    assert.equal(fullImage.attrs.get("data-dream-upload-alpha"), "true");
+    assert.equal(Number(fullImage.rootStyle.values.get("--ds-home-art-alpha")), expectedUserAlpha);
+    assert.equal(Number(fullImage.rootStyle.values.get("--ds-user-surface-alpha")), expectedUserAlpha,
+      "Explicit user transparency must survive light/dark theme reapplication.");
+    for (const name of ["--ds-upload-panel-alpha", "--ds-upload-bg-alpha", "--ds-upload-panel-alt-alpha"]) {
+      assert.equal(Number(fullImage.rootStyle.values.get(name)), expectedUserAlpha,
+        `${name} must keep the explicit user transparency override.`);
+    }
+    assert.equal(Number(fullImage.rootStyle.values.get("--dream-wallpaper-reveal")), expectedWallpaperReveal,
+      "The active wallpaper concentration must survive light/dark theme reapplication.");
+    assert.equal(fullImage.rootStyle.values.get("--dream-wallpaper-cover"),
+      `${Math.round((1 - expectedWallpaperReveal) * 100)}%`);
+    assert.equal(fullImageState.config.wallpaperReveal, expectedWallpaperReveal);
+    assert.ok(fullImage.rootStyle.values.get("--dream-skin-art")?.startsWith('url("blob:'),
+      "The image wallpaper layer must stay installed across light/dark switches.");
+  };
+  assertFullImageOverrides("dark");
+  expectedWallpaperReveal = 0.72;
+  assert.equal(fullImageState.setWallpaperReveal(expectedWallpaperReveal), expectedWallpaperReveal);
+  switchFullImageShell("light");
+  assert.strictEqual(fullImage.window.__CODEX_DREAM_SKIN_STATE__, fullImageState,
+    "A native appearance switch must update the same full image install in place.");
+  assertFullImageOverrides("light");
+  switchFullImageShell("dark");
+  assertFullImageOverrides("dark");
+  fullImageState.ensure({ root: true });
+  assertFullImageOverrides("dark");
+  fullImageState.cleanup();
 
   const landscape = makeFixture({ nativeAppearance: "dark" });
   vm.runInNewContext(landscape.payloadFor({

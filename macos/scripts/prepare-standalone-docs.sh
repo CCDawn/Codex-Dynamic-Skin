@@ -99,7 +99,6 @@ temporary="${NOTICE}.standalone"
 /usr/bin/sed \
   -e 's#`\.\./docs/#`docs/#g' \
   -e 's#- `\.\./windows/assets/dream-reference.jpg`#- `windows/assets/dream-reference.jpg` (full repository only; not included in this macOS archive)#' \
-  -e "s#They are included at the maintainer's direction as a local theme preset, source archive, and real runtime previews\.#The macOS preset and documentation images are included at the maintainer's direction as a local theme preset, source archive, and real runtime previews. The Windows counterpart is listed for full-repository license coverage and is not included in this macOS archive.#" \
   "$NOTICE" > "$temporary"
 /bin/mv "$temporary" "$NOTICE"
 
@@ -113,7 +112,8 @@ if /usr/bin/grep -E -q '`\.\./(docs|windows)/' "$NOTICE"; then
   printf 'Standalone NOTICE retains a parent-repository path: %s\n' "$NOTICE" >&2
   exit 1
 fi
-/usr/bin/grep -F -q 'not included in this macOS archive' "$NOTICE" || {
+if /usr/bin/grep -Fq 'windows/assets/dream-reference.jpg' "$NOTICE" &&
+   ! /usr/bin/grep -Fq '`windows/assets/dream-reference.jpg` (full repository only; not included in this macOS archive)' "$NOTICE"; then
   printf 'Standalone NOTICE does not identify the repository-only Windows asset.\n' >&2
   exit 1
-}
+fi

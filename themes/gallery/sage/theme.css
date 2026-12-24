@@ -1,0 +1,38 @@
+[data-ds-part="sidebar"] {
+  background-color: var(--ds-theme-color-panel);
+  color: var(--ds-theme-color-text);
+  border-right-color: rgba(169, 200, 155, 0.26);
+  border-right-width: 1px;
+  border-right-style: solid;
+  border-radius: 0px;
+  backdrop-filter: blur(8px);
+}
+
+[data-ds-part="composer"] {
+  background-color: var(--ds-theme-color-panel-alt);
+  color: var(--ds-theme-color-text);
+  border-color: var(--ds-theme-color-line);
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 19px;
+  backdrop-filter: blur(10px);
+}
+
+[data-ds-part="composer"]:hover {
+  border-color: #a9c89b;
+}
+
+[data-ds-part="composer"]:focus-visible {
+  border-color: #a9c89b;
+  box-shadow: 0 0 0 2px rgba(169, 200, 155, 0.35);
+}
+
+[data-ds-part="dialog"] {
+  background-color: var(--ds-theme-color-panel-alt);
+  color: var(--ds-theme-color-text);
+  border-color: #a9c89b;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 21px;
+  backdrop-filter: blur(12px);
+}

@@ -7,6 +7,8 @@
 *.command text eol=lf
 
 # Release-reviewed build inputs are hashed byte-for-byte.
+themes/gallery/*/theme.css text eol=lf
+themes/gallery/*/theme.json text eol=lf
 macos/presets/preset-gothic-void-crusade/theme.json text eol=lf
 windows/presets/preset-gothic-void-crusade/theme.json text eol=lf
 windows/installer/languages/ChineseSimplified.isl text eol=lf

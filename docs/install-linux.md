@@ -3,8 +3,7 @@
 本页面向只想使用主题的普通用户。Release 安装包只包含换肤引擎，不修改官方 Codex 的安装
 目录或签名；不需要 clone 仓库，也不需要手动运行仓库脚本。
 
-Linux 包为新增构建目标；正式 Release 尚未发布 Linux 资产时，请使用该分支 Linux CI 的
-构建产物，或由开发者运行 `bash linux/scripts/build-release-linux.sh` 生成安装包。
+从 [GitHub Releases](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest) 下载 amd64 的 DEB 包或 tar.gz 压缩包，并使用同一版本的 SHA256SUMS.txt 校验。
 
 ## 前置：官方 Codex 桌面应用
 
@@ -86,6 +85,8 @@ tar.gz 用户需要自装依赖：`nodejs`（>= 22）与 `curl`（启动探测�
 | `7` | 一键恢复官方外观 |
 | `8` / `9` | 打开主题库 Gallery / 在线 Studio |
 | `M` | 动画背景（极光 / 星空、开关、节能模式） |
+| `W` | 图片壁纸浓度（0-100，按主题保存） |
+| `P` | 性能档位（流畅 / 均衡 / 节能） |
 | `A` | 开机自启（开 / 关，再按一次即切换） |
 | `D` | 诊断信息 |
 | `U` | 检查更新 |
@@ -105,6 +106,12 @@ tar.gz 用户需要自装依赖：`nodejs`（>= 22）与 `curl`（启动探测�
 | `dreamskin animation on` / `off` | 开启 / 关闭动画，保留已选预设和原有壁纸 |
 | `dreamskin animation power low` / `power auto` | 节能静止 / 自动判断资源与动态效果偏好 |
 | `dreamskin animation status` / `reset` | 查看设置 / 恢复默认关闭状态 |
+| `dreamskin wallpaper status` | 读取当前主题的图片壁纸浓度与来源 |
+| `dreamskin wallpaper set 40` | 设置当前主题的图片壁纸浓度为 40%（`100` 为原始壁纸，`0` 为最淡） |
+| `dreamskin wallpaper reset` | 清除当前主题的浓度覆盖，恢复主题自带默认值 |
+| `dreamskin performance status` | 查看当前性能档位与来源（流畅 / 均衡 / 节能） |
+| `dreamskin performance set balanced` | 设置性能档位；也支持 `smooth`、`saver`，或直接运行 `dreamskin performance saver` |
+| `dreamskin performance reset` | 恢复默认的流畅档 |
 | `dreamskin theme list` | 列出已保存主题 |
 | `dreamskin theme apply <id>` | 应用某个已保存主题 |
 | `dreamskin autostart` | 切换开机自启（无参数；运行一次开启，再运行一次关闭） |
@@ -169,6 +176,47 @@ CODEX_DREAM_SKIN_BRING_TO_FRONT=1 to let the injector raise it."。处理办法�
 `dreamskin animation reset` 可恢复默认设置。动画已在 Linux 实测可运行（2026-12-16）：
 一层 CSS 合成器慢速漂移（28 秒周期），视觉很淡，遵循系统“减少动态效果”设置，
 `power low` 时静止。
+
+### 图片壁纸浓度
+
+图片壁纸可以单独调节浓度（背景透出程度）：`100%` 显示原始壁纸，数值越低壁纸越淡，
+`0%` 时壁纸基本被原生底色覆盖。它与“面板透明度”互相独立——面板透明度控制输入框、
+卡片和侧栏等界面材料，壁纸浓度只控制背景图本身，修改其中一项不会覆盖另一项。
+
+在终端运行 `dreamskin wallpaper status` 读取当前主题浓度；用
+`dreamskin wallpaper set 40` 设置，用
+`dreamskin wallpaper reset` 清除覆盖并回到主题自带默认值。菜单 `W` 也提供同样入口。
+浓度按主题 ID 独立保存在 XDG 数据目录的 `CodexDreamSkin/theme-preferences.json`
+（顶层 `wallpaperOpacity` 映射，取值 0..1）；切换主题会使用各主题自己的设置，
+恢复、暂停、更新引擎或重启 Codex 都不会丢失。正在运行的注入器会在保存后自动重载应用；
+暂停状态下只保存，下次启动换肤时生效，不会自动启动或重启 Codex。
+
+Linux 仍然只接受 PNG / JPEG / WebP 图片壁纸：主题 `theme.json` 的作者字段
+`media.opacity`（0..1）可以作为默认值，但其中任何视频、场景流或远程 URL 字段都不会
+被读取或带入渲染载荷；越界的浓度值会被拒绝，损坏的本地偏好会回退到主题默认值。
+
+### 性能档位
+
+在菜单按 `P` 选择档位，或运行 `dreamskin performance balanced` 切到均衡档。
+用 `dreamskin performance status` 查看当前档位，用 `dreamskin performance reset` 恢复默认。
+
+| 档位 | 极光与星空的更新节奏 |
+|---|---|
+| 流畅 `smooth`（默认） | 保持原有连续缓动 |
+| 均衡 `balanced` | 每秒约 30 步 |
+| 节能 `saver` | 每秒约 24 步 |
+
+三档都保留原有分辨率、颜色、磨砂和位移范围。极光单程仍为 28 秒，星空为 40 秒。
+运动步数减少会改变流畅感。系统减少动态效果设置和 `dreamskin animation power low` 仍优先。
+
+性能档位是独立的本机全局设置，保存在与 `theme-preferences.json` 同目录的
+`CodexDreamSkin/performance-mode.json`（默认 `~/.local/share/CodexDreamSkin/`），
+格式为 `{"schemaVersion":1,"mode":"smooth"|"balanced"|"saver"}`。它不会写入或覆盖
+主题 ZIP、`animation.json` 中的动画开关/预设/`power low`，也不会改变面板透明度或
+壁纸浓度；切换主题、暂停/恢复换肤、更新引擎或重启 Codex 后仍然保留。正在换肤时
+保存会自动热更新，暂停时只保存并在下次启动时生效，不会自行启动或重启 Codex。
+缺失或损坏的配置会回退到默认流畅档并在 `status` 中给出提示；重新设置或 `reset`
+会以私有权限原子写入新配置，遇到符号链接、硬链接或重定向目录会拒绝覆盖。
 
 ### 主题导入与手动目录
 
