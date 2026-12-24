@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Media.Imaging;
+using static CodexDreamSkin.Manager.ManagerUiStyle;
 
 namespace CodexDreamSkin.Manager;
 
@@ -9,14 +10,6 @@ internal sealed class MainForm : Form
 {
   private static string DisplayName => ManagerLanguage.ProductName;
   private static string Copy(string chinese, string english) => ManagerLanguage.Text(chinese, english);
-  private static readonly Color Canvas = Color.FromArgb(17, 19, 24);
-  private static readonly Color Surface = Color.FromArgb(25, 28, 35);
-  private static readonly Color SurfaceRaised = Color.FromArgb(34, 38, 47);
-  private static readonly Color SurfaceHover = Color.FromArgb(44, 48, 58);
-  private static readonly Color Accent = Color.FromArgb(225, 105, 131);
-  private static readonly Color AccentHover = Color.FromArgb(240, 124, 149);
-  private static readonly Color TextPrimary = Color.FromArgb(244, 240, 243);
-  private static readonly Color TextMuted = Color.FromArgb(167, 170, 180);
   private static readonly Color Success = Color.FromArgb(103, 211, 155);
   private static readonly Color Warning = Color.FromArgb(245, 190, 83);
 
@@ -49,6 +42,10 @@ internal sealed class MainForm : Form
   private readonly Label _revealLabel = new();
   private readonly TrackBar _panelSlider = new();
   private readonly Label _panelLabel = new();
+  private readonly ManagerUiStyle.ChoiceButton _performanceSmooth = new();
+  private readonly ManagerUiStyle.ChoiceButton _performanceBalanced = new();
+  private readonly ManagerUiStyle.ChoiceButton _performanceSaver = new();
+  private readonly Label _performanceLabel = new();
   private readonly Label _selectionTitle = new();
   private readonly Label _selectionMeta = new();
   private readonly Label _messageLabel = new();
@@ -91,6 +88,8 @@ internal sealed class MainForm : Form
   private bool _initializing = true;
   private bool _languageReady;
   private bool _pauseRequested;
+  private bool _sceneRestoreInProgress;
+  private readonly SceneExitCoordinator _sceneExit;
 
   public LanguagePreference? RequestedLanguage { get; private set; }
   public bool RestoreSceneOnShow { get; init; } = true;
@@ -128,6 +127,28 @@ internal sealed class MainForm : Form
     Size = initialSize;
     _service.ConfirmCodexRestart = ConfirmCodexRestart;
     _trayIcon = BuildTrayIcon();
+    _sceneExit = new SceneExitCoordinator(
+      hasActiveScene: () => _service.HasActiveSceneStream,
+      isBusy: () => _busy || _sceneRestoreInProgress,
+      promptAsync: () => Task.FromResult(PromptSceneExitChoice()),
+      stopSceneAsync: StopActiveSceneForExitAsync,
+      hideToTray: HideManagerForSceneExit,
+      exit: () =>
+      {
+        _allowExit = true;
+        Application.Exit();
+      },
+      reportFailure: exception =>
+      {
+        ShowError(exception);
+        RefreshStatus();
+      },
+      reportBusy: () => _trayIcon.ShowBalloonTip(
+        1800,
+        DisplayName,
+        SceneExitPolicy.BusyNotification,
+        ToolTipIcon.Info),
+      lifetimeToken: _lifetime.Token);
     _statusTimer.Tick += (_, _) =>
     {
       RefreshStatus();
@@ -149,6 +170,7 @@ internal sealed class MainForm : Form
       _initializing = false;
       if (RestoreSceneOnShow)
       {
+        _sceneRestoreInProgress = true;
         try
         {
           await _service.RestoreActiveSceneAsync(_lifetime.Token);
@@ -160,6 +182,10 @@ internal sealed class MainForm : Form
         catch (Exception exception)
         {
           ShowError(exception);
+        }
+        finally
+        {
+          _sceneRestoreInProgress = false;
         }
       }
       RefreshStatus();
@@ -481,9 +507,7 @@ internal sealed class MainForm : Form
         for (var index = 0; index < tabs.Length; index++)
         {
           var active = index == activePane;
-          tabs[index].BackColor = active ? Accent : SurfaceRaised;
-          tabs[index].ForeColor = active ? Canvas : TextPrimary;
-          tabs[index].FlatAppearance.MouseOverBackColor = active ? AccentHover : SurfaceHover;
+          ApplyToggle(tabs[index], active);
           tabs[index].AccessibleDescription = active ? Copy("当前区域", "Current section") : null;
         }
       }
@@ -700,7 +724,62 @@ internal sealed class MainForm : Form
     _panelSlider.KeyUp += async (_, _) => await CommitPanelTransparencyAsync();
     panel.Controls.Add(_panelSlider);
     panel.Controls.SetChildIndex(_panelSlider, 0);
-    _appearanceControls = [revealHeading, _revealLabel, _revealSlider, panelHeading, _panelLabel, _panelSlider];
+
+    var performanceHeading = CreateLabel(Copy("性能档位 · 保留画面效果", "Performance mode"), 10f, FontStyle.Bold, TextMuted);
+    performanceHeading.Dock = DockStyle.Top;
+    performanceHeading.Height = 36;
+    performanceHeading.Padding = new Padding(0, 12, 0, 0);
+    panel.Controls.Add(performanceHeading);
+    panel.Controls.SetChildIndex(performanceHeading, 0);
+
+    var performanceChoices = new TableLayoutPanel
+    {
+      Dock = DockStyle.Top,
+      Height = 38,
+      ColumnCount = 3,
+      RowCount = 1,
+      BackColor = Surface,
+      Margin = new Padding(0),
+      Padding = new Padding(0),
+      AccessibleName = Copy("性能档位选择", "Performance mode selection"),
+    };
+    performanceChoices.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+    for (var column = 0; column < 3; column++)
+    {
+      performanceChoices.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.333f));
+    }
+    var performanceChoicesMap = new[]
+    {
+      (_performanceSmooth, PerformanceMode.Smooth),
+      (_performanceBalanced, PerformanceMode.Balanced),
+      (_performanceSaver, PerformanceMode.Saver),
+    };
+    for (var index = 0; index < performanceChoicesMap.Length; index++)
+    {
+      var (choice, selectedMode) = performanceChoicesMap[index];
+      var option = PerformanceModePolicy.OptionFor(selectedMode);
+      choice.Dock = DockStyle.Fill;
+      choice.Margin = new Padding(index == 0 ? 0 : 3, 0, index == 2 ? 0 : 3, 0);
+      choice.TabIndex = 4 + index;
+      choice.Text = Copy(option.ChineseLabel, option.EnglishLabel);
+      choice.AccessibleName = Copy($"性能档位：{option.ChineseLabel}", $"Performance mode: {option.EnglishLabel}");
+      choice.AccessibleDescription = Copy(option.ChineseDescription, option.EnglishDescription);
+      choice.Click += async (_, _) => await CommitPerformanceModeAsync(selectedMode);
+      choice.KeyDown += (_, args) => HandlePerformanceChoiceKeyDown(selectedMode, args);
+      performanceChoices.Controls.Add(choice, index, 0);
+    }
+    panel.Controls.Add(performanceChoices);
+    panel.Controls.SetChildIndex(performanceChoices, 0);
+
+    _performanceLabel.Dock = DockStyle.Top;
+    _performanceLabel.Height = 56;
+    _performanceLabel.ForeColor = TextMuted;
+    _performanceLabel.Font = new Font("Segoe UI Variable Text", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
+    _performanceLabel.AutoEllipsis = false;
+    panel.Controls.Add(_performanceLabel);
+    panel.Controls.SetChildIndex(_performanceLabel, 0);
+    _appearanceControls = [revealHeading, _revealLabel, _revealSlider, panelHeading, _panelLabel, _panelSlider,
+      performanceHeading, performanceChoices, _performanceLabel];
 
     _messageLabel.Dock = DockStyle.Bottom;
     _messageLabel.Height = 42;
@@ -713,6 +792,7 @@ internal sealed class MainForm : Form
     previewPane.Controls.Add(_messageLabel);
     previewPane.Controls.Add(_previewHeading);
     EnableDoubleBuffering(panel);
+    UpdatePerformanceModeControls(_service.PerformanceMode);
     UpdatePreviewTarget();
     UpdateCropTools();
     return previewPane;
@@ -948,7 +1028,7 @@ internal sealed class MainForm : Form
     {
       Dock = DockStyle.Top,
       Height = ScalePx(126, scale),
-      BackColor = Color.FromArgb(9, 10, 13),
+      BackColor = MediaBackdrop,
       SizeMode = PictureBoxSizeMode.Zoom,
       Cursor = Cursors.Hand,
     };
@@ -1014,7 +1094,7 @@ internal sealed class MainForm : Form
     _draftFraming = _savedFraming;
     _selectedWallpaper = item;
     _selectedCard = card;
-    card.BackColor = Color.FromArgb(67, 43, 52);
+    card.BackColor = SelectedSurface;
     _selectionTitle.Text = item.Name;
     _selectionMeta.Text = $"{item.SourceLabel} · {item.Extension} · {item.SizeLabel}";
     _toolTip.SetToolTip(_selectionTitle, item.Name);
@@ -1351,6 +1431,27 @@ internal sealed class MainForm : Form
       refreshLibrary: false);
   }
 
+  private async Task CommitPerformanceModeAsync(PerformanceMode mode)
+  {
+    if (_busy || _sceneExit.IsExitInProgress || _service.PerformanceMode == mode)
+    {
+      UpdatePerformanceModeControls(_service.PerformanceMode);
+      return;
+    }
+    var hadChoiceFocus = _performanceSmooth.Focused || _performanceBalanced.Focused || _performanceSaver.Focused;
+    var option = PerformanceModePolicy.OptionFor(mode);
+    await RunOperationAsync(
+      Copy("正在切换性能档位…", "Switching performance mode…"),
+      () => _service.SetPerformanceModeAsync(mode, _lifetime.Token),
+      Copy($"性能档位已设为{option.ChineseLabel}。", $"Performance mode set to {option.EnglishLabel}."),
+      refreshLibrary: false);
+    if (!IsDisposed && !_busy && hadChoiceFocus && ContainsFocus)
+    {
+      var selected = PerformanceChoice(_service.PerformanceMode);
+      if (selected.CanFocus) selected.Focus();
+    }
+  }
+
   private async Task RestoreAsync()
   {
     var answer = MessageBox.Show(
@@ -1522,7 +1623,7 @@ internal sealed class MainForm : Form
     string success,
     bool refreshLibrary = false)
   {
-    if (_busy)
+    if (_busy || _sceneExit.IsExitInProgress)
     {
       return;
     }
@@ -1600,7 +1701,77 @@ internal sealed class MainForm : Form
       }
       UpdatePanelLabel(status.PanelTransparencyPercent is null);
     }
+    UpdatePerformanceModeControls(status.PerformanceMode);
     _trayIcon.Text = $"{DisplayName} · {status.Summary}";
+  }
+
+  private void UpdatePerformanceModeControls(PerformanceMode mode)
+  {
+    var selected = PerformanceModePolicy.OptionFor(mode);
+    _performanceLabel.Text = Copy(selected.ChineseDescription, selected.EnglishDescription);
+    _toolTip.SetToolTip(_performanceLabel, _performanceLabel.Text);
+    foreach (var (choice, option) in new[]
+    {
+      (_performanceSmooth, PerformanceModePolicy.OptionFor(PerformanceMode.Smooth)),
+      (_performanceBalanced, PerformanceModePolicy.OptionFor(PerformanceMode.Balanced)),
+      (_performanceSaver, PerformanceModePolicy.OptionFor(PerformanceMode.Saver)),
+    })
+    {
+      var isSelected = option.Mode == mode;
+      choice.Checked = isSelected;
+      choice.TabStop = isSelected;
+      choice.AccessibleDescription = Copy(
+        $"{option.ChineseDescription} {(isSelected ? "已选择" : "未选择")}",
+        $"{option.EnglishDescription} {(isSelected ? "Selected" : "Not selected")}");
+      _toolTip.SetToolTip(choice, choice.AccessibleDescription);
+    }
+  }
+
+  private ChoiceButton PerformanceChoice(PerformanceMode mode) => mode switch
+  {
+    PerformanceMode.Smooth => _performanceSmooth,
+    PerformanceMode.Balanced => _performanceBalanced,
+    PerformanceMode.Saver => _performanceSaver,
+    _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+  };
+
+  private void HandlePerformanceChoiceKeyDown(PerformanceMode mode, KeyEventArgs args)
+  {
+    if (args.Modifiers != Keys.None) return;
+    if (args.KeyCode == Keys.Enter)
+    {
+      args.Handled = true;
+      args.SuppressKeyPress = true;
+      if (!_busy && !_sceneExit.IsExitInProgress)
+      {
+        _ = CommitPerformanceModeAsync(mode);
+      }
+      return;
+    }
+    if (args.KeyCode is not (Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Home or Keys.End))
+    {
+      return;
+    }
+    args.Handled = true;
+    args.SuppressKeyPress = true;
+    if (_busy || _sceneExit.IsExitInProgress)
+    {
+      return;
+    }
+    var modes = new[] { PerformanceMode.Smooth, PerformanceMode.Balanced, PerformanceMode.Saver };
+    var current = Array.IndexOf(modes, mode);
+    var next = args.KeyCode switch
+    {
+      Keys.Home => modes[0],
+      Keys.End => modes[^1],
+      Keys.Left or Keys.Up => modes[(current + modes.Length - 1) % modes.Length],
+      _ => modes[(current + 1) % modes.Length],
+    };
+    PerformanceChoice(next).Focus();
+    if (_service.PerformanceMode != next)
+    {
+      _ = CommitPerformanceModeAsync(next);
+    }
   }
 
   private void UpdateRevealLabel()
@@ -1636,6 +1807,10 @@ internal sealed class MainForm : Form
     UpdateCropTools();
     _revealSlider.Enabled = !busy;
     _panelSlider.Enabled = !busy;
+    _performanceSmooth.Enabled = !busy;
+    _performanceBalanced.Enabled = !busy;
+    _performanceSaver.Enabled = !busy;
+    UpdatePerformanceModeControls(_service.PerformanceMode);
     _searchBox.Enabled = !busy;
     UseWaitCursor = busy;
   }
@@ -1687,7 +1862,7 @@ internal sealed class MainForm : Form
   private void ShowMessage(string message, bool error)
   {
     _messageLabel.Text = message;
-    _messageLabel.ForeColor = error ? Color.FromArgb(246, 128, 128) : TextMuted;
+    _messageLabel.ForeColor = error ? ErrorText : TextMuted;
     _toolTip.SetToolTip(_messageLabel, message);
   }
 
@@ -1730,11 +1905,7 @@ internal sealed class MainForm : Form
         status.Paused ? Copy("皮肤已恢复。", "Skin resumed.") : Copy("皮肤已暂停。", "Skin paused."));
     });
     menu.Items.Add(new ToolStripSeparator());
-    AddItem(Copy("退出管理器", "Exit manager"), ActionGlyph.Close, (_, _) =>
-    {
-      _allowExit = true;
-      Application.Exit();
-    });
+    AddItem(Copy("退出管理器", "Exit manager"), ActionGlyph.Close, async (_, _) => await _sceneExit.RequestExitAsync());
     var tray = new NotifyIcon
     {
       Icon = _trayGlyph,
@@ -1744,6 +1915,50 @@ internal sealed class MainForm : Form
     };
     tray.DoubleClick += (_, _) => ShowManager();
     return tray;
+  }
+
+  private SceneExitChoice PromptSceneExitChoice()
+  {
+    var answer = MessageBox.Show(
+      this,
+      SceneExitPolicy.ExitPromptMessage,
+      SceneExitPolicy.ExitPromptTitle,
+      MessageBoxButtons.YesNo,
+      MessageBoxIcon.Warning,
+      MessageBoxDefaultButton.Button1);
+    return SceneExitPolicy.FromDialogResult(answer);
+  }
+
+  private async Task StopActiveSceneForExitAsync(CancellationToken cancellationToken)
+  {
+    SetBusy(true);
+    ShowMessage(SceneExitPolicy.ExitingMessage, false);
+    try
+    {
+      await _service.StopActiveSceneForExitAsync(cancellationToken);
+    }
+    finally
+    {
+      if (!IsDisposed)
+      {
+        SetBusy(false);
+      }
+    }
+  }
+
+  private void HideManagerForSceneExit()
+  {
+    var wasVisible = Visible;
+    _preview.PauseVideo();
+    Hide();
+    if (wasVisible)
+    {
+      _trayIcon.ShowBalloonTip(
+        1800,
+        DisplayName,
+        SceneExitPolicy.HiddenWithSceneNotification,
+        ToolTipIcon.Info);
+    }
   }
 
   private void ShowManager()
@@ -1831,29 +2046,6 @@ internal sealed class MainForm : Form
     typeof(Control)
       .GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)
       ?.SetValue(control, true);
-  }
-
-  private static void ConfigureButton(Button button, string text, bool primary, bool danger = false)
-  {
-    button.Text = text;
-    button.FlatStyle = FlatStyle.Flat;
-    button.FlatAppearance.BorderSize = primary ? 0 : 1;
-    button.FlatAppearance.BorderColor = danger
-      ? Color.FromArgb(122, 65, 76)
-      : Color.FromArgb(70, 75, 88);
-    button.BackColor = primary
-      ? Accent
-      : danger
-        ? Color.FromArgb(64, 37, 43)
-        : SurfaceRaised;
-    button.ForeColor = primary ? Color.FromArgb(37, 24, 32) : danger ? Color.FromArgb(255, 178, 190) : TextPrimary;
-    button.Cursor = Cursors.Hand;
-    button.TextAlign = ContentAlignment.MiddleCenter;
-    button.FlatAppearance.MouseOverBackColor = primary
-      ? AccentHover
-      : danger
-        ? Color.FromArgb(83, 44, 52)
-        : SurfaceHover;
   }
 
   private static Label CreateLabel(string text, float size, FontStyle style, Color color) => new()

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "gallery-sage",
+  "name": "鼠尾草绿 · Sage Atelier",
+  "tagline": "纸页、叶影，安静收拢注意力。",
+  "image": "background.png",
+  "appearance": "auto",
+  "ui": "full",
+  "art": {
+    "focusX": 0.75,
+    "focusY": 0.46,
+    "safeArea": "left",
+    "taskMode": "ambient"
+  }
+}

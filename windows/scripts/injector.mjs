@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { normalizeWallpaperFraming, readThemeTransparency, themePreferencesPath } from "../assets/theme-preferences.mjs";
+import { normalizeWallpaperFraming, readPerformanceMode, readThemeTransparency, themePreferencesPath } from "../assets/theme-preferences.mjs";
 import { constants as fsConstants } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -47,7 +47,7 @@ const stableTestidLiteral = (testid) => {
   }
   return JSON.stringify(`[data-testid="${testid}"]`);
 };
-const SKIN_VERSION = "1.10.2";
+const SKIN_VERSION = "1.11.0";
 // .github/workflows/ci.yml's version-consistency check greps this file for a
 // literal `const SKIN_VERSION = "...";` line, so the export stays a separate
 // statement rather than an inline `export const`.
@@ -642,7 +642,8 @@ async function resolvePerformanceProxy(rawMedia, themeDir) {
     fs.realpath(cacheRoot),
     fs.realpath(proxyPath),
   ]);
-  if (!isPathInside(realCacheRoot, realProxyPath)) {
+  if (realCacheRoot !== cacheRoot || realProxyPath !== proxyPath ||
+      !isPathInside(realCacheRoot, realProxyPath)) {
     throw new Error("media.proxy escaped media-cache through a link or junction");
   }
   if (!new Set([".mp4", ".webm"]).has(path.extname(realProxyPath).toLowerCase())) {
@@ -783,13 +784,39 @@ export async function loadTheme(themeDir, preferenceOptions = {}) {
   if (wallpaperEngineReference && !videoExtensions.has(sourceExtension)) {
     throw new Error("Wallpaper Engine direct references only support MP4 or WebM video media");
   }
-  const realMediaPath = wallpaperEngineReference
-    ? await resolvePerformanceProxy(rawMedia, realThemeDir) || sourceMediaPath
-    : await fs.realpath(sourceMediaPath);
-  const extension = path.extname(realMediaPath).toLowerCase();
-  if (!wallpaperEngineReference && !isPathInside(realThemeDir, realMediaPath)) {
+  const preferences = { preferencesPath: themePreferencesPath("win32"), ...preferenceOptions };
+  const performanceMode = await readPerformanceMode(preferences);
+  const original = await fs.realpath(sourceMediaPath);
+  if (!wallpaperEngineReference && !isPathInside(realThemeDir, original)) {
     throw new Error("Theme media cannot escape through a link or junction");
   }
+  // Only the local manager's active video can opt into the sibling cache.
+  // Imported themes cannot select a local file via their manifest.
+  const localProxy = !wallpaperEngineReference && videoExtensions.has(sourceExtension) &&
+    path.resolve(realThemeDir) === path.join(path.dirname(preferences.preferencesPath), "active-theme") &&
+    typeof rawMedia.proxy === "string" &&
+    /^media-cache\/local-[a-f0-9]{16}-\d+-\d+-\d+x\d+-(30|24)fps\.mp4$/.test(rawMedia.proxy);
+  let realMediaPath = original;
+  if ((wallpaperEngineReference || localProxy) && rawMedia.proxy) {
+    const matchesMode = performanceMode === "smooth"
+      ? /-(?:1080p|\d+x\d+)\.mp4$/i.test(rawMedia.proxy)
+      : rawMedia.proxy.endsWith(performanceMode === "balanced" ? "-30fps.mp4" : "-24fps.mp4");
+    try {
+      const proxy = await resolvePerformanceProxy(rawMedia, realThemeDir);
+      if (proxy && matchesMode) {
+        // A partial or corrupt cached file must never block the original.
+        const stat = await fs.stat(proxy);
+        if (stat.isFile() && stat.size > 0 && stat.size <= MAX_VIDEO_BYTES) {
+          const mime = await readVideoSignature(proxy, path.extname(proxy).toLowerCase()).catch(() => null);
+          if (mime) realMediaPath = proxy;
+        }
+      }
+    } catch (error) {
+      // A cleared cache must not make the original wallpaper unavailable.
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  const extension = path.extname(realMediaPath).toLowerCase();
   const sourceMediaType = videoExtensions.has(extension) ? "video" : "image";
   const inferredMediaType = sceneStream ? "stream" : sourceMediaType;
   const requestedMediaType = normalizedChoice(
@@ -888,7 +915,8 @@ export async function loadTheme(themeDir, preferenceOptions = {}) {
   if (wallpaperEngineReference) {
     theme.media.source = "wallpaper-engine-local";
   }
-  const userTransparency = await readThemeTransparency(theme.id, { preferencesPath: themePreferencesPath("win32"), ...preferenceOptions });
+  const userTransparency = await readThemeTransparency(theme.id, preferences);
+  theme.performanceMode = performanceMode;
   if (userTransparency !== undefined) theme.userTransparency = userTransparency;
   const [themeStat, mediaStat, safeCss] = await Promise.all([
     fs.stat(themePath),
@@ -897,7 +925,9 @@ export async function loadTheme(themeDir, preferenceOptions = {}) {
   ]);
   if (!mediaStat.isFile()) throw new Error("Theme media is not a file");
   if (mediaStat.size < 1) throw new Error("Theme media cannot be empty");
-  const fingerprintHash = createHash("sha256").update(themeText, "utf8").update("\0");
+  // Keep the artwork identity stable across a settings-only edit. For local
+  // videos use file identity and change times, not a full re-read on every audit.
+  const mediaHash = createHash("sha256");
   let mediaBytes = null;
   let mediaMime = null;
   let artMime = null;
@@ -917,22 +947,23 @@ export async function loadTheme(themeDir, preferenceOptions = {}) {
     artMime = extension === ".jpg" || extension === ".jpeg" ? "image/jpeg"
       : extension === ".webp" ? "image/webp" : "image/png";
     mediaMime = sceneStream ? "video/mp4" : artMime;
-    fingerprintHash.update(mediaBytes);
+    mediaHash.update(mediaBytes);
   } else {
     if (mediaStat.size > MAX_VIDEO_BYTES) {
       throw new Error(`Theme video exceeds the ${MAX_VIDEO_BYTES / 1024 / 1024} MB limit`);
     }
     mediaMime = await readVideoSignature(realMediaPath, extension);
     theme.artMetadata = { ratio: 16 / 9 };
-    fingerprintHash
-      .update(String(mediaStat.size))
-      .update("\0")
-      .update(String(mediaStat.mtimeMs));
+    mediaHash.update(JSON.stringify([
+      mediaStat.dev, mediaStat.ino, mediaStat.size, mediaStat.mtimeMs, mediaStat.ctimeMs,
+    ]));
   }
   theme.media.mime = mediaMime;
   theme.media.size = mediaStat.size;
-  fingerprintHash
-    .update(JSON.stringify({ userTransparency: theme.userTransparency }))
+  const mediaIdentity = mediaHash.digest("hex");
+  const fingerprintHash = createHash("sha256").update(themeText, "utf8").update("\0")
+    .update(mediaIdentity)
+    .update(JSON.stringify({ userTransparency: theme.userTransparency, performanceMode }))
     .update("\0")
     .update(safeCss?.source ?? "");
   const fingerprint = fingerprintHash.digest("hex");
@@ -953,6 +984,7 @@ export async function loadTheme(themeDir, preferenceOptions = {}) {
     mediaType: inferredMediaType,
     mediaStreamUrl: streamUrl,
     fingerprint,
+    mediaIdentity,
     sourceStamp: `${themeStat.size}:${themeStat.mtimeMs}:${mediaStat.size}:${mediaStat.mtimeMs}:` +
       (safeCss ? `${safeCss.stat.size}:${safeCss.stat.mtimeMs}` : "none"),
   };
@@ -978,9 +1010,7 @@ export async function loadPayload(themeDir = path.join(root, "assets"), candidat
     ? `data:${loadedTheme.artMime ?? "image/png"};base64,${loadedTheme.imageBytes.toString("base64")}`
     : "";
   const styleRevision = createHash("sha256").update(combinedCss).digest("hex").slice(0, 20);
-  // Stable for both image and video themes; loadTheme already folds media bytes
-  // (or size+mtime for video) plus Safe CSS into the fingerprint.
-  loadedTheme.theme.artKey = loadedTheme.fingerprint.slice(0, 20);
+  loadedTheme.theme.artKey = loadedTheme.mediaIdentity.slice(0, 20);
   if (posterTransport) {
     loadedTheme.theme.media = { ...(loadedTheme.theme.media || {}), transport: "poster" };
   }
@@ -1019,11 +1049,13 @@ export async function loadPayload(themeDir = path.join(root, "assets"), candidat
     throw new Error(`Payload failed to parse as JavaScript: ${error.message}`);
   }
   const { imageBytes: _imageBytes, mediaBytes: _mediaBytes, ...themeState } = loadedTheme;
-  return { ...themeState, payload, revision };
+  return { ...themeState, payload, revision, styleRevision };
 }
 
 export function isOpacityOnlyThemeChange(previous, next) {
   if (!previous || !next ||
+      previous.mediaIdentity !== next.mediaIdentity ||
+      previous.styleRevision !== next.styleRevision ||
       previous.mediaPath !== next.mediaPath ||
       previous.mediaType !== next.mediaType ||
       previous.mediaMime !== next.mediaMime ||
@@ -1271,14 +1303,20 @@ export async function transferVideoToSession(session, loadedPayload) {
   return { bytes: offset, chunks };
 }
 
-export async function setOpacityOnSession(session, value) {
+export async function setOpacityOnSession(session, value, previousRevision = null, nextRevision = null) {
   const opacity = normalizedUnit(value, "media.opacity");
   if (opacity === null) throw new Error("media.opacity must be a number between 0 and 1");
   const applied = await session.evaluate(`(() => {
     const requested = ${JSON.stringify(opacity)};
-    const actual = window.__CODEX_DREAM_SKIN_STATE__?.setWallpaperReveal?.(requested);
-    return Number.isFinite(actual) && Math.abs(actual - requested) < 0.000001;
+    const state = window.__CODEX_DREAM_SKIN_STATE__;
+    const expected = ${JSON.stringify(previousRevision)};
+    if (expected && state?.revision !== expected) return null;
+    const actual = state?.setWallpaperReveal?.(requested);
+    if (!Number.isFinite(actual) || Math.abs(actual - requested) >= 0.000001) return false;
+    state.revision = ${JSON.stringify(nextRevision)} ?? state.revision;
+    return true;
   })()`);
+  if (applied === null && previousRevision) return null; // Navigation replaced the renderer.
   if (!applied) throw new Error("Renderer rejected the wallpaper reveal update");
   return opacity;
 }
@@ -1344,7 +1382,9 @@ async function reloadForStreamCspBypass(session, streamEnabled, streamUrl) {
   return true;
 }
 
-async function applyToSession(session, loadedPayload) {
+export async function applyToSession(session, loadedPayload, opacityBaseRevision = null) {
+  if (opacityBaseRevision && await setOpacityOnSession(session, loadedPayload.theme.media.opacity,
+      opacityBaseRevision, loadedPayload.revision) !== null) return;
   const streamEnabled = Boolean(loadedPayload.mediaStreamUrl);
   await setStreamCspBypass(session, streamEnabled);
   if (await reloadForStreamCspBypass(session, streamEnabled, loadedPayload.mediaStreamUrl)) {
@@ -1663,6 +1703,7 @@ export async function verifySession(
   targetId,
   expectedThemeId = null,
   expectedRevision = null,
+  previousSample = undefined,
 ) {
   const nativeWindow = await inspectTargetWindow(session, targetId);
   return session.evaluate(`(() => {
@@ -1754,6 +1795,7 @@ export async function verifySession(
       ?? chainCandidates.findLast((item) => item?.visible)
       ?? siblingCandidates.find((item) => item?.visible)
       ?? box(boxableChain[boxableChain.length - 1]);
+    const media = document.getElementById('codex-dream-skin-media');
     const result = {
       installed: document.documentElement.getAttribute('data-dream-skin') === 'active',
       version: runtime?.version ?? null,
@@ -1772,13 +1814,15 @@ export async function verifySession(
       mediaStream: Boolean(window.__CODEX_DREAM_SKIN_STATE__?.config?.streamUrl),
       streamStats: window.__CODEX_DREAM_SKIN_STATE__?.streamStats ?? null,
       wallpaperReveal: window.__CODEX_DREAM_SKIN_STATE__?.config?.wallpaperReveal ?? null,
-      mediaPresent: Boolean(document.getElementById('codex-dream-skin-media')),
-      mediaReady: Boolean(window.__CODEX_DREAM_SKIN_STATE__?.mediaUrl),
-      mediaElementOpacity: (() => {
-        const media = document.getElementById('codex-dream-skin-media');
-        const style = media ? getComputedStyle(media) : null;
-        return style ? style.opacity : null;
-      })(),
+      mediaPresent: Boolean(media),
+      performanceMode: runtime?.config?.performanceMode ?? "smooth",
+      mediaErrorCode: media?.error?.code ?? null,
+      decodeCompatibilityHint: media?.error?.code === 3
+        ? "Video decode failed. Try a fresh launch with -SoftwareVideoDecode." : null,
+      mediaReady: Boolean(runtime?.mediaUrl && media && !media.error && !media.ended &&
+        !media.paused && media.readyState >= 2 && Number.isFinite(media.currentTime)),
+      mediaTime: media?.currentTime ?? null,
+      mediaElementOpacity: media ? getComputedStyle(media)?.opacity ?? null : null,
       homePresent: Boolean(home),
       suggestionsPresent: Boolean(suggestions),
       homeSurface: box(home),
@@ -1872,18 +1916,27 @@ export async function verifySession(
     const visibilityDeferred = !documentPass && windowPass && viewportPass && structurePass &&
       result.installed && result.stylePresent;
     result.readiness.visibilityDeferred = visibilityDeferred;
+    // Compare against the effective CSS value (the renderer rounds to two decimals).
+    // With a zero reveal the renderer intentionally pauses files and tears down streams.
+    const reveal = result.wallpaperReveal;
+    const opacityMatches = Number.isFinite(reveal) && reveal >= 0 && reveal <= 1 &&
+      result.mediaPresent && Math.abs(parseFloat(result.mediaElementOpacity) - Number(reveal.toFixed(2))) < 0.001;
+    const previousTime = ${JSON.stringify(previousSample?.mediaReady ? previousSample.mediaTime : null)};
+    // Startup polls supply null on the first probe. Require two decoded samples
+    // with different timestamps, including when a short looping file wraps.
+    const advancing = ${previousSample === undefined} ||
+      (Number.isFinite(previousTime) && previousTime !== result.mediaTime);
+    const videoPass = opacityMatches && (reveal === 0
+      ? media.paused && (!result.mediaStream || !runtime.mediaUrl)
+      : result.mediaReady && advancing &&
+        (!result.mediaStream || result.streamStats?.status === 'direct' ||
+          (result.streamStats?.chunks > 0 && result.streamStats?.bytes > 0)));
     result.pass = result.installed && result.version === result.expectedVersion &&
       result.stylePresent && result.businessClassPollution === 0 && !result.documentOverflow.x &&
       windowPass && (documentPass || visibilityDeferred) && viewportPass && structurePass &&
       payloadPass && homePass &&
       (visibilityDeferred || result.mediaType !== 'video' ||
-        (result.transport === 'poster'
-          ? result.posterReady
-          : (Number.isFinite(result.wallpaperReveal) && result.wallpaperReveal >= 0 &&
-          result.wallpaperReveal <= 1 &&
-          result.mediaPresent && result.mediaReady && result.mediaElementOpacity === '1' &&
-          (!result.mediaStream ||
-            (result.streamStats?.chunks > 0 && result.streamStats?.bytes > 0)))));
+        (result.transport === 'poster' ? result.posterReady : videoPass));
     return result;
   })()`);
 }
@@ -1900,7 +1953,7 @@ async function waitForVerifiedSession(
   let lastError;
   while (Date.now() < deadline) {
     try {
-      lastResult = await verifySession(session, targetId, expectedThemeId, expectedRevision);
+      lastResult = await verifySession(session, targetId, expectedThemeId, expectedRevision, lastResult ?? null);
       lastError = null;
       if (lastResult.pass) return lastResult;
     } catch (error) {
@@ -1986,7 +2039,6 @@ async function runOneShot(options) {
     for (const { session } of connected) session.close();
     throw error;
   }
-  const payload = loadedPayload?.payload ?? null;
   const results = [];
   let screenshotCaptured = false;
   try {
@@ -2000,7 +2052,7 @@ async function runOneShot(options) {
               `正在应用「${loadedPayload.theme.name}」…`,
             );
           }
-          await applyToSession(session, payload);
+          await applyToSession(session, loadedPayload);
           await new Promise((resolve) => setTimeout(resolve, 850));
         }
         if (options.reload) {
@@ -2013,7 +2065,7 @@ async function runOneShot(options) {
                 `正在应用「${loadedPayload.theme.name}」…`,
               );
             }
-            await applyToSession(session, payload);
+            await applyToSession(session, loadedPayload);
           }
         }
         if (operationToken) {
@@ -2170,10 +2222,12 @@ async function runWatch(options) {
           const now = Date.now();
           let shouldAudit = !loadedPayload || now - lastStrongThemeAuditAt >= STRONG_THEME_AUDIT_MS;
           if (!shouldAudit) {
-            const userTransparency = await readThemeTransparency(loadedPayload.theme.id, {
-              preferencesPath: themePreferencesPath("win32"),
-            });
-            shouldAudit = userTransparency !== loadedPayload.theme.userTransparency;
+            const preferences = { preferencesPath: themePreferencesPath("win32") };
+            const [userTransparency, mode] = await Promise.all([
+              readThemeTransparency(loadedPayload.theme.id, preferences), readPerformanceMode(preferences),
+            ]);
+            shouldAudit = userTransparency !== loadedPayload.theme.userTransparency ||
+              mode !== loadedPayload.theme.performanceMode;
           }
           if (!shouldAudit) {
             try {
@@ -2200,6 +2254,7 @@ async function runWatch(options) {
       }
       const pauseChanged = nextPaused !== paused;
       const payloadChanged = !nextPaused && nextPayload !== loadedPayload;
+      const previousRevision = loadedPayload?.revision;
       const opacityOnlyChanged = payloadChanged && !pauseChanged &&
         isOpacityOnlyThemeChange(loadedPayload, nextPayload);
       loadedPayload = nextPayload;
@@ -2237,11 +2292,7 @@ async function runWatch(options) {
               if (loadedPayload.mediaType === "video" || loadedPayload.mediaStreamUrl) {
                 attachLoadFallback(id, { id }, session);
               }
-              if (opacityOnlyChanged) {
-                await setOpacityOnSession(session, loadedPayload.theme.media.opacity);
-              } else {
-                await applyToSession(session, loadedPayload);
-              }
+              await applyToSession(session, loadedPayload, opacityOnlyChanged ? previousRevision : null);
             }
           } catch (error) {
             console.error(`[dream-skin] live theme update failed for ${id}: ${error.message}`);

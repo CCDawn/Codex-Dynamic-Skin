@@ -34,6 +34,8 @@ resolve_command() {
     studio|9) printf 'studio' ;;
     autostart|a|A) printf 'autostart' ;;
     animation|motion|m|M) printf 'animation' ;;
+    wallpaper|w|W) printf 'wallpaper' ;;
+    performance|p|P) printf 'performance' ;;
     doctor|d|D) printf 'doctor' ;;
     update|u|U) printf 'update' ;;
     status) printf 'status' ;;
@@ -64,6 +66,8 @@ menu_loop() {
     printf ' 8  主题库 Gallery\n'
     printf ' 9  在线 Studio\n'
     printf ' M  动画背景（极光 / 星空 / 开关 / 节能）\n'
+    printf ' W  壁纸浓度（图片壁纸 0-100）\n'
+    printf ' P  性能档位（流畅 / 均衡 / 节能）\n'
     printf ' A  开机自启（开/关）\n'
     printf ' D  诊断信息\n'
     printf ' U  检查更新\n'
@@ -161,6 +165,42 @@ dispatch() {
         6) /bin/bash "$SCRIPT_DIR/animated-background-linux.sh" power auto ;;
         ''|0) return 0 ;;
         *) printf ' 无效选择：%s\n' "$animation_choice"; return 1 ;;
+      esac
+      ;;
+    wallpaper)
+      if [ "$#" -gt 0 ]; then
+        /bin/bash "$SCRIPT_DIR/wallpaper-opacity-linux.sh" "$@"
+        return
+      fi
+      local wallpaper_choice=""
+      printf ' 图片壁纸浓度（0–100，输入 reset 恢复默认，留空取消）\n'
+      /bin/bash "$SCRIPT_DIR/wallpaper-opacity-linux.sh" status || return 1
+      printf ' 浓度 > '
+      read -r wallpaper_choice || return 0
+      [ -n "$wallpaper_choice" ] || return 0
+      if [ "$wallpaper_choice" = reset ]; then
+        /bin/bash "$SCRIPT_DIR/wallpaper-opacity-linux.sh" reset
+      else
+        /bin/bash "$SCRIPT_DIR/wallpaper-opacity-linux.sh" set "$wallpaper_choice"
+      fi
+      ;;
+    performance)
+      if [ "$#" -gt 0 ]; then
+        /bin/bash "$SCRIPT_DIR/performance-mode-linux.sh" "$@"
+        return
+      fi
+      local performance_choice=""
+      printf ' 性能档位（流畅 / 均衡 / 节能）\n'
+      /bin/bash "$SCRIPT_DIR/performance-mode-linux.sh" status || return 1
+      printf ' 1 流畅  2 均衡  3 节能  4 恢复默认  0 返回\n 选择 > '
+      read -r performance_choice || return 0
+      case "$performance_choice" in
+        1) /bin/bash "$SCRIPT_DIR/performance-mode-linux.sh" smooth ;;
+        2) /bin/bash "$SCRIPT_DIR/performance-mode-linux.sh" balanced ;;
+        3) /bin/bash "$SCRIPT_DIR/performance-mode-linux.sh" saver ;;
+        4) /bin/bash "$SCRIPT_DIR/performance-mode-linux.sh" reset ;;
+        ''|0) return 0 ;;
+        *) printf ' 无效选择：%s\n' "$performance_choice"; return 1 ;;
       esac
       ;;
     autostart)

@@ -928,8 +928,16 @@ function ConvertTo-DreamSkinCodexInstall {
     $applications = @($Manifest.Package.Applications.Application | Where-Object {
       "$($_.Executable)".Replace('/', '\') -ieq 'app\ChatGPT.exe'
     })
-    if ($applications.Count -ne 1) { return $null }
-    $applicationId = "$($applications[0].Id)"
+    $applicationIds = @($applications | ForEach-Object { "$($_.Id)" })
+    if ($applications.Count -eq 1) {
+      $applicationId = $applicationIds[0]
+    } elseif ($applications.Count -eq 2 -and
+      $applicationIds -ccontains 'App' -and $applicationIds -ccontains 'Skydive') {
+      # 26.1215+ ships these two official entry points for the same executable.
+      $applicationId = 'App'
+    } else {
+      return $null
+    }
   } catch {
     return $null
   }

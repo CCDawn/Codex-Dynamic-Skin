@@ -92,7 +92,8 @@ internal sealed record DreamSkinStatus(
   string? MediaPath,
   WallpaperKind? MediaKind,
   int RevealPercent,
-  int? PanelTransparencyPercent = null)
+  int? PanelTransparencyPercent = null,
+  PerformanceMode PerformanceMode = PerformanceMode.Smooth)
 {
   public string Summary => Paused
     ? CodexRunning

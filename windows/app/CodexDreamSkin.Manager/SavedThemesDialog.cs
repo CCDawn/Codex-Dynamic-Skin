@@ -1,16 +1,9 @@
+using static CodexDreamSkin.Manager.ManagerUiStyle;
+
 namespace CodexDreamSkin.Manager;
 
 internal sealed class SavedThemesDialog : Form
 {
-  private static readonly Color Canvas = Color.FromArgb(17, 19, 24);
-  private static readonly Color Surface = Color.FromArgb(25, 28, 35);
-  private static readonly Color SurfaceRaised = Color.FromArgb(34, 38, 47);
-  private static readonly Color SurfaceHover = Color.FromArgb(44, 48, 58);
-  private static readonly Color Accent = Color.FromArgb(225, 105, 131);
-  private static readonly Color AccentHover = Color.FromArgb(240, 124, 149);
-  private static readonly Color TextPrimary = Color.FromArgb(244, 240, 243);
-  private static readonly Color TextMuted = Color.FromArgb(167, 170, 180);
-
   private readonly DreamSkinService _service;
   private readonly CancellationToken _cancellationToken;
   private readonly ListBox _themes = new();
@@ -99,7 +92,7 @@ internal sealed class SavedThemesDialog : Form
       Margin = new Padding(0, 4, 0, 4),
     };
     savePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-    savePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 128));
+    savePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 144));
     _nameBox.Dock = DockStyle.Fill;
     _nameBox.PlaceholderText = ManagerLanguage.Text("输入名称以保存当前主题（最多 80 字符）", "Theme name (up to 80 characters)");
     _nameBox.BackColor = SurfaceRaised;
@@ -123,11 +116,11 @@ internal sealed class SavedThemesDialog : Form
       BackColor = Canvas,
       Padding = new Padding(0, 4, 0, 0),
     };
-    var closeButton = new ActionButton(ActionGlyph.Close) { DialogResult = DialogResult.Cancel, Width = 92, Height = 34 };
+    var closeButton = new ActionButton(ActionGlyph.Close) { DialogResult = DialogResult.Cancel, Width = 96, Height = 34 };
     ConfigureButton(closeButton, ManagerLanguage.Text("关闭", "Close"), false);
     closeButton.AccessibleName = ManagerLanguage.Text("关闭已保存主题窗口", "Close the saved themes window");
     ConfigureButton(_applyButton, ManagerLanguage.Text("应用主题", "Apply theme"), true);
-    _applyButton.Width = 112;
+    _applyButton.Width = 128;
     _applyButton.Height = 34;
     _applyButton.AccessibleName = ManagerLanguage.Text("应用选中的主题", "Apply the selected theme");
     _applyButton.Click += async (_, _) => await ApplySelectedThemeAsync();
@@ -280,19 +273,7 @@ internal sealed class SavedThemesDialog : Form
   private void ShowError(Exception exception)
   {
     _statusLabel.Text = exception.Message;
-    _statusLabel.ForeColor = Color.FromArgb(246, 128, 128);
+    _statusLabel.ForeColor = ErrorText;
     MessageBox.Show(exception.Message, ManagerLanguage.Text("Codex 动态壁纸", "Codex Dynamic Skin"), MessageBoxButtons.OK, MessageBoxIcon.Error);
-  }
-
-  private static void ConfigureButton(Button button, string text, bool primary)
-  {
-    button.Text = text;
-    button.FlatStyle = FlatStyle.Flat;
-    button.FlatAppearance.BorderSize = primary ? 0 : 1;
-    button.FlatAppearance.BorderColor = Color.FromArgb(70, 75, 88);
-    button.BackColor = primary ? Accent : SurfaceRaised;
-    button.ForeColor = primary ? Color.White : TextPrimary;
-    button.Cursor = Cursors.Hand;
-    button.FlatAppearance.MouseOverBackColor = primary ? AccentHover : SurfaceHover;
   }
 }

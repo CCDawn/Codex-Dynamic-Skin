@@ -1,71 +1,88 @@
-# Codex 动态壁纸效果展厅
-
-[返回项目首页](../README.md) · [English](./showcase.en.md)
-
-这里收录经过实机验证的主题与概念视觉方向。截图中的侧栏、卡片、项目选择器和输入框均为 Codex 原生控件；概念图包含 UI，不能直接作为背景导入。
-
-## 真实注入效果
-
-### 红白科幻
+<h1 align="center">Codex 壁纸展厅</h1>
 
 <p align="center">
-  <img src="images/screenshot-demo-art.png" alt="Codex 动态壁纸红白科幻效果" width="900">
-</p>
-
-### Windows 沉浸式主题
-
-<p align="center">
-  <img src="images/screenshot-windows-hero.png" alt="Codex 动态壁纸 Windows 沉浸式主题" width="900">
-</p>
-
-### macOS 暗色主题
-
-<p align="center">
-  <img src="images/screenshot-macos-home.png" alt="Codex 动态壁纸 macOS 暗色主题" width="900">
-</p>
-
-## 实测人物预设：桥本有菜
-
-「桥本有菜 / Arina Hashimoto」已在真实 Codex 首页分别验证浅色和暗色外观。用户提供的源 PNG 为 `1672 × 941`，主题包在保持近 16:9 构图的前提下派生导出 `2560 × 1440` JPEG，并不代表增加了源图细节。
-
-<p align="center">
-  <img src="images/presets/romantic-rose-light.jpg" alt="桥本有菜主题浅色实机效果" width="900"><br>
-  <sub>浅色 · 真实注入截图</sub>
+  <a href="../README.md">项目首页</a> · <strong>中文</strong> · <a href="./showcase.en.md">English</a>
 </p>
 
 <p align="center">
-  <img src="images/presets/romantic-rose-dark.jpg" alt="桥本有菜主题暗色实机效果" width="900"><br>
-  <sub>暗色 · 真实注入截图</sub>
+  <img src="images/wallpaper-demo.gif" alt="Windows 开发版实录 · 同一张动态壁纸在浅色与深色主题下的效果" width="752"><br>
+  <sub>Windows 开发版实录 · 浅色与深色切换</sub>
 </p>
 
-Windows 安装后可从「已保存主题 → 桥本有菜」切换。macOS 可执行：
+## 八款 Windows 主题
 
-```bash
-cd macos
-./scripts/install-dream-skin-macos.sh --no-launch
-~/.codex/codex-dream-skin-studio/scripts/switch-theme-macos.sh \
-  --id preset-romantic-rose
-```
+每款都是**静态主题**，带独立壁纸、半透明侧栏和输入框，面板配色跟随 Codex 浅色与深色模式。上方实录展示的是另一款动态壁纸。
 
-可下载的用户源图是 [`images/presets/romantic-rose-source.png`](./images/presets/romantic-rose-source.png)；macOS 预设使用 [`../macos/presets/preset-romantic-rose/background.jpg`](../macos/presets/preset-romantic-rose/background.jpg)。
+下载**主题 ZIP** 可使用整套外观。点击图片可单独查看原图。[安装方法](#安装主题)
 
-> 上面的效果图包含真实 UI，只能用于预览，不能当作背景导入。人物背景为用户提供的 AI 生成示例，不代表 OpenAI/Codex 官方视觉或背书；公开再分发前请自行确认肖像与素材权利。
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="../themes/gallery/rose/background.png"><img src="./images/themes/rose.jpg" alt="粉色玫瑰" width="100%"></a><br>
+      <strong>粉色玫瑰</strong><br>
+      <a href="../themes/packages/gallery-rose.zip?raw=true">主题 ZIP</a> · <a href="../themes/gallery/rose/background.png">PNG</a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="../themes/gallery/sage/background.png"><img src="./images/themes/sage.jpg" alt="鼠尾草绿" width="100%"></a><br>
+      <strong>鼠尾草绿</strong><br>
+      <a href="../themes/packages/gallery-sage.zip?raw=true">主题 ZIP</a> · <a href="../themes/gallery/sage/background.png">PNG</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="../themes/gallery/fortune/background.png"><img src="./images/themes/fortune.jpg" alt="财神打工" width="100%"></a><br>
+      <strong>财神打工</strong><br>
+      <a href="../themes/packages/gallery-fortune.zip?raw=true">主题 ZIP</a> · <a href="../themes/gallery/fortune/background.png">PNG</a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="../themes/gallery/coral/background.png"><img src="./images/themes/coral.jpg" alt="红白科幻" width="100%"></a><br>
+      <strong>红白科幻</strong><br>
+      <a href="../themes/packages/gallery-coral.zip?raw=true">主题 ZIP</a> · <a href="../themes/gallery/coral/background.png">PNG</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="../themes/gallery/sketch/background.png"><img src="./images/themes/sketch.jpg" alt="灵感小宇宙" width="100%"></a><br>
+      <strong>灵感小宇宙</strong><br>
+      <a href="../themes/packages/gallery-sketch.zip?raw=true">主题 ZIP</a> · <a href="../themes/gallery/sketch/background.png">PNG</a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="../themes/gallery/cyan/background.png"><img src="./images/themes/cyan.jpg" alt="青蓝虚拟歌姬" width="100%"></a><br>
+      <strong>青蓝虚拟歌姬</strong><br>
+      <a href="../themes/packages/gallery-cyan.zip?raw=true">主题 ZIP</a> · <a href="../themes/gallery/cyan/background.png">PNG</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="../themes/gallery/violet/background.png"><img src="./images/themes/violet.jpg" alt="紫夜星光" width="100%"></a><br>
+      <strong>紫夜星光</strong><br>
+      <a href="../themes/packages/gallery-violet.zip?raw=true">主题 ZIP</a> · <a href="../themes/gallery/violet/background.png">PNG</a>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="../themes/gallery/noir/background.png"><img src="./images/themes/noir.jpg" alt="黑金舞台" width="100%"></a><br>
+      <strong>黑金舞台</strong><br>
+      <a href="../themes/packages/gallery-noir.zip?raw=true">主题 ZIP</a> · <a href="../themes/gallery/noir/background.png">PNG</a>
+    </td>
+  </tr>
+</table>
 
-## 八种概念方向
+## 安装主题
 
-使用[参考生图提示词](./reference-background-prompt-guide.md)生成无 UI 的 `2560 × 1440` 素材；完整提示词拆解见[概念图提示词](./background-generation-prompts.md)。
+1. 下载一款主题 ZIP，无需解压。主题包要求 Windows 版壁纸管理器 1.10.2 或更高版本。
+2. 在 PowerShell 版托盘菜单选择 **导入主题 ZIP…**，选中下载的文件。导入后会保留当前外观。
+3. 打开管理器的 **已保存主题**，选中喜欢的款式，点击 **应用主题**。
 
-| | |
-|---|---|
-| ![粉系定制](images/gallery/skin-01.jpg) | ![财神打工](images/gallery/skin-02.jpg) |
-| 粉系定制 | 财神打工 |
-| ![红白科幻](images/gallery/skin-03.jpg) | ![清透定制](images/gallery/skin-04.jpg) |
-| 红白科幻 | 清透定制 |
-| ![灵感小宇宙](images/gallery/skin-05.jpg) | ![紫夜限定](images/gallery/skin-06.jpg) |
-| 灵感小宇宙 | 紫夜限定 |
-| ![青蓝虚拟歌姬](images/gallery/skin-07.jpg) | ![舞台黑金](images/gallery/skin-08.jpg) |
-| 青蓝虚拟歌姬 | 舞台黑金 |
+只想换背景时，保存 PNG 原图，在 Windows 管理器中点击 **添加壁纸** → **应用到 Codex**。单独使用图片不会带上主题面板样式。
+
+## 更多素材
+
+- [Gothic Void Crusade · 2560 × 1440 JPG](../macos/presets/preset-gothic-void-crusade/background.jpg)　深色背景，左侧留白。下载后，在 Windows 管理器中点击 **添加壁纸** → **应用到 Codex**。
+- [粉色玫瑰 · 1672 × 941 PNG](./images/presets/arina-hashimoto-source.png)　人物预设的参考原图，另有[横幅构图](./images/banner-arina-hashimoto-pure-no-ui.png)。该预设未随公开安装包分发。
+
+制作自己的壁纸可参考[纯背景提示词](./reference-background-prompt-guide.md)和[八款构图拆解](./background-generation-prompts.md)。保存与切换主题见[本机主题管理](./theme-management.md)。
+
+本项目与 OpenAI 无隶属关系。人物、角色和商标归各自权利人。公开分发前请核实素材许可，详见[素材声明](../macos/NOTICE.md)与 [MIT 软件许可](../LICENSE)。
 
 ---
 
-[下载 Windows EXE](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest/download/CodexDreamSkinManager.exe) · [返回项目首页](../README.md)
+[下载最新版本（Releases）](https://github.com/CCDawn/Codex-Dynamic-Skin/releases/latest) · [项目首页](../README.md) · [English](./showcase.en.md)

@@ -26,10 +26,9 @@ See [local theme management](./theme-management.md#english). The source presets 
 
 - **Source-only switchable reference:** `macos/presets/preset-arina-hashimoto/`; source Windows runs can use `windows/assets/theme.json` plus the byte-identical `windows/assets/dream-reference.jpg`. Public DMG and Setup.exe exclude these files and seed only the rights-reviewed Gothic Void Crusade.
 - **User-supplied pure source:** `docs/images/presets/arina-hashimoto-source.png` (`1672 × 941`). The preset's `2560 × 1440` JPEG is a standardized release derivative and does not create additional source detail.
-- **Real runtime results:** `arina-hashimoto-light.jpg` and `arina-hashimoto-dark.jpg` are light/dark screenshots for preview only. They are not importable wallpapers.
 - **Relationship to earlier examples:** this is the current tested preset, not `docs/images/gallery/skin-01.jpg` and not one of the skin-01–08 concept mockups. skin-01 contributes only a related pink-rose direction and UI-copy reference.
 
-The user describes this material as an Arina Hashimoto reference version, and the maintainer explicitly directed that its source, switchable preset, and runtime previews be included in the repository. That records the intended reference and inclusion decision; it is not a likeness, generation, or redistribution license. `macos/NOTICE.md` excludes the listed files from the MIT software license, and users and downstream distributors must review the relevant rights independently. The public copy-ready prompt below still uses an original fictional adult.
+The user describes this material as an Arina Hashimoto reference version, and the maintainer explicitly directed that its source image and switchable preset be included in the repository. That records the intended reference and inclusion decision; it is not a likeness, generation, or redistribution license. `macos/NOTICE.md` excludes the listed files from the MIT software license, and users and downstream distributors must review the relevant rights independently. The public copy-ready prompt below still uses an original fictional adult.
 
 ## Separate Presets, Source Art, Screenshots, And Concepts
 
@@ -39,13 +38,12 @@ The “effect” shown in a README is not automatically an importable wallpaper.
 |---|---|---|---|
 | **Source-only reference preset** | `macos/presets/preset-arina-hashimoto/`; source Windows runs use `windows/assets/theme.json` plus the byte-identical `dream-reference.jpg` | Use locally only after an independent rights review; public DMG/Setup.exe use Gothic Void Crusade instead | **Only in an authorized local source checkout** |
 | **Pure source art** | `docs/images/presets/arina-hashimoto-source.png` | User-supplied source wallpaper around `1672 × 941`; no `theme.json` | **No**; it can be selected as an image, but is not a complete pack |
-| **Real injected previews** | `docs/images/presets/arina-hashimoto-light.jpg`, `arina-hashimoto-dark.jpg` | Light/dark Codex screenshots containing real controls | **No** |
 | **Concept gallery** | `docs/images/gallery/skin-01.jpg`–`skin-08.jpg` | UI effect mockups used only to communicate visual directions | **No** |
 | **Experimental/history images** | `docs/images/banner-*.png`, `docs/images/generated-*.png` | Unapproved local experiments or references | **No**; do not ship without rights/provenance review |
 
 `docs/images/hero-banner-red-white.png` and `macos/assets/portal-hero.png` are legacy 3:1 banner assets, not the current 16:9 universal-theme master. Do not substitute either for `preset-*/background.jpg` unless the output is intentionally homepage-banner-only.
 
-Rule of thumb: **public installers default to Gothic Void Crusade; use the source-only reference preset locally only after a rights review.** Generate from this guide; study directions in `docs/images/gallery/`; inspect runtime results in `docs/images/presets/*-light.jpg` / `*-dark.jpg`. Source preset directories are implementation references; new theme imports and distribution also require non-empty validated `theme.css`, and formal ZIPs need a Studio-generated `manifest.json`; `docs/images/` is documentation/archive space, not a mirror of the theme library.
+Rule of thumb: **public installers default to Gothic Void Crusade; use the source-only reference preset locally only after a rights review.** Generate from this guide; study directions in `docs/images/gallery/`. Source preset directories are implementation references; new theme imports and distribution also require non-empty validated `theme.css`, and formal ZIPs need a Studio-generated `manifest.json`; `docs/images/` is documentation/archive space, not a mirror of the theme library.
 
 Path classification is not a likeness or redistribution license. The current `preset-arina-hashimoto` contains user-provided human/AI portrait material included at the maintainer's direction. Public repository inclusion neither grants nor proves likeness, generation, commercial-use, or further-redistribution rights; see `macos/NOTICE.md` for the file-level boundary.
 

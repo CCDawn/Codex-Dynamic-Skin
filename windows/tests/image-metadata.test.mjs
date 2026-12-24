@@ -12,15 +12,24 @@ import {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const windowsRoot = path.resolve(here, "..");
-const repositoryRoot = path.resolve(windowsRoot, "..");
 const featuredPath = path.join(
-  repositoryRoot, "docs", "images", "presets", "arina-hashimoto-dark.jpg",
+  windowsRoot, "presets", "preset-gothic-void-crusade", "background.jpg",
 );
 const featured = await fs.readFile(featuredPath);
 const blank = await fs.readFile(path.join(windowsRoot, "assets", "blank.png"));
 const helper = path.join(windowsRoot, "scripts", "image-metadata.mjs");
 
 assert.deepEqual(readImageMetadata(featured, ".jpg"), {
+  width: 2560,
+  height: 1440,
+  ratio: 2560 / 1440,
+  wide: true,
+  aspect: "wide",
+  taskMode: "ambient",
+});
+
+// Keep coverage for the original aspect ratio below the 1.75 wide flag threshold.
+assert.deepEqual(classifyImageDimensions({ width: 2308, height: 1572 }), {
   width: 2308,
   height: 1572,
   ratio: 2308 / 1572,

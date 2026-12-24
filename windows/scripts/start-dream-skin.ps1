@@ -5,6 +5,7 @@ param(
   [switch]$PromptRestart,
   [string]$ProfilePath,
   [switch]$ForegroundInjector,
+  [switch]$SoftwareVideoDecode,
   [ValidateRange(0, 300000)][int]$OperationLockTimeoutMilliseconds = 0,
   [switch]$RequireUnpaused,
   [string]$SavedThemeDirectory,
@@ -348,6 +349,8 @@ try {
         New-Item -ItemType Directory -Force -Path $ProfilePath | Out-Null
       }
       $arguments += "--user-data-dir=$ProfilePath"
+      # Only affect this new process. Keep GPU composition and native playback speed.
+      if ($SoftwareVideoDecode) { $arguments += '--disable-accelerated-video-decode' }
       $debugLaunchAttempted = $true
       $debugLaunchBaselineProcessIds = @(
         Get-DreamSkinCodexProcesses -Codex $codex | ForEach-Object { [int]$_.ProcessId }

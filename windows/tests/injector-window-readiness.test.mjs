@@ -187,6 +187,55 @@ async function verify(overrides = {}) {
   return { result, session };
 }
 
+function playbackFixture({ opacity = 0.4, stream = false, style = String(opacity), ...props } = {}) {
+  const dom = makeDomFixture();
+  const state = dom.window.__CODEX_DREAM_SKIN_STATE__;
+  const stopped = opacity === 0;
+  Object.assign(state, {
+    config: { mediaType: "video", wallpaperReveal: opacity, streamUrl: stream ? "fixture" : null },
+    mediaUrl: stopped && stream ? null : "blob:fixture",
+    streamStats: stream && !stopped ? { chunks: 10, bytes: 1000 } : null,
+  });
+  const video = Object.assign(makeElement({ style: { opacity: style } }), {
+    readyState: stopped ? 0 : 4, paused: stopped, currentTime: 1, ...props,
+  });
+  const original = dom.document.getElementById;
+  dom.document.getElementById = id => id === "codex-dream-skin-media" ? video : original(id);
+  return { dom, video, state };
+}
+
+test("visible file and scene verification respects reveal, first frame and decoder state", async () => {
+  for (const stream of [false, true]) {
+    for (const opacity of [0, 0.4, 1]) {
+      const { dom } = playbackFixture({ stream, opacity });
+      assert.equal((await verify({ dom })).result.pass, true, JSON.stringify({ stream, opacity }));
+    }
+    for (const failure of [{ error: { code: 4 } }, { readyState: 1 }, { paused: true },
+      { ended: true }, { style: "0.6" }, { opacity: 0, paused: false }]) {
+      const { dom } = playbackFixture({ stream, opacity: 1, ...failure });
+      assert.equal((await verify({ dom })).result.pass, false, JSON.stringify(failure));
+    }
+  }
+});
+
+test("verification waits for playback to advance and exempts deferred windows and posters", async () => {
+  const { dom, video, state } = playbackFixture();
+  const session = makeSession({ dom });
+  const sample = await verifySession(session, "page-main");
+  assert.equal((await verifySession(session, "page-main", null, null, sample)).pass, false);
+  video.currentTime += 0.25;
+  assert.equal((await verifySession(session, "page-main", null, null, sample)).pass, true);
+  video.paused = true;
+  dom.document.hidden = true;
+  dom.document.visibilityState = "hidden";
+  assert.equal((await verify({ dom })).result.pass, true);
+  dom.document.hidden = false;
+  dom.document.visibilityState = "visible";
+  state.config.transport = "poster";
+  state.posterArtUrl = "blob:poster";
+  assert.equal((await verify({ dom })).result.pass, true);
+});
+
 test("normal L1 renderer requires and records the exact target window binding", async () => {
   const { result, session } = await verify();
   assert.equal(result.pass, true);

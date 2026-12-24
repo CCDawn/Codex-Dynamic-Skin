@@ -828,6 +828,30 @@ html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_HOME_ROUTE
   letter-spacing: 0;
 }
 
+/* On the new home layout the greeting is a flex item. Keep it in the
+   artwork's quiet area without moving the composer or its hit targets. */
+@media (min-width: 900px) {
+  html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"][data-dream-art-safe="left"]
+    __DREAM_SELECTOR_HOME_ROUTE__ __DREAM_SELECTOR_GAME_SOURCE__.heading-xl {
+    align-self: flex-start;
+    margin-inline-start: 5%;
+    max-width: 80% !important;
+    text-align: left !important;
+  }
+}
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+  __DREAM_SELECTOR_HOME_ROUTE__ __DREAM_SELECTOR_GAME_SOURCE__.heading-xl::before {
+  color: color-mix(in srgb, var(--ds-text) 78%, var(--ds-accent));
+  font-size: 15px;
+  letter-spacing: .045em;
+  text-shadow: none;
+}
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+  __DREAM_SELECTOR_HOME_ROUTE__ __DREAM_SELECTOR_GAME_SOURCE__.heading-xl::after {
+  opacity: 1;
+  font-size: 14px;
+}
+
 html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_HOME_ROUTE__ __DREAM_SELECTOR_GAME_SOURCE__ button {
   margin: 0 5px;
   padding: 2px 9px 3px;
@@ -948,6 +972,14 @@ html[data-dream-skin="active"][data-dream-ui="full"] [data-codex-composer-root][
   backdrop-filter: none !important;
 }
 
+/* The home rail is a sibling, not a second composer. Its buttons keep
+   native interaction feedback without adding a rectangular backplate. */
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+  [data-home-feed-composer] [data-composer-utility-rail].bg-background-composer-action-bar {
+  background-color: transparent !important;
+  color: var(--ds-text) !important;
+}
+
 /* The current Home utility bar is a separate opaque cap above the Composer.
    Match its surface to the public composer without affecting task routes. */
 html[data-dream-skin="active"][data-dream-ui="full"] [data-codex-composer-root][data-composer-placement="home"]
@@ -1059,6 +1091,34 @@ html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
 html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]:not(:has(__DREAM_SELECTOR_SHELL_MAIN__))
   :not(:has([data-ds-part="main"])) > [data-ds-part="home"]::before {
   content: none;
+}
+
+/* 26.1215 places a second, non-interactive sheet behind the entire main
+   pane. Two 70% fills hide 91% of the art. Keep the main pane as the only
+   painter and let its existing reading tint protect conversations. */
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+  [data-app-shell-frame] .pointer-events-none.absolute.inset-y-0.end-0.bg-surface {
+  background-color: transparent !important;
+  border-radius: 0 !important;
+}
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+  [data-app-shell-frame] .pointer-events-none.absolute.inset-y-0.end-0.bg-surface::after {
+  box-shadow: none !important;
+}
+
+/* The new-chat page has no transcript. Protect the heading but keep the
+   subject visible. Authored and user-specified alpha still win. */
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"][data-dream-art-ready="true"]
+  [data-ds-part="main"]:has([data-home-feed-composer]) {
+  --ds-immersive-edge: rgb(var(--ds-bg-rgb) / var(--ds-home-art-alpha, .68));
+  --ds-immersive-mid: rgb(var(--ds-bg-rgb) / var(--ds-home-art-alpha, .57));
+  --ds-immersive-far: rgb(var(--ds-bg-rgb) / var(--ds-home-art-alpha, .22));
+}
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-shell="light"][data-dream-art-wide="true"][data-dream-art-ready="true"]
+  [data-ds-part="main"]:has([data-home-feed-composer]) {
+  --ds-immersive-edge: rgb(var(--ds-panel-rgb) / var(--ds-home-art-alpha, .52));
+  --ds-immersive-mid: rgb(var(--ds-panel-rgb) / var(--ds-home-art-alpha, .38));
+  --ds-immersive-far: rgb(var(--ds-panel-rgb) / var(--ds-home-art-alpha, .12));
 }
 
 /* A wide image can carry the home screen too. The native hero remains live,
@@ -1594,6 +1654,47 @@ html[data-dream-skin="active"]:is([data-dream-task-mode="off"], [data-dream-art-
   animation: none;
 }
 
+/* Sample the original ease-in-out cubic-bezier(.42,0,.58,1) at 24 equal
+   time intervals. Steps apply per interval, so a 28s drift uses 35 or 28
+   steps per interval for 30 or 24 updates/s. Keep the full path and period. */
+@keyframes dream-skin-paced-drift {
+  0% { transform: translate(-1.5%, 1%) scale(1.02); }
+  4.166667% { transform: translate(-1.489974%, 0.993316%) scale(1.020134); }
+  8.333333% { transform: translate(-1.459186%, 0.97279%) scale(1.020544); }
+  12.5% { transform: translate(-1.406658%, 0.937772%) scale(1.021245); }
+  16.666667% { transform: translate(-1.331608%, 0.887738%) scale(1.022245); }
+  20.833333% { transform: translate(-1.233564%, 0.822376%) scale(1.023552); }
+  25% { transform: translate(-1.112514%, 0.741676%) scale(1.025166); }
+  29.166667% { transform: translate(-0.969077%, 0.646051%) scale(1.027079); }
+  33.333333% { transform: translate(-0.804676%, 0.53645%) scale(1.029271); }
+  37.5% { transform: translate(-0.621688%, 0.414458%) scale(1.031711); }
+  41.666667% { transform: translate(-0.423521%, 0.282347%) scale(1.034353); }
+  45.833333% { transform: translate(-0.214567%, 0.143044%) scale(1.037139); }
+  50% { transform: translate(0%, 0%) scale(1.04); }
+  54.166667% { transform: translate(0.214567%, -0.143044%) scale(1.042861); }
+  58.333333% { transform: translate(0.423521%, -0.282347%) scale(1.045647); }
+  62.5% { transform: translate(0.621688%, -0.414458%) scale(1.048289); }
+  66.666667% { transform: translate(0.804676%, -0.53645%) scale(1.050729); }
+  70.833333% { transform: translate(0.969077%, -0.646051%) scale(1.052921); }
+  75% { transform: translate(1.112514%, -0.741676%) scale(1.054834); }
+  79.166667% { transform: translate(1.233564%, -0.822376%) scale(1.056448); }
+  83.333333% { transform: translate(1.331608%, -0.887738%) scale(1.057755); }
+  87.5% { transform: translate(1.406658%, -0.937772%) scale(1.058755); }
+  91.666667% { transform: translate(1.459186%, -0.97279%) scale(1.059456); }
+  95.833333% { transform: translate(1.489974%, -0.993316%) scale(1.059866); }
+  100% { transform: translate(1.5%, -1%) scale(1.06); }
+}
+
+html[data-dream-skin="active"]:not([data-dream-motion="low-power"]):is([data-dream-performance="balanced"], [data-dream-performance="saver"]):is([data-dream-animation="aurora"], [data-dream-animation="starfield"]) body::before {
+  animation-name: dream-skin-paced-drift;
+  animation-timing-function: steps(var(--dream-drift-steps), end);
+}
+
+html[data-dream-skin="active"][data-dream-performance="balanced"][data-dream-animation="aurora"] body::before { --dream-drift-steps: 35; }
+html[data-dream-skin="active"][data-dream-performance="balanced"][data-dream-animation="starfield"] body::before { --dream-drift-steps: 50; }
+html[data-dream-skin="active"][data-dream-performance="saver"][data-dream-animation="aurora"] body::before { --dream-drift-steps: 28; }
+html[data-dream-skin="active"][data-dream-performance="saver"][data-dream-animation="starfield"] body::before { --dream-drift-steps: 40; }
+
 @keyframes dream-skin-ambient-drift {
   from { transform: translate(-1.5%, 1%) scale(1.02); }
   to { transform: translate(1.5%, -1%) scale(1.06); }
@@ -1678,7 +1779,7 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] div[aria-hidden="
 }
 
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] .messaging-root.messaging-embedded:not([data-floating]) .message-row:not(.self) .message-bubble[data-orbit-message-text-part] {
-  background-color: rgb(from var(--color-background-secondary) r g b / var(--ds-user-surface-alpha, 0.92)) !important;
+  background-color: var(--ds-card-fill) !important;
 }
 
 /* The docked summary's sticky heading and its ::before use the same panel
@@ -1715,7 +1816,7 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:not(:has(#codex-d
   inset: 0 !important;
   z-index: -1 !important;
   pointer-events: none !important;
-  background-color: var(--codex-base-surface, var(--color-surface, #181818)) !important;
+  background-color: var(--codex-base-surface, var(--ds-native-surface)) !important;
   background-image: none !important;
   opacity: calc(1 - var(--dream-wallpaper-reveal, 1)) !important;
 }
@@ -1726,7 +1827,7 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:not(:has(#codex-d
   inset: 0 !important;
   z-index: -1 !important;
   pointer-events: none !important;
-  background-color: var(--codex-base-surface, var(--color-surface, #181818)) !important;
+  background-color: var(--codex-base-surface, var(--ds-native-surface)) !important;
   background-image: none !important;
   opacity: calc(1 - var(--dream-wallpaper-reveal, 1)) !important;
 }
@@ -1738,6 +1839,41 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:not(:has(#codex-d
    decorations, so both UI modes clear them (full paints its own scrims). */
 html[data-dream-skin="active"] __DREAM_SELECTOR_MAIN_CONTENT_TOP_FADE__ {
   background: transparent !important;
+  background-image: none !important;
+}
+
+/* Strong video frames can put both highlights and shadows under a single
+   line. Anchor the gradient to the thread viewport, not the scrolling text.
+   The native panel color follows theme changes, with no per-frame sampling. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:has(#codex-dream-skin-media) {
+  --ds-reading-alpha: clamp(0, calc((var(--dream-wallpaper-reveal, 1) - 0.35) * 2), 0.74);
+  --ds-reading-fill: rgb(from var(--ds-native-surface) r g b / var(--ds-reading-alpha));
+}
+
+/* Extend the same tint across the native menu and toolbar, fading into the
+   page below. The menu height is zero on platforms without a menu row. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:has(#codex-dream-skin-media)
+  .shell-debug-panel-margins {
+  --ds-header-bottom: calc(var(--app-shell-application-menu-height, 0px) + var(--height-toolbar, 46px));
+  background-image: linear-gradient(to bottom,
+    var(--ds-reading-fill) var(--ds-header-bottom),
+    transparent calc(var(--ds-header-bottom) + 6rem)) !important;
+}
+
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]:has(#codex-dream-skin-media)
+  .thread-scroll-container[data-app-action-timeline-scroll] {
+  --ds-reading-half: calc(var(--thread-content-max-width, 46rem) / 2);
+  background-image: linear-gradient(to right,
+    transparent calc(50% - var(--ds-reading-half) - 21rem),
+    var(--ds-reading-fill) calc(50% - var(--ds-reading-half)),
+    var(--ds-reading-fill) calc(50% + var(--ds-reading-half)),
+    transparent calc(50% + var(--ds-reading-half) + 21rem)) !important;
+}
+
+/* 26.1215 removed the thread-edge-scroll wrapper and the gradient fallback.
+   Keep the viewer and panel fades outside the thread content intact. */
+html[data-dream-skin="active"] __DREAM_SELECTOR_SHELL_MAIN__
+  [class*="--thread-content-responsive-max-width:"] > div[data-app-shell-fade="true"][aria-hidden="true"].pointer-events-none.top-0:empty {
   background-image: none !important;
 }
 
@@ -1771,7 +1907,7 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] __DREAM_SELECTOR_
 }
 
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] __DREAM_SELECTOR_SHELL_MAIN__ aside[class*="banner-"] {
-  background-color: rgb(from var(--color-surface, #ffffff) r g b / var(--ds-user-surface-alpha, var(--ds-upload-panel-alpha, 0.92))) !important;
+  background-color: var(--ds-card-fill) !important;
 }
 
 /* 26.1106 keeps the composer action strip on its own token. Wallpaper-only
@@ -1815,15 +1951,70 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
   box-shadow: none !important;
 }
 
+/* Codex 26.1215 clips the body inside the rounded native shell. Put the
+   material and focus ring on that shell so its own radius clips the art
+   without clipping the shadow. Older square wrappers keep the inner card. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
-[class*="ComposerLayoutBody"][class*="ComposerLayoutBody"][class*="ComposerLayoutBody"][class*="ComposerLayoutBody"][class*="ComposerLayoutBody"][class*="ComposerLayoutBody"] {
-  background-color: rgb(26 28 31 / var(--ds-card-alpha)) !important;
-  box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.14),
-    0 16px 38px rgb(0 0 0 / 0.32) !important;
-  border-radius: 16px !important;
+  [class*="ComposerLayoutRoot"][data-composer-surface-variant][data-composer-radius-variant]:has(> [class*="ClippedBody-"]),
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
+[class*="ComposerLayoutBody"][class*="ComposerLayoutBody"][class*="ComposerLayoutBody"][class*="ComposerLayoutBody"][class*="ComposerLayoutBody"][class*="ComposerLayoutBody"]:not(:where([data-composer-surface-variant][data-composer-radius-variant] > [class*="ClippedBody-"])) {
+  /* The editor inherits Codex's foreground, so keep its native surface hue. */
+  background-color: var(--ds-card-fill) !important;
+  box-shadow: var(--ds-composer-shadow) !important;
   backdrop-filter: blur(20px) saturate(1.05) !important;
   -webkit-backdrop-filter: blur(20px) saturate(1.05) !important;
+}
+
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="ComposerLayoutBody"]:not(:where([data-composer-surface-variant][data-composer-radius-variant] > [class*="ClippedBody-"])) {
+  border-radius: 16px !important;
+}
+
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
+  [class*="ComposerLayoutRoot"][data-composer-surface-variant][data-composer-radius-variant]:has(> [class*="ClippedBody-"]) > [class*="ClippedBody-"] {
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
+  [class*="ComposerLayoutRoot"][data-composer-surface-variant][data-composer-radius-variant]:has(> [class*="ClippedBody-"]):focus-within,
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="ComposerLayoutBody"]:not(:where([data-composer-surface-variant][data-composer-radius-variant] > [class*="ClippedBody-"])):focus-within {
+  outline: 1px solid rgb(from currentColor r g b / 0.16);
+  outline-offset: 1px;
+}
+
+/* Native hint text already has a translucent color. Avoid fading it twice. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [data-composer-body] .ProseMirror p.placeholder::before {
+  opacity: 1 !important;
+  color: rgb(from currentColor r g b / 0.68) !important;
+}
+
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [data-composer-request-card] {
+  background-color: var(--ds-card-fill) !important;
+  box-shadow: var(--ds-composer-shadow) !important;
+}
+
+/* Only the transcript moves behind the floating editor. The column is
+   taller than its scrollport by the scroll range. Interpolating that
+   difference keeps the cut fixed just above the footer without JS layout
+   reads or an opaque strip over the wallpaper. */
+@supports (animation-timeline: scroll(nearest block)) and (height: 1cqh) {
+  html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
+    .thread-scroll-container[data-app-action-timeline-scroll]:has(> [class*="footer-"] [data-thread-scroll-footer]) {
+    container-type: size;
+  }
+
+  html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
+    .thread-scroll-container[data-app-action-timeline-scroll]:has(> [class*="footer-"] [data-thread-scroll-footer]) > [class*="scrollColumn-"] {
+    animation: dream-skin-transcript-clip linear both;
+    animation-timeline: scroll(nearest block);
+  }
+}
+
+@keyframes dream-skin-transcript-clip {
+  from { clip-path: inset(0 0 max(0px, calc(100% - 100cqh + var(--thread-scroll-padding-bottom, 0px))) 0); }
+  to { clip-path: inset(0 0 var(--thread-scroll-padding-bottom, 0px) 0); }
 }
 
 /* 26.1111 footer-A8ZvKV paints the transcript fade with two pseudo layers:
@@ -1857,23 +2048,10 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] aside[class*="Lef
 }
 
 
-/* 26.1106 summary panels (the change summary and sub-agent cards that float
-   above the thread) still paint bg-surface-elevated-secondary, a token
-   wallpaper-only never remapped, so they stayed pure white. Cover the whole
-   surface token family plus the sticky-header pseudo fill so the panel body
-   and its header strip resolve to the same slider alpha. */
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class~="bg-surface"],
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class~="bg-surface-secondary"],
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class~="bg-surface-tertiary"],
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class~="bg-surface-elevated"],
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class~="bg-surface-elevated-secondary"] {
+/* The sticky summary header is inside a painted card. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [data-summary-panel-variant] [class~="bg-surface-elevated-secondary"]::before {
   background-color: transparent !important;
 }
-
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class~="bg-surface-elevated-secondary"]::before {
-  background-color: transparent !important;
-}
-
 
 /* Codex 26.930 footer paint layers. Keep the native footer/composer geometry
    and hit targets; clear only the aria-hidden, pointer-inert decorations. */
@@ -1926,6 +2104,35 @@ html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
 html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]:not([data-dream-task-mode="off"])
   [data-app-shell-titlebar="true"] [data-app-shell-header-slot="start"] {
   background: linear-gradient(90deg, var(--ds-titlebar-sidebar), var(--ds-titlebar-edge)) !important;
+}
+
+/* The Linux application menu is a separate row above the floating header.
+   Tint that row, leaving the artwork continuous under the home toolbar. */
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+  [data-app-shell-application-menu-bar] > [class~="h-(--app-shell-application-menu-height)"] {
+  background: rgb(var(--ds-panel-rgb) / max(.82, var(--ds-upload-panel-alpha, .82))) !important;
+  color: var(--ds-text) !important;
+}
+/* Electron can retain the OS button ink when the app switches palettes.
+   Limit the contrast tint to the native overlay's reported bounds. */
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"][data-dream-shell="light"]
+  [data-app-shell-application-menu-bar] > [class~="h-(--app-shell-application-menu-height)"] {
+  --ds-controls-start: env(titlebar-area-width, calc(100% + 5rem));
+  background-image: linear-gradient(90deg, transparent calc(var(--ds-controls-start) - 5rem),
+    rgb(var(--ds-text-rgb) / .57) var(--ds-controls-start)) !important;
+}
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+  [data-app-shell-frame]:has([data-home-feed-composer]) [data-app-shell-titlebar="true"]::after {
+  content: none;
+}
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+  [data-app-shell-frame]:has([data-home-feed-composer]) [data-app-shell-titlebar="true"] [data-app-shell-header-slot="start"] {
+  background: transparent !important;
+}
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+  [data-app-shell-titlebar="true"] [data-control-group]:has([data-app-shell-workspace-layout-toggle]) {
+  background-color: rgb(var(--ds-panel-rgb) / var(--ds-upload-panel-alpha, .70));
+  border-radius: 50px;
 }
 
 /* Resolved background alpha follows user preference, author alpha, then 70%.
@@ -2134,21 +2341,6 @@ html[data-dream-skin="active"][data-dream-ui="full"] [role="dialog"]:has([data-t
   background: transparent !important;
 }
 
-/* Conversation-card surface tokens stay clear under the shell main: the card
-   material now lives on the leaf cards themselves (composer body, user
-   bubbles, summary / turn-diff / resource cards, banners), never on the
-   containers around them. */
-/* A container that repeated the leaf alpha would stack a second layer on top
-   of the card fill (0.70 over 0.70 reads as 0.91), so every nested token
-   carrier clears instead of re-applying the material. Interactive controls
-   keep their own paint. */
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
-  __DREAM_SELECTOR_SHELL_MAIN__ [class*="bg-surface"]:not(button):not(a):not(input):not(textarea):not(select),
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
-  __DREAM_SELECTOR_SHELL_MAIN__ [class*="bg-token-surface"]:not(button):not(a):not(input):not(textarea):not(select) {
-  background-color: transparent !important;
-}
-
 /* 26.1111 drops the outer shell `main.bg-surface` entirely: the live window is
    #root > aside.app-shell-left-panel + main.MainContentSurface-*. The main
    pane stays clear — the wallpaper is its background and the panel slider has
@@ -2172,7 +2364,7 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] main[class*="Main
    native, and the dock is a panel rather than a window background, so its
    pane now carries the card material like the sidebar column does. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] __DREAM_SELECTOR_FLOATING_DOCK__:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(button):not(a):not(input):not(textarea):not(select) {
-  background-color: rgb(from var(--color-surface, #ffffff) r g b / var(--ds-card-alpha)) !important;
+  background-color: var(--ds-card-fill) !important;
 }
 
 /* Full mode keeps a real material for the same dock pane: one themed panel
@@ -2195,7 +2387,7 @@ html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_FLOATING_D
    without capsule controls never match this rule. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] __DREAM_SELECTOR_TITLEBAR_CAPSULE__::before {
   background-image: none !important;
-  background-color: rgb(from var(--color-surface, #ffffff) r g b / var(--ds-card-alpha)) !important;
+  background-color: var(--ds-card-fill) !important;
 }
 html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_TITLEBAR_CAPSULE__::before {
   background-image: none !important;
@@ -2209,27 +2401,28 @@ html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_TITLEBAR_C
    without re-adding a fill that would double the card material. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
   __DREAM_SELECTOR_SHELL_MAIN__ [class*="extension:border"] {
-  border: 1px solid rgb(from var(--color-border-default, #1a1c1f) r g b / 0.22) !important;
+  border: 1px solid var(--ds-card-edge) !important;
 }
 
-/* Transient overlays are the one layer that must stay readable: a menu, dialog
-   or tooltip floats over the wallpaper with no pane behind it, so it keeps a
-   near-solid surface instead of inheriting the panel alpha. Page containers
-   stay clear, overlays stay legible. */
+/* Only clear layout surfaces. Keep native hover, selection and form fills.
+   :where keeps these exclusions from outweighing the leaf card rules. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
-  :is([role="dialog"], [role="menu"], [role="listbox"], [data-ds-part="dialog"]) {
-  background-color: rgb(from var(--color-surface, #ffffff) r g b / 0.98) !important;
+  :is([class*="bg-surface"], [class*="bg-token-surface"]):not(:where(
+    button, a, input, textarea, select, [contenteditable="true"], [tabindex="0"],
+    [role="button"], [role="tab"], [role="option"], [role="switch"], [role="menuitem"],
+    [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tooltip"],
+    [aria-selected], [aria-pressed], [popover], [data-ds-part="dialog"], [data-composer-request-card],
+    [class~="rounded-full"][class~="bg-surface"],
+    :is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tooltip"], [popover], [data-ds-part="dialog"]) *
+  )) {
+  background-color: transparent !important;
 }
 
-/* ds-wallpaper-only-catch-all
-   Tailwind emits alpha modifiers as separate tokens (bg-surface-secondary/50),
-   which `class~="bg-surface-secondary"` can never match, and conversation
-   cards additionally paint their own bg-user-message / turn-diff tint. Both
-   land a second layer on top of the card material, so one card reads part
-   grey and part white. Clear every surface variant and conversation tint at
-   once; interactive controls and popovers keep their own paint. */
-html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="bg-surface"]:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(button):not(a):not(input):not(textarea):not(select) {
-  background-color: transparent !important;
+/* Keep floating UI legible even at 100% panel transparency. Inverse
+   native tooltips are excluded above and retain their paired colors. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
+  :is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-ds-part="dialog"]):not(:has([data-testid="image-preview-dismiss-area"])):not([aria-modal="true"].inset-0) {
+  background-color: rgb(from var(--ds-native-surface) r g b / 0.98) !important;
 }
 
 /* Wallpaper-only card material. The two manager sliders split the window:
@@ -2240,6 +2433,17 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="bg-surfa
    card and panel below composes to the same single alpha. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] {
   --ds-card-alpha: var(--ds-user-surface-alpha, var(--ds-upload-panel-alpha, 0.70));
+  --ds-native-surface: var(--color-surface, var(--ds-surface-fallback));
+  --ds-surface-fallback: #1a1c1f;
+  --ds-card-fill: rgb(from var(--ds-native-surface) r g b / var(--ds-card-alpha));
+  --ds-card-edge: rgb(255 255 255 / 0.16);
+  --ds-composer-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), 0 16px 38px rgb(0 0 0 / 0.32);
+}
+
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"][data-dream-shell="light"] {
+  --ds-surface-fallback: #fff;
+  --ds-card-edge: rgb(26 28 31 / 0.12);
+  --ds-composer-shadow: 0 0 0 1px rgb(26 28 31 / 0.09), 0 4px 16px rgb(26 28 31 / 0.07);
 }
 
 /* Panels and leaf cards carry the material themselves; their containers stay
@@ -2249,27 +2453,24 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] {
    summary card, and user bubbles never nest, so each target paints once.
    turn-diff / resource-card matches nest 12:11 and 6:5 (card root, header,
    file rows), so only the outermost match is painted. Relative color syntax
-   keeps the official surface hue so light and dark themes both stay native.
-   The :not() chain is the catch-all's, so a target that also carries a
-   bg-surface* class still wins, while interactive controls and overlay
-   containers keep their own paint. */
+   keeps the native hue. Interactive controls retain their own paint. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] __DREAM_SELECTOR_LEFT_PANEL__,
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [data-summary-panel-variant]:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(button):not(a):not(input):not(textarea):not(select),
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="bg-user-message"]:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(button):not(a):not(input):not(textarea):not(select),
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="turn-diff"]:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(button):not(a):not(input):not(textarea):not(select):not(:is([class*="turn-diff"]) *),
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="resource-card"]:not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not(button):not(a):not(input):not(textarea):not(select):not(:is([class*="resource-card"]) *) {
-  background-color: rgb(from var(--color-surface, #ffffff) r g b / var(--ds-card-alpha)) !important;
+  background-color: var(--ds-card-fill) !important;
 }
 
 /* Hairline edges keep every card readable against the wallpaper at any
    slider alpha; the composer keeps its own ring and shadow above. */
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="bg-user-message"] {
-  box-shadow: 0 0 0 1px rgb(26 28 31 / 0.14) !important;
+  box-shadow: 0 0 0 1px var(--ds-card-edge) !important;
 }
 
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="turn-diff"]:not(:is([class*="turn-diff"]) *),
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="resource-card"]:not(:is([class*="resource-card"]) *) {
-  box-shadow: 0 0 0 1px rgb(26 28 31 / 0.12) !important;
+  box-shadow: 0 0 0 1px var(--ds-card-edge) !important;
 }
 
 /* The window itself has no tint: the wallpaper on body is the background,

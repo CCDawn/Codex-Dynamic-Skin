@@ -151,6 +151,9 @@ finally
 
 CoverTests.Run(CreateDirectoryLink);
 LayoutTests.Run();
+SceneExitTests.Run();
+PerformanceModeTests.Run();
+ManagerUiTests.Run();
 SceneStreamResolutionTests.Run();
 ScenePreviewTests.Run();
 

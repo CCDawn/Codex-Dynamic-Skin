@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "gallery-noir",
+  "name": "黑金舞台 · Noir Stage",
+  "tagline": "黑金暖光下，完成今晚的高光。",
+  "image": "background.png",
+  "appearance": "auto",
+  "ui": "full",
+  "art": {
+    "focusX": 0.75,
+    "focusY": 0.46,
+    "safeArea": "left",
+    "taskMode": "ambient"
+  }
+}

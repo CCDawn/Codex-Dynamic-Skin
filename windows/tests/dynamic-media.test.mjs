@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import http from "node:http";
+import vm from "node:vm";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  applyToSession,
   isOpacityOnlyThemeChange,
+  loadTheme,
   loadPayload,
   setOpacityOnSession,
   setPosterTransport,
@@ -18,7 +21,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const windowsRoot = path.resolve(here, "..");
 const injectorPath = path.resolve(here, "../scripts/injector.mjs");
 const managerCommandPath = path.resolve(here, "../scripts/manager-command.ps1");
-const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "codex-dream-skin-video-"));
+// Windows may expose TEMP as an 8.3 alias. Use a canonical test state root
+// for both media and preferences, just as the installed manager does.
+const temporary = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "codex-dream-skin-video-"));
 const themeDirectory = path.join(temporary, "theme");
 const videoPath = path.join(themeDirectory, "loop.mp4");
 
@@ -78,6 +83,45 @@ try {
     media: { type: "video", playbackRate: 1.25, opacity: 0.4 },
     art: { focusX: 0.5, focusY: 0.5, safeArea: "center", taskMode: "ambient" },
   }));
+
+  // Profile proxies are only trusted in the manager's active-theme directory.
+  const active = path.join(temporary, "active-theme");
+  const cache = path.join(temporary, "media-cache");
+  const options = { preferencesPath: path.join(temporary, "theme-preferences.json") };
+  const modeFile = path.join(temporary, "performance-mode.json");
+  const source = path.join(active, "loop.mp4");
+  const proxy = "media-cache/local-0123456789abcdef-900000-1234-1920x1080-30fps.mp4";
+  await fs.mkdir(active);
+  await fs.mkdir(cache);
+  await fs.copyFile(videoPath, source);
+  const config = JSON.parse(await fs.readFile(path.join(themeDirectory, "theme.json"), "utf8"));
+  config.performanceMode = "balanced"; // Theme metadata cannot change local settings.
+  config.media.proxy = proxy;
+  await fs.writeFile(path.join(active, "theme.json"), JSON.stringify(config));
+  await fs.writeFile(path.join(temporary, proxy), videoBytes.subarray(0, 600000));
+  const original = await loadTheme(active, options);
+  assert.equal(original.theme.performanceMode, "smooth");
+  assert.equal(original.mediaPath, await fs.realpath(source));
+  await fs.writeFile(modeFile, JSON.stringify({schemaVersion: 1, mode: "balanced"}));
+  const capped = await loadTheme(active, options);
+  assert.equal(capped.theme.performanceMode, "balanced");
+  assert.equal(capped.mediaPath, await fs.realpath(path.join(temporary, proxy)));
+  assert.equal(capped.theme.media.playbackRate, 1.25);
+  assert.equal(capped.theme.media.opacity, 0.4);
+  assert.notEqual(capped.fingerprint, original.fingerprint);
+  assert.equal(isOpacityOnlyThemeChange(capped, original), false);
+  await fs.writeFile(modeFile, JSON.stringify({schemaVersion: 1, mode: "saver"}));
+  const saver = await loadTheme(active, options);
+  assert.equal(saver.mediaPath, original.mediaPath, "Never play a different profile's proxy");
+  assert.notEqual(saver.fingerprint, original.fingerprint);
+  await fs.writeFile(modeFile, JSON.stringify({schemaVersion: 1, mode: "balanced"}));
+  await fs.writeFile(path.join(temporary, proxy), "damaged cache");
+  assert.equal((await loadTheme(active, options)).mediaPath, original.mediaPath);
+  await fs.unlink(path.join(temporary, proxy));
+  assert.equal((await loadTheme(active, options)).mediaPath, original.mediaPath);
+  await fs.writeFile(modeFile, "{invalid");
+  assert.equal((await loadTheme(active, options)).theme.performanceMode, "smooth");
+  await fs.unlink(modeFile);
 
   const checked = await runInjector(themeDirectory);
   assert.equal(checked.code, 0, checked.stderr);
@@ -349,6 +393,55 @@ try {
     { method: "Page.setBypassCSP", params: { enabled: true } },
     { method: "Page.setBypassCSP", params: { enabled: false } },
   ], "Scene streaming must scope CSP bypass to the active loopback stream.");
+
+  // Exercise real loader output, including the derived artKey and stylesheet.
+  const staticDirectory = path.join(temporary, "image");
+  await fs.mkdir(staticDirectory);
+  await fs.copyFile(path.join(windowsRoot, "assets", "blank.png"), path.join(staticDirectory, "blank.png"));
+  await fs.writeFile(path.join(staticDirectory, "theme.json"), JSON.stringify({
+    schemaVersion: 1, id: "image", image: "blank.png",
+  }));
+  for (const directory of [themeDirectory, streamThemeDirectory, staticDirectory]) {
+    const file = path.join(directory, "theme.json");
+    const before = await loadPayload(directory);
+    const next = JSON.parse(await fs.readFile(file, "utf8"));
+    next.media ??= { type: "image" };
+    next.media.opacity = 0.65;
+    await fs.writeFile(file, JSON.stringify(next));
+    const after = await loadPayload(directory);
+    assert.notEqual(before.revision, after.revision);
+    assert.equal(isOpacityOnlyThemeChange(before, after), true, before.mediaType);
+    assert.equal(isOpacityOnlyThemeChange(before, { ...after, styleRevision: "new-css" }), false);
+    const state = { revision: before.revision, setWallpaperReveal: value => value };
+    const updates = [];
+    const session = {
+      evaluate: async expression => {
+        updates.push(expression);
+        return vm.runInNewContext(expression, { window: { __CODEX_DREAM_SKIN_STATE__: state } });
+      },
+    };
+    await applyToSession(session, after, before.revision);
+    assert.equal(updates.length, 1, "No bootstrap or video transfer for a live opacity update");
+    assert.equal(state.revision, after.revision);
+    if (directory === staticDirectory) {
+      // A navigation between the change and its delivery must get a full install.
+      session.send = async () => ({});
+      session.evaluate = async expression => {
+        updates.push(expression);
+        return expression === after.payload ? true : vm.runInNewContext(expression, { window: {} });
+      };
+      await applyToSession(session, after, before.revision);
+      assert.equal(updates.at(-1), after.payload);
+    }
+    if (directory === themeDirectory) {
+      const replacement = Buffer.from(videoBytes);
+      replacement[100] ^= 1;
+      await fs.writeFile(videoPath, replacement);
+      const future = new Date(Date.now() + 5000);
+      await fs.utimes(videoPath, future, future);
+      assert.equal(isOpacityOnlyThemeChange(before, await loadPayload(directory)), false);
+    }
+  }
 
   const previousTheme = {
     mediaPath: videoPath,

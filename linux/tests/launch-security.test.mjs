@@ -188,13 +188,16 @@ test("window raise is best-effort via wmctrl/xdotool and silent without them", a
   };
   try {
     // wmctrl wins when both tools exist; the invocation is recorded.
-    // Stub tool directories live inside root so the shared finally cleans
-    // them up even when an assertion fails mid-test.
+    // Every case below runs with PATH pointing at its stub directory alone:
+    // inheriting the host PATH would let a real wmctrl/xdotool win (msa2 has
+    // wmctrl installed) and could operate on real desktop windows. Stub tool
+    // directories live inside root so the shared finally cleans them up even
+    // when an assertion fails mid-test.
     const bothDir = await fs.mkdtemp(path.join(root, "both-"));
     const logBoth = path.join(root, "both.log");
     await mkStubTool(bothDir, "wmctrl", 0);
     await mkStubTool(bothDir, "xdotool", 0);
-    const both = shell('PATH="$1:$PATH" RAISE_LOG="$2" activate_codex_window; echo "rc=$?"',
+    const both = shell('PATH="$1" RAISE_LOG="$2" activate_codex_window; echo "rc=$?"',
       bothDir, logBoth);
     assert.equal(both.status, 0);
     assert.match(both.stdout, /rc=0/);
@@ -206,7 +209,7 @@ test("window raise is best-effort via wmctrl/xdotool and silent without them", a
     const xdoDir = await fs.mkdtemp(path.join(root, "xdo-"));
     const logXdo = path.join(root, "xdo.log");
     await mkStubTool(xdoDir, "xdotool", 0);
-    const xdo = shell('PATH="$1:$PATH" RAISE_LOG="$2" activate_codex_window; echo "rc=$?"',
+    const xdo = shell('PATH="$1" RAISE_LOG="$2" activate_codex_window; echo "rc=$?"',
       xdoDir, logXdo);
     assert.equal(xdo.status, 0);
     const xdoLog = await fs.readFile(logXdo, "utf8");
@@ -216,14 +219,14 @@ test("window raise is best-effort via wmctrl/xdotool and silent without them", a
     // A failing tool must never fail the launch.
     const failDir = await fs.mkdtemp(path.join(root, "fail-"));
     await mkStubTool(failDir, "wmctrl", 1);
-    const failing = shell('PATH="$1:$PATH" RAISE_LOG="$2" activate_codex_window; echo "rc=$?"',
+    const failing = shell('PATH="$1" RAISE_LOG="$2" activate_codex_window; echo "rc=$?"',
       failDir, path.join(root, "fail.log"));
     assert.equal(failing.status, 0);
     assert.match(failing.stdout, /rc=0/);
 
     // Without any tool: reports "no raise tool" (rc 1), stays silent.
     const noneDir = await fs.mkdtemp(path.join(root, "none-"));
-    const none = shell('PATH="$1:$PATH" activate_codex_window; echo "rc=$?"', noneDir);
+    const none = shell('PATH="$1" activate_codex_window; echo "rc=$?"', noneDir);
     assert.equal(none.status, 0);
     assert.match(none.stdout, /rc=1/);
     assert.doesNotMatch(none.stderr, /wmctrl|xdotool/);
