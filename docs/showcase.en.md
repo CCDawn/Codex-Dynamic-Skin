@@ -5,13 +5,13 @@
 </p>
 
 <p align="center">
-  <img src="images/wallpaper-demo.gif" alt="Windows development build · the same live wallpaper in light and dark themes" width="752"><br>
-  <sub>Windows dev build · Light and dark modes</sub>
+  <img src="images/wallpaper-demo.en.gif" alt="Rose Whisper in the English Codex desktop app, switching between light and dark modes" width="752"><br>
+  <sub>Rose Whisper · Codex for Linux · <a href="images/rose-light.en.png">Light</a> · <a href="images/rose-dark.en.png">Dark</a></sub>
 </p>
 
 ## Eight themes for Windows
 
-These are **static themes**. Each ZIP includes the artwork, a translucent sidebar and a matching composer. The panels follow Codex light and dark modes. The video above shows a separate live wallpaper.
+These are **static themes**. Each ZIP includes the artwork, a translucent sidebar and a matching composer. The panels follow Codex light and dark modes. The preview above shows the same still image in both modes, with the theme title and tagline translated for this demo.
 
 Choose **Theme ZIP** for the full theme or click the artwork for the original PNG. [How to install](#install-a-theme)
 

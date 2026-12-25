@@ -17,7 +17,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/wallpaper-demo.gif" alt="Codex for Windows switching from light to dark mode with the same live wallpaper" width="752">
+  <img src="docs/images/wallpaper-demo.en.gif" alt="Rose Whisper in the English Codex desktop app, switching between light and dark modes" width="752"><br>
+  <sub>Rose Whisper · Codex for Linux · <a href="docs/images/rose-light.en.png">Light</a> · <a href="docs/images/rose-dark.en.png">Dark</a></sub>
 </p>
 
 <p align="center">
@@ -37,7 +38,7 @@ All three platforms support PNG, JPEG, and WebP images. You can import theme ZIP
 | [macOS 13+](#macos-installation) | Menu bar Studio | Still images only |
 | [Linux amd64](#linux-installation) | `dreamskin` terminal menu | Built-in aurora and starfield |
 
-**Version note** · The recording shows a Windows development build. Starting with v1.11.0, Windows and Linux have three performance modes. Linux also has an image visibility control. Choose an asset from the [release](https://github.com/CCDawn/Codex-Dynamic-Skin/releases) you want and check it against that release’s `SHA256SUMS.txt`.
+**Version note** · The demo uses an English title and tagline for Rose Whisper. Starting with v1.11.0, Windows and Linux have three performance modes. Linux also has an image visibility control. Choose an asset from the [release](https://github.com/CCDawn/Codex-Dynamic-Skin/releases) you want and check it against that release’s `SHA256SUMS.txt`.
 
 ## Windows installation
 
@@ -49,10 +50,7 @@ The first launch uses a separate Codex profile, so you may need to sign in again
 
 ### Adjust framing and text contrast
 
-<p align="center">
-  <a href="docs/images/screenshot-manager.png"><img src="docs/images/screenshot-manager.png" alt="Windows manager with the wallpaper library on the left and preview, visibility, and transparency sliders on the right" width="840"></a><br>
-  <sub>Click for full size. This screenshot shows the two sliders before performance modes were added.</sub>
-</p>
+Select a wallpaper in **My wallpapers**. The preview panel on the right contains the framing controls and both sliders.
 
 - **Subject cropped out?** Choose **Adjust framing**. In **Fill window**, drag to reposition and zoom from 100% to 300%. **Fit entire wallpaper** keeps the whole image visible and may leave margins. Click **Apply to Codex** to save or press Esc to cancel.
 - **Background too busy?** Lower **Wallpaper visibility** to blend the image into the light or dark Codex background.
