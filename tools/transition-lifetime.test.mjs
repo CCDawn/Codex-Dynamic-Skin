@@ -345,7 +345,7 @@ function makeFixture({ cancelRejects = true } = {}) {
   };
 }
 
-function compileRuntime(source, theme, selectors = []) {
+function compileRuntime(source, theme, selectors = [], art = BASE_ART) {
   const replacements = {
     __DREAM_SKIN_SELECTORS_JSON__: JSON.stringify({ schema: "codex-dream-skin-selectors/1", selectors, stableTestids: [] }),
     __DREAM_SKIN_COMPAT_OVERRIDES_JSON__: "{}",
@@ -354,7 +354,7 @@ function compileRuntime(source, theme, selectors = []) {
     __DREAM_SKIN_STYLE_REVISION_JSON__: JSON.stringify("test-style"),
     __DREAM_SKIN_PAYLOAD_REVISION_JSON__: JSON.stringify("test-payload"),
     __DREAM_SKIN_CSS_JSON__: JSON.stringify(""),
-    __DREAM_SKIN_ART_JSON__: JSON.stringify(BASE_ART),
+    __DREAM_SKIN_ART_JSON__: JSON.stringify(art),
     __DREAM_SKIN_THEME_JSON__: JSON.stringify(theme),
   };
   let compiled = source;
@@ -762,3 +762,32 @@ for (const mime of ["video/mp4","video/webm"]) {
     state.cleanup();
   });
 }
+
+test("file video with no artwork does not launch an image request or analysis timeout", () => {
+  const view = makeFixture();
+  const theme = {...THEME, artKey: "video-no-art", darkCompanion: null, media: {type: "video", opacity: 0.58}};
+  vm.runInNewContext(compileRuntime(runtimeSource, theme, [], ""), view.context);
+  const state = view.window.__CODEX_DREAM_SKIN_STATE__;
+  assert.equal(view.images.length, 0);
+  assert.equal(state.metrics.analysisRuns, 0);
+  assert.equal(view.activeTimers(6000).length, 0);
+  state.cleanup();
+});
+
+test("only mutations confined to the outgoing layer skip a route scan", () => {
+  const view = makeFixture();
+  view.context.MutationObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  vm.runInNewContext(compileRuntime(runtimeSource, THEME), view.context);
+  const state = view.window.__CODEX_DREAM_SKIN_STATE__;
+  const [outgoing] = view.snapshotCanvases();
+  const record = {type: "childList", target: view.body, addedNodes: [], removedNodes: [outgoing]};
+  state.partObserver.callback([record]);
+  assert.equal(view.activeTimers(80).length, 0);
+  state.partObserver.callback([{...record, addedNodes: [makeNode("main")]}]);
+  assert.equal(view.activeTimers(80).length, 1);
+  state.cleanup();
+});

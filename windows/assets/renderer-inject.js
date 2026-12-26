@@ -1,5 +1,67 @@
 // Canonical cross-platform renderer. Run tools/sync-runtime-assets.mjs after editing.
-((cssText, artDataUrl, themeConfig) => {
+(() => {
+  // This page-lifetime driver must never capture the first install's
+  // stylesheet, decoded image, DOM ownership sets or video buffers.
+  // Page-level revival heartbeat. Every install-scoped driver — the 30s
+  // safety timer, the visibilitychange handler, the MutationObservers — dies
+  // with its own cleanup, and a re-install race (the daemon watcher and a
+  // Manager one-shot apply hitting the same page) can tear the live install
+  // down without the successor ever publishing state. A Codex 26.1106 session
+  // died exactly that way: the wallpaper was cleared at re-apply time and,
+  // with the page visible for minutes, no driver ever fired again —
+  // syncStreamState (and with it the whole revive loop) simply never ran.
+  // This interval therefore lives on `window`, is armed idempotently by every
+  // install and is NEVER cleared by cleanup; pause stays enforced through
+  // DISABLED_KEY plus the absence of STATE_KEY. Each tick drives the current
+  // owner's ensure; if a successor died mid-install (STATE_KEY missing while
+  // DISABLED_KEY is already false again), the last known state keeps the
+  // wallpaper alive on the previous theme until the next apply lands. The
+  // 10s cadence plus the <=24s restart backoff bounds visible-state recovery
+  // under the 30s incident SLA.
+  const HEARTBEAT_INTERVAL_MS = 10000;
+  const armHeartbeat = (HEARTBEAT_KEY, STATE_KEY, DISABLED_KEY) => {
+    let heartbeat = window[HEARTBEAT_KEY];
+    if (heartbeat?.detached && typeof heartbeat.tick === "function") return;
+    // Upgrade pages that still run the original install-scoped closure.
+    if (typeof heartbeat?.tick === "function" && heartbeat.timer != null) {
+      clearInterval(heartbeat.timer);
+    }
+    heartbeat = {
+      detached: true,
+      state: heartbeat?.state ?? null,
+      tick: () => {
+        const current = window[STATE_KEY];
+        if (current && typeof current.ensure === "function") {
+          heartbeat.state = current;
+        } else if (window[DISABLED_KEY]) {
+          heartbeat.state = null;
+          return;
+        }
+        const target = current && typeof current.ensure === "function"
+          ? current
+          : heartbeat.state;
+        if (!target || typeof target.ensure !== "function" || window[DISABLED_KEY]) return;
+        if (!current) {
+          // Resurrection: the last known install was torn down by a successor
+          // that died before publishing its own state. Re-publish it so its
+          // installToken guards (syncMediaElement, poster timers, stream
+          // bookkeeping) pass again and a future successful install can run
+          // its cleanup before replacing it.
+          window[STATE_KEY] = target;
+        }
+        try {
+          target.ensure({ root: true });
+          target.playbackStatus?.();
+        } catch {}
+      },
+    };
+    heartbeat.timer = typeof setInterval === "function"
+      ? setInterval(() => heartbeat.tick(), HEARTBEAT_INTERVAL_MS)
+      : null;
+    window[HEARTBEAT_KEY] = heartbeat;
+  };
+
+  return ((cssText, artDataUrl, themeConfig) => {
   const SELECTOR_CONTRACT = {"schema":"codex-dream-skin-selectors/1","selectors":[{"key":"shell-main","selector":"main:is(.main-surface, [data-app-shell-main-surface], [class*=\"MainContentSurface\"])","tier":"L1","scope":"all","required":true},{"key":"left-panel","selector":"aside.app-shell-left-panel","tier":"L1","scope":"all","required":true},{"key":"header-tint","selector":"header:is(.app-header-tint, [data-app-shell-header-edge-scroll], [class*=\"_Header_\"], .h-toolbar, .draggable)","tier":"L1","scope":"all","required":false},{"key":"main-content-top-fade","selector":":is(.app-shell-main-content-top-fade, [data-app-shell-main-content-top-fade]:not(:has(*)), [class*=\"MainContentTopFade\"])","tier":"L2","scope":"all","required":false},{"key":"home-icon","selector":"[data-testid=\"home-icon\"]","tier":"L1","scope":"home","required":true},{"key":"home-route","selector":"[role=\"main\"]:has([data-testid=\"home-icon\"])","tier":"L1","scope":"home","required":true},{"key":"home-route-css","selector":"[role=\"main\"]","tier":"L1","scope":"home","required":true},{"key":"home-banners","selector":".home-banners","tier":"L2","scope":"home","required":false},{"key":"composer-chrome","selector":":is(.composer-surface-chrome, [class*=\"ComposerLayoutRoot\"], [data-composer-surface-variant][data-composer-radius-variant])","tier":"L2","scope":"home+thread","required":false},{"key":"composer-toolbar","selector":":is(.composer-surface-chrome [class*=\"_footer_\"], [class*=\"ComposerLayoutRoot\"] [class*=\"ComposerLayoutFooter\"], [data-composer-surface-variant][data-composer-radius-variant] :is([data-composer-footer-responsive], [class*=\"ComposerLayoutFooter\"], [class*=\"_footer_\"]))","tier":"L2","scope":"home+thread","required":false},{"key":"home-utility","selector":":is([class*=\"_homeUtilityBar_\"], [class*=\"_ComposerHomeUtilityBar_\"])","tier":"L2","scope":"home","required":false},{"key":"game-source","selector":"[data-feature=\"game-source\"]","tier":"L2","scope":"home","required":false},{"key":"home-suggestions","selector":".group\\/home-suggestions","tier":"L2","scope":"home","required":false},{"key":"project-selector","selector":".group\\/project-selector","tier":"L2","scope":"home config","required":false},{"key":"markdown","selector":":is([class*=\"_markdown\"], [class*=\"MarkdownRoot\"])","tier":"L2","scope":"thread","required":false},{"key":"thread-surface","selector":".thread-scroll-container","tier":"L2","scope":"thread","required":false},{"key":"floating-dock","selector":"[class*=\"app-shell-panel-background\"]","tier":"L2","scope":"thread","required":false},{"key":"titlebar-capsule","selector":"[data-app-shell-titlebar=\"true\"] [data-control-group]","tier":"L2","scope":"all","required":false},{"key":"message","selector":":is([data-message-author-role], [data-local-conversation-user-anchor], [data-local-conversation-final-assistant])","tier":"L2","scope":"thread","required":false},{"key":"settings-panel","selector":"[data-settings-panel-slug=\"general-settings\"]","tier":"L2","scope":"settings","required":false},{"key":"appearance-radio","selector":"input[name=\"appearance-theme\"]","tier":"L2","scope":"settings","required":false},{"key":"overlay-menu","selector":"[role=\"menu\"]","tier":"L2","scope":"overlay","required":false},{"key":"overlay-dialog","selector":"[role=\"dialog\"]","tier":"L2","scope":"overlay","required":false},{"key":"overlay-popper","selector":"[data-radix-popper-content-wrapper]","tier":"L2","scope":"overlay","required":false}],"stableTestids":["app-shell-header-context-menu-surface","home-icon","theme-preview"]};
   // Remote compat-profile selector overrides (dreamskin-compat-profile/1).
   // tools/sync-runtime-assets.mjs substitutes this token with {} (no
@@ -170,6 +232,8 @@
     analysisMs: null,
   };
 
+  // The transition is a direct child of body, never a Codex route or part.
+  const transitionLayers = new WeakSet();
   let previous = window[STATE_KEY];
   // Retain only the old artwork, never the conversation or its DOM.
   const snapshot = (previous) => {
@@ -234,6 +298,7 @@
   const armOutgoing = (layer) => {
     clearTimeout(fadeTimer);
     outgoing = layer;
+    if (layer) transitionLayers.add(layer);
     fadeTimer = layer ? setTimeout(() => removeOutgoing(layer), 8000) : null;
   };
   armOutgoing(snapshot(previous));
@@ -324,64 +389,18 @@
     const tint = rgb.map(channel=>Math.round((light ? 252 : 25)*0.89+channel*0.11));
     return "#" + tint.map(c=>c.toString(16).padStart(2,"0")).join("");
   };
+  // Keep only the sheet across the synchronous handoff. A custom theme
+  // can change CSS without changing the base renderer or its revision.
+  let inheritedSheet = previous?.styleRevision === STYLE_REVISION &&
+    previous?.styleSheet && previous.matchesStyle?.(cssText) ? previous.styleSheet : null;
   if (typeof previous?.cleanup === "function") previous.cleanup();
-  previous = null;
   window[DISABLED_KEY] = false;
 
-  // Page-level revival heartbeat. Every install-scoped driver — the 30s
-  // safety timer, the visibilitychange handler, the MutationObservers — dies
-  // with its own cleanup, and a re-install race (the daemon watcher and a
-  // Manager one-shot apply hitting the same page) can tear the live install
-  // down without the successor ever publishing state. A Codex 26.1106 session
-  // died exactly that way: the wallpaper was cleared at re-apply time and,
-  // with the page visible for minutes, no driver ever fired again —
-  // syncStreamState (and with it the whole revive loop) simply never ran.
-  // This interval therefore lives on `window`, is armed idempotently by every
-  // install and is NEVER cleared by cleanup; pause stays enforced through
-  // DISABLED_KEY plus the absence of STATE_KEY. Each tick drives the current
-  // owner's ensure; if a successor died mid-install (STATE_KEY missing while
-  // DISABLED_KEY is already false again), the last known state keeps the
-  // wallpaper alive on the previous theme until the next apply lands. The
-  // 10s cadence plus the <=24s restart backoff bounds visible-state recovery
-  // under the 30s incident SLA.
-  const HEARTBEAT_INTERVAL_MS = 10000;
-  const armHeartbeat = () => {
-    let heartbeat = window[HEARTBEAT_KEY];
-    if (heartbeat && typeof heartbeat.tick === "function") return;
-    heartbeat = {
-      state: null,
-      tick: () => {
-        const current = window[STATE_KEY];
-        if (current && typeof current.ensure === "function") {
-          heartbeat.state = current;
-        } else if (window[DISABLED_KEY]) {
-          heartbeat.state = null;
-          return;
-        }
-        const target = current && typeof current.ensure === "function"
-          ? current
-          : heartbeat.state;
-        if (!target || typeof target.ensure !== "function" || window[DISABLED_KEY]) return;
-        if (!current) {
-          // Resurrection: the last known install was torn down by a successor
-          // that died before publishing its own state. Re-publish it so its
-          // installToken guards (syncMediaElement, poster timers, stream
-          // bookkeeping) pass again and a future successful install can run
-          // its cleanup before replacing it.
-          window[STATE_KEY] = target;
-        }
-        try {
-          target.ensure({ root: true });
-          target.playbackStatus?.();
-        } catch {}
-      },
-    };
-    heartbeat.timer = typeof setInterval === "function"
-      ? setInterval(() => heartbeat.tick(), HEARTBEAT_INTERVAL_MS)
-      : null;
-    window[HEARTBEAT_KEY] = heartbeat;
-  };
-  armHeartbeat();
+  armHeartbeat(HEARTBEAT_KEY, STATE_KEY, DISABLED_KEY);
+  // Preserve recovery only across a synchronous replacement. A user pause
+  // has no successor and can drop the reference even in a throttled tab.
+  if (typeof previous?.ensure === "function") window[HEARTBEAT_KEY].state = previous;
+  previous = null;
 
   const existingStyleRegistry = window[STYLE_REGISTRY_KEY];
   const styleRegistry = existingStyleRegistry instanceof Set ? existingStyleRegistry : new Set();
@@ -1021,9 +1040,9 @@
       if (!("adoptedStyleSheets" in document) || typeof CSSStyleSheet !== "function") {
         throw new Error("Constructable stylesheets are unavailable");
       }
-      const sheet = new CSSStyleSheet();
+      const sheet = inheritedSheet || new CSSStyleSheet();
       if (typeof sheet.replaceSync !== "function") throw new Error("replaceSync is unavailable");
-      sheet.replaceSync(cssText);
+      if (!inheritedSheet) sheet.replaceSync(cssText);
       const retained = [...document.adoptedStyleSheets]
         .filter((candidate) => !styleRegistry.has(candidate));
       document.adoptedStyleSheets = [...retained, sheet];
@@ -1061,6 +1080,7 @@
   };
 
   installStyle();
+  inheritedSheet = null;
 
   const applyRootState = (root) => {
     metrics.rootPasses += 1;
@@ -2874,6 +2894,7 @@
     mediaUrl = null;
     document.getElementById(MEDIA_ID)?.remove();
     delete window[STATE_KEY];
+    if (window[HEARTBEAT_KEY]?.state === state) window[HEARTBEAT_KEY].state = null;
     return true;
   };
 
@@ -2902,6 +2923,10 @@
     const predicateClass = /ClippedBody-|^footer-|main-surface|MainContentSurface|home-banners|_homeUtilityBar_|_ComposerHomeUtilityBar_|horizontal-scroll-fade-mask|group\/project-selector/;
     partObserver = new MutationObserver((records) => {
       const changed = records.some((record) => {
+        if (record.type === "childList" && record.target === document.body) {
+          const changed = [...record.addedNodes, ...record.removedNodes];
+          if (changed.length && changed.every(node => transitionLayers.has(node))) return false;
+        }
         if (record.type !== "attributes") return true;
         const current = record.target.getAttribute(record.attributeName);
         if (record.oldValue === current) return false;
@@ -2949,6 +2974,7 @@
     styleNode,
     styleSheet,
     styleRevision: STYLE_REVISION,
+    matchesStyle: (candidate) => candidate === cssText,
     analysis: artAnalysis,
     artMetadata: ART_METADATA,
     scope: null,
@@ -2979,6 +3005,9 @@
     stopStream,
     detectShellAppearance,
   };
+  // Hand off immediately. Otherwise a quick second install leaves the
+  // previous state (including its decoded art) reachable for up to 10s.
+  window[HEARTBEAT_KEY].state = window[STATE_KEY];
   const firstEnsureStartedAt = now();
   ensure({ root: true, parts: true });
   if (animationEnabled) {
@@ -3050,7 +3079,7 @@
     window[STATE_KEY].decodedArt = decoded;
     decoded.src = artUrl;
   }
-  const analysisPromise = artAnalysis ? Promise.resolve(null) : analyzeArt();
+  const analysisPromise = !artUrl || artAnalysis ? Promise.resolve(null) : analyzeArt();
   window[STATE_KEY].analysisTimer = analysisTimer;
   analysisPromise.then((analysis) => {
     const state = window[STATE_KEY];
@@ -3074,4 +3103,5 @@
     styleMode,
     analysis: artAnalysis,
   };
-})(__DREAM_SKIN_CSS_JSON__, __DREAM_SKIN_ART_JSON__, __DREAM_SKIN_THEME_JSON__)
+  });
+})()(__DREAM_SKIN_CSS_JSON__, __DREAM_SKIN_ART_JSON__, __DREAM_SKIN_THEME_JSON__)
