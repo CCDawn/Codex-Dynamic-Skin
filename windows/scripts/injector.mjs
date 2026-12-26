@@ -2521,7 +2521,7 @@ export async function verifySession(
       mediaErrorCode: media?.error?.code ?? null,
       decodeCompatibilityHint: media?.error?.code === 3
         ? "Video decode failed. Try a fresh launch with -SoftwareVideoDecode." : null,
-      mediaReady: recoveredFrame > 0 || Boolean(runtime?.mediaUrl && media && !media.error && !media.ended &&
+      mediaReady: recoveredFrame != null ? recoveredFrame > 0 : Boolean(runtime?.mediaUrl && media && !media.error && !media.ended &&
         !media.paused && media.readyState >= 2 && Number.isFinite(media.currentTime)),
       mediaTime: recoveredFrame ?? media?.currentTime ?? null,
       mediaElementOpacity: media ? getComputedStyle(media)?.opacity ?? null : null,

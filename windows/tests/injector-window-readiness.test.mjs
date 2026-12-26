@@ -218,6 +218,23 @@ test("visible file and scene verification respects reveal, first frame and decod
   }
 });
 
+test("recovery verification requires presented frames even if the stream clock advances", async () => {
+  const { dom, video, state } = playbackFixture();
+  const session = makeSession({ dom });
+  let shown = 0;
+  state.recoveredFrame = () => shown;
+  const sample = () => verifySession(session, "page-main");
+  assert.equal((await sample()).mediaReady, false);
+  video.currentTime += 1;
+  assert.equal((await sample()).pass, false);
+  shown = 1;
+  const first = await sample();
+  assert.equal(first.mediaReady, true);
+  assert.equal((await verifySession(session, "page-main", null, null, first)).pass, false);
+  shown++;
+  assert.equal((await verifySession(session, "page-main", null, null, first)).pass, true);
+});
+
 test("verification waits for playback to advance and exempts deferred windows and posters", async () => {
   const { dom, video, state } = playbackFixture();
   const session = makeSession({ dom });

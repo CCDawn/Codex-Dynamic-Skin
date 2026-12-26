@@ -1134,17 +1134,27 @@
   };
   // Last resort for a failed native MP4 decoder. Accept only bounded, flat
   // AVC tracks. Keep native decoding for all healthy videos and MSE scenes.
-  const readAvcTrack = (buffer) => {
+  // The synchronous form remains a pure parser; metadata lets the bounded
+  // reader parse a moov slice while retaining original file sample offsets.
+  const readAvcTrack = (buffer, metadata = null) => {
     const view = new DataView(buffer);
     const check = ok => { if (!ok) throw new Error("Unsupported AVC layout"); };
-    const u32 = offset => view.getUint32(offset);
+    const base = metadata ? metadata.base : 0;
+    check(Number.isSafeInteger(base) && base >= 0);
+    const u32 = offset => {
+      const local = offset - base;
+      check(local >= 0 && local + 4 <= buffer.byteLength);
+      return view.getUint32(local);
+    };
+    const typeAt = offset => String.fromCharCode(
+      ...new Uint8Array(buffer, offset - base, 4));
     let budget = 50000;
     function boxes({start, end}, type, skip = 0) {
       const result = [];
       for (let i = start + skip; i + 8 <= end;) {
         const size = u32(i);
         check(--budget > 0 && size >= 8 && i + size <= end);
-        if (String.fromCharCode(...new Uint8Array(buffer, i + 4, 4)) === type)
+        if (typeAt(i + 4) === type)
           result.push({start: i + 8, end: i + size});
         i += size;
       }
@@ -1155,30 +1165,53 @@
       check(matches.length === 1);
       return matches[0];
     };
-    const file = {start: 0, end: buffer.byteLength};
-    const data = one(file, "mdat");
-    const tracks = boxes(one(file, "moov"), "trak");
+    let moov, data;
+    if (metadata) {
+      check(metadata.moov && metadata.mdat &&
+        Number.isSafeInteger(metadata.moov.start) &&
+        Number.isSafeInteger(metadata.moov.end) &&
+        metadata.moov.start === base &&
+        metadata.moov.end - metadata.moov.start === buffer.byteLength);
+      check(Number.isSafeInteger(metadata.mdat.start) &&
+        Number.isSafeInteger(metadata.mdat.end) &&
+        metadata.mdat.start >= 0 && metadata.mdat.end >= metadata.mdat.start);
+      ({moov, mdat: data} = metadata);
+    } else {
+      const file = {start: 0, end: buffer.byteLength};
+      data = one(file, "mdat");
+      moov = one(file, "moov");
+    }
+    const tracks = boxes(moov, "trak");
     const mdia = tracks.map(t => one(t, "mdia")).find(m => u32(one(m, "hdlr").start + 8) === 0x76696465);
     check(mdia);
-    const header = one(mdia, "mdhd").start;
-    const scale = u32(header + (view.getUint8(header) === 1 ? 20 : 12));
+    const header = one(mdia, "mdhd");
+    const version = view.getUint8(header.start - base);
+    const scaleOffset = header.start + (version === 1 ? 20 : 12);
+    check(version <= 1 && scaleOffset + 4 <= header.end);
+    const scale = u32(scaleOffset);
     const table = one(one(mdia, "minf"), "stbl");
     const avc = one(one(one(table, "stsd"), "avc1", 8), "avcC", 78);
     check(scale && avc.end - avc.start >= 7 && avc.end - avc.start < 65536);
-    const description = new Uint8Array(buffer, avc.start, avc.end - avc.start);
+    const description = new Uint8Array(buffer, avc.start - base, avc.end - avc.start);
     const codec = "avc1." + [...description.slice(1, 4)].map(x => x.toString(16).padStart(2, "0")).join("");
     const sizes = one(table, "stsz");
+    check(sizes.start + 12 <= sizes.end);
     const count = u32(sizes.start + 8);
-    check(count && count <= 216000 && !u32(sizes.start + 4) && sizes.start + 12 + count * 4 <= sizes.end);
+    check(count && count <= 216000 && !u32(sizes.start + 4) && sizes.start + 12 + count * 4 === sizes.end);
     const rows = (name, stride) => {
       const box = one(table, name);
+      check(box.start + 8 <= box.end);
       const n = u32(box.start + 4);
-      check(n && n <= count && box.start + 8 + n * stride <= box.end);
+      check(n && n <= count && box.start + 8 + n * stride === box.end);
       return Array.from({length:n}, (_,i) => box.start + 8 + i * stride);
     };
     const chunks = rows("stco", 4);
     const groups = rows("stsc", 12);
-    const keys = boxes(table, "stss").length ? new Set(rows("stss", 4).map(u32)) : null;
+    check(u32(groups[0]) === 1 && groups.every((pos, i) =>
+      u32(pos) <= chunks.length && (!i || u32(pos) > u32(groups[i - 1]))));
+    const sync = boxes(table, "stss").length ? rows("stss", 4).map(u32) : null;
+    if (sync) check(sync.every((n,i) => n > 0 && n <= count && (!i || n > sync[i - 1])));
+    const keys = sync && new Set(sync);
     const timing = (name) => {
       const values = [];
       for (const pos of rows(name, 8)) {
@@ -1192,7 +1225,9 @@
     const durations = timing("stts");
     const composition = boxes(table, "ctts")[0];
     const offsets = composition ? timing("ctts") : null;
-    const signed = composition && view.getUint8(composition.start) === 1;
+    const compositionVersion = composition ? view.getUint8(composition.start - base) : 0;
+    check(compositionVersion <= 1);
+    const signed = compositionVersion === 1;
     const samples = [];
     let group = 0, ticks = 0;
     chunks.forEach((pos, index) => {
@@ -1215,6 +1250,101 @@
     return {samples, config:{codec, description, hardwareAcceleration:"prefer-software"}};
   };
 
+  const AVC_MAX_MOOV_BYTES = 16 * 1024 * 1024;
+  const AVC_SAMPLE_WINDOW_BYTES = 1024 * 1024;
+  const AVC_MAX_SAMPLE_BYTES = 8 * 1024 * 1024;
+
+  // Read a Blob-like range source without materialising the full video.
+  // Only top-level headers and one bounded moov slice are loaded up front;
+  // compressed samples are fetched in bounded windows as decoding advances.
+  const openAvcStream = async (source, {
+    isCurrent = () => true,
+    signal = null,
+    maxMoovBytes = AVC_MAX_MOOV_BYTES,
+    sampleWindowBytes = AVC_SAMPLE_WINDOW_BYTES,
+    maxSampleBytes = AVC_MAX_SAMPLE_BYTES,
+  } = {}) => {
+    const check = ok => { if (!ok) throw new Error("Unsupported AVC layout"); };
+    const cancelled = () => {
+      const error = new Error("AVC read cancelled");
+      error.name = "AbortError";
+      return error;
+    };
+    let closed = false;
+    const ensureActive = () => {
+      if (closed || signal?.aborted || !isCurrent()) throw cancelled();
+    };
+    const size = source?.size;
+    check(Number.isSafeInteger(size) && size >= 8);
+    check(Number.isSafeInteger(maxMoovBytes) && maxMoovBytes >= 8);
+    check(Number.isSafeInteger(maxSampleBytes) && maxSampleBytes > 0);
+    check(Number.isSafeInteger(sampleWindowBytes) && sampleWindowBytes > 0 &&
+      sampleWindowBytes <= maxSampleBytes);
+    check(typeof source?.slice === "function");
+    const readRange = async (start, length, limit) => {
+      ensureActive();
+      check(Number.isSafeInteger(start) && Number.isSafeInteger(length) &&
+        start >= 0 && length > 0 && length <= limit && start + length <= size);
+      const part = source.slice(start, start + length);
+      check(part && typeof part.arrayBuffer === "function");
+      const buffer = await part.arrayBuffer();
+      ensureActive();
+      check(buffer && buffer.byteLength === length);
+      return new Uint8Array(buffer);
+    };
+    let offset = 0, budget = 50000;
+    let moov = null, mdat = null;
+    while (offset + 8 <= size) {
+      const header = await readRange(offset, 8, 8);
+      const boxSize = new DataView(header.buffer, header.byteOffset, 8).getUint32(0);
+      check(--budget > 0 && boxSize >= 8 && offset + boxSize <= size);
+      const type = String.fromCharCode(header[4], header[5], header[6], header[7]);
+      if (type === "moov") {
+        check(!moov);
+        moov = {start: offset + 8, end: offset + boxSize};
+        check(moov.end - moov.start <= maxMoovBytes);
+      } else if (type === "mdat") {
+        check(!mdat);
+        mdat = {start: offset + 8, end: offset + boxSize};
+      }
+      offset += boxSize;
+    }
+    check(moov && mdat);
+    const moovBytes = await readRange(moov.start, moov.end - moov.start, maxMoovBytes);
+    const track = readAvcTrack(moovBytes.buffer, {base: moov.start, moov, mdat});
+    // Copy only the avcC description so the moov range can be released.
+    track.config.description = track.config.description.slice();
+    check(track.samples.every(sample => sample.size <= maxSampleBytes));
+    let windowStart = -1, windowBytes = null;
+    const close = () => {
+      closed = true;
+      windowStart = -1;
+      windowBytes = null;
+    };
+    const readSample = async index => {
+      ensureActive();
+      check(Number.isInteger(index) && index >= 0 && index < track.samples.length);
+      const sample = track.samples[index];
+      check(Number.isSafeInteger(sample.offset) && Number.isSafeInteger(sample.size) &&
+        sample.offset >= mdat.start && sample.offset + sample.size <= mdat.end &&
+        sample.size > 0 && sample.size <= maxSampleBytes);
+      if (!windowBytes || sample.offset < windowStart ||
+          sample.offset + sample.size > windowStart + windowBytes.byteLength) {
+        const targetBytes = sample.size > sampleWindowBytes
+          ? sample.size + sampleWindowBytes : sampleWindowBytes;
+        const length = Math.min(mdat.end - sample.offset, maxSampleBytes, targetBytes);
+        const bytes = await readRange(sample.offset, length, maxSampleBytes);
+        windowStart = sample.offset;
+        windowBytes = bytes;
+      }
+      ensureActive();
+      const local = sample.offset - windowStart;
+      check(local >= 0 && local + sample.size <= windowBytes.byteLength);
+      return new Uint8Array(windowBytes.buffer, windowBytes.byteOffset + local, sample.size);
+    };
+    return {samples: track.samples, config: track.config, readSample, close};
+  };
+
   let backup = null, sourceBlob = null, failed = false, generation = 0;
   let covered = false, battery = false;
   const recoveryKey = "dream-avc-" + THEME.artKey;
@@ -1224,62 +1354,221 @@
     backup = null;
     failed = false;
   };
+  // Keep YUV frames on the video compositor when available. A 2D canvas
+  // remains the fallback if a client lacks the API or rejects the stream.
+  const createRecoverySurface = (onReady) => {
+    let track, writer, video, context;
+    let lastCheck = 0, lastProgress = 0, stopped = false;
+    let presented = 0, dropped = 0, firstFrame = null;
+    const releaseFirst = () => {
+      firstFrame?.close();
+      firstFrame = null;
+    };
+    // A successful writer.write() only means that the stream accepted a
+    // frame. Installation and health must observe the compositor instead.
+    const sample = () => {
+      if (video) {
+        const q = video.getVideoPlaybackQuality?.();
+        if (q) {
+          const count = q.totalVideoFrames - q.droppedVideoFrames;
+          if (count > presented) {
+            lastProgress = performance.now();
+            presented = count;
+            releaseFirst();
+          }
+          dropped = Math.max(dropped, q.droppedVideoFrames);
+        }
+      }
+      return {frames:presented, drops:dropped};
+    };
+    const stopStream = () => {
+      stopped = true;
+      if (video) {
+        sample();
+        video.onloadeddata = video.onerror = null;
+        video.srcObject = null;
+      }
+      writer?.abort().catch(() => {});
+      track?.stop();
+      video = writer = track = null;
+    };
+    const startStream = () => {
+      if (typeof MediaStreamTrackGenerator !== "function") return false;
+      try {
+        track = new MediaStreamTrackGenerator({kind:"video"});
+        writer = track.writable.getWriter();
+        video = document.createElement("video");
+        video.muted = video.playsInline = true;
+        video.setAttribute("aria-hidden","true");
+        video.onloadeddata = () => { if (!stopped) onReady(video); };
+        video.onerror = stopStream;
+        video.srcObject = new MediaStream([track]);
+        video.play().catch(stopStream);
+        lastProgress = performance.now();
+        return true;
+      } catch {
+        stopStream();
+        return false;
+      }
+    };
+    const draw = (frame, previous) => {
+      if (!stopped && (video || startStream())) {
+        try {
+          const now = performance.now();
+          if (now - lastCheck > 1000) {
+            sample();
+            // Give initial playback a shorter deadline than a mid-stream stall.
+            if (now - lastProgress > (presented ? MEDIA_STALL_MS : 2000)) stopStream();
+            lastCheck = now;
+          }
+          if (writer && writer.desiredSize > 0 && track.readyState === "live") {
+            // WritableStream can defer the first write until after the caller
+            // releases its frame. A clone shares pixel storage, not lifetime.
+            if (!firstFrame && !presented) firstFrame = frame.clone();
+            const pending = frame.clone();
+            try {
+              writer.write(pending).catch(stopStream).finally(() => pending.close());
+            } catch (error) {
+              pending.close();
+              throw error;
+            }
+            return video;
+          }
+        } catch { /* Retry on the canvas. */ }
+        stopStream();
+      }
+      if (!context) {
+        const canvas = document.createElement("canvas");
+        canvas.setAttribute("aria-hidden","true");
+        canvas.width = frame.displayWidth;
+        canvas.height = frame.displayHeight;
+        context = canvas.getContext("2d", {alpha:false,desynchronized:true});
+        if (!context) throw new Error("No video output surface");
+      }
+      const canvas = context.canvas;
+      context.drawImage(frame,0,0,canvas.width,canvas.height);
+      presented++;
+      releaseFirst();
+      if (previous !== canvas) onReady(canvas);
+      return canvas;
+    };
+    // A sparse video can spend longer on its first frame than the entire
+    // installation timeout. Poll during active ticks, even without new frames.
+    const checkStartup = (previous) => {
+      if (!firstFrame || sample().frames || (video && performance.now() - lastProgress <= 2000)) return;
+      stopStream();
+      if (firstFrame) return draw(firstFrame, previous);
+    };
+    return {
+      draw, sample, checkStartup,
+      resetClock() { if (video) lastProgress = performance.now(); },
+      close() { stopStream(); releaseFirst(); },
+    };
+  };
+
   const recoverVideo = async (media) => {
     if (backup || failed || !sourceBlob || media !== document.getElementById(MEDIA_ID) ||
         window[STATE_KEY]?.installToken !== installToken || videoConfig.streamUrl) return;
     const token = ++generation;
     const frames = [];
-    let decoder, raf, canvas, index = 0, base = null, origin = 0, lastStamp = null, flushing = false;
+    let decoder, raf, index = 0, base = null, origin = 0, lastStamp = null, flushing = false;
+    let pumping = false, samples = null, stream = null, readController = null;
     const current = () => generation === token && window[STATE_KEY]?.installToken === installToken;
+    const surface = createRecoverySurface(readyFrame);
     const close = () => {
+      surface.close();
       if (raf) cancelAnimationFrame(raf);
+      raf = null;
       if (decoder && decoder.state !== "closed") decoder.close();
+      decoder = null;
       for (const f of frames.splice(0)) f.close();
+      readController?.abort();
+      readController = null;
+      stream?.close();
+      stream = null;
+      samples = null;
     };
     const fail = () => {
-      if (!current()) return;
+      if (!current() || failed) return;
       close();
       failed = true;
       try { sessionStorage.removeItem(recoveryKey); } catch {}
     };
-    backup = {close, frames:0, drops:0, resume:()=>{}, element:media};
+    let savedPreference = false;
+    const pause = () => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = null;
+      base = null;
+    };
+    backup = {close, pause, sample:surface.sample, drops:0, resume:()=>{}, element:media};
     media.pause?.();
     try {
       if (typeof VideoDecoder !== "function" || videoConfig.mediaMime !== "video/mp4") return fail();
-      const buffer = await sourceBlob.arrayBuffer();
-      if (!current()) return;
-      const {samples, config} = readAvcTrack(buffer);
+      const source = sourceBlob;
+      if (source.size !== videoConfig.mediaSize) return fail();
+      if (typeof AbortController === "function") readController = new AbortController();
+      const nextStream = await openAvcStream(source, {
+        signal: readController?.signal ?? null,
+        isCurrent: () => current() && !failed,
+      });
+      if (!current()) return nextStream.close();
+      stream = nextStream;
+      samples = stream.samples;
+      const {config} = stream;
       const supported = await VideoDecoder.isConfigSupported(config);
       if (!current()) return;
       if (!supported.supported) return fail();
-      canvas = document.createElement("canvas");
-      canvas.setAttribute("aria-hidden","true");
-      const ctx = canvas.getContext("2d", {alpha:false,desynchronized:true});
-      if (!ctx) return fail();
       decoder = new VideoDecoder({error:fail, output(frame) {
         if (!current() || failed) return frame.close();
         if (frames.length >= 24) { frame.close(); fail(); return; }
         frames.push(frame);
       }});
       decoder.configure(config);
+      const pump = async () => {
+        if (pumping || !current() || failed || !samples || !stream || fileIdle()) return;
+        pumping = true;
+        try {
+          while (samples && stream && index < samples.length &&
+              frames.length + decoder.decodeQueueSize < 6) {
+            if (!current() || failed || fileIdle()) return;
+            const sample = samples[index];
+            const bytes = await stream.readSample(index);
+            if (!current() || failed || fileIdle()) return;
+            decoder.decode(new EncodedVideoChunk({
+              type: sample.type, timestamp: sample.timestamp, data: bytes,
+            }));
+            index++;
+          }
+          if (samples && index === samples.length && !flushing && !fileIdle()) {
+            flushing = true;
+            await decoder.flush();
+            if (!current() || failed) return;
+            index = 0;
+            flushing = false;
+          }
+        } catch {
+          if (current() && !failed) fail();
+        } finally {
+          pumping = false;
+        }
+      };
+      const attach = (output) => {
+        const previous = backup.element;
+        if (!output || previous === output) return;
+        output.id = MEDIA_ID;
+        previous.replaceWith(output);
+        if (previous === media) {
+          media.removeAttribute("src");
+          media.load();
+        }
+        backup.element = output;
+      };
       const tick = now => {
         raf = null;
         if (!current() || failed) return;
         if (fileIdle()) { base = null; return; }
+        void pump();
         try {
-          while (index < samples.length && frames.length + decoder.decodeQueueSize < 6) {
-            const sample = samples[index++];
-            decoder.decode(new EncodedVideoChunk({...sample,
-              data:new Uint8Array(buffer, sample.offset, sample.size)}));
-          }
-          if (index === samples.length && !flushing) {
-            flushing = true;
-            decoder.flush().then(() => {
-              if (!current() || failed) return;
-              index = 0;
-              flushing = false;
-            }, fail);
-          }
           if (frames.length && (base === null || frames[0].timestamp <= origin && lastStamp !== null && lastStamp > frames[0].timestamp)) {
             base = now;
             origin = frames[0].timestamp;
@@ -1295,30 +1584,30 @@
             const frame = frames.shift();
             lastStamp = frame.timestamp;
             try {
-              if (!backup.frames) {
-                if (frame.displayWidth * frame.displayHeight > 16777216) return fail();
-                canvas.width = frame.displayWidth;
-                canvas.height = frame.displayHeight;
-                canvas.id = MEDIA_ID;
-                media.replaceWith(canvas);
-                media.removeAttribute("src");
-                media.load();
-                backup.element = canvas;
-                try { sessionStorage.setItem(recoveryKey, String(Date.now())); } catch {}
-              }
-              ctx.drawImage(frame,0,0,canvas.width,canvas.height);
-              backup.frames++;
-              if (backup.frames === 1) readyFrame(canvas);
+              if (frame.displayWidth * frame.displayHeight > 16777216) return fail();
+              attach(surface.draw(frame, backup.element));
             } finally { frame.close(); }
           }
-          raf = requestAnimationFrame(tick);
+          if (!savedPreference) {
+            attach(surface.checkStartup(backup.element));
+            if (surface.sample().frames > 0) {
+              savedPreference = true;
+              try { sessionStorage.setItem(recoveryKey, String(Date.now())); } catch {}
+            }
+          }
+          if (current() && !failed) raf = requestAnimationFrame(tick);
         } catch { fail(); }
       };
       backup.resume = () => {
-        if (!raf && current() && !failed && !fileIdle()) raf = requestAnimationFrame(tick);
+        if (!raf && current() && !failed && !fileIdle()) {
+          surface.resetClock();
+          raf = requestAnimationFrame(tick);
+        }
       };
       backup.resume();
-    } catch { fail(); }
+    } catch {
+      if (current() && !failed) fail();
+    }
   };
 
   const fileIdle = () => covered || document.hidden || videoConfig.wallpaperReveal <= 0;
@@ -1383,7 +1672,7 @@
     // by rebuilding the element; scene streams must be restarted as a whole
     // pipeline, which syncStreamState performs on the revive request.
     if (backup) {
-      if (backup.frames && !backup.element.isConnected && document.body) document.body.appendChild(backup.element);
+      if (!backup.element.isConnected && document.body) document.body.appendChild(backup.element);
       if (fileIdle() && releaseTimer === null) {
         releaseTimer = setTimeout(() => {
           releaseTimer = null;
@@ -1393,7 +1682,8 @@
           parkedTime = 0;
         }, idleReleaseMs);
       } else if (!fileIdle()) cancelRelease();
-      backup.resume();
+      if (fileIdle()) backup.pause();
+      else backup.resume();
       return backup.element;
     }
     const shouldPlay = Boolean(mediaUrl) && !fileIdle();
@@ -1871,6 +2161,11 @@
     if (!mediaTransfer || mediaTransfer.received !== mediaTransfer.expected) return false;
     sourceBlob = new Blob(mediaTransfer.chunks, { type: mediaTransfer.mime });
     const nextUrl = URL.createObjectURL(sourceBlob);
+    // The Blob owns a snapshot. Release the private base64 decode buffers
+    // now instead of waiting for another GC cycle after a large transfer.
+    try {
+      for (const chunk of mediaTransfer.chunks) chunk.buffer.transfer?.(0);
+    } catch { /* Older clients can rely on normal garbage collection. */ }
     mediaTransfer = null;
     if (mediaUrl) URL.revokeObjectURL(mediaUrl);
     mediaUrl = nextUrl;
@@ -2200,9 +2495,10 @@
       return;
     }
     if (!player || !mediaUrl) { report = null; return; }
-    const q = player.getVideoPlaybackQuality?.();
-    const drops = backup?.drops ?? q?.droppedVideoFrames ?? 0;
-    const frames = backup?.frames ?? ((q?.totalVideoFrames || 0) - drops);
+    const q = backup ? null : player.getVideoPlaybackQuality?.();
+    const recovered = backup?.sample();
+    const drops = recovered ? backup.drops + recovered.drops : (q?.droppedVideoFrames ?? 0);
+    const frames = recovered ? recovered.frames : Math.max(0, (q?.totalVideoFrames ?? 0) - drops);
     const elapsed = performance.now();
     const fps = lastTime && elapsed > lastTime ? Math.max(0, Math.round((frames-lastFrames)*1000/(elapsed-lastTime))) : 0;
     if (!lastTime || frames !== lastFrames || fileIdle()) lastAdvance = elapsed;
@@ -2211,7 +2507,7 @@
     }
     dropRuns = !fileIdle() && drops-lastDrops > 3 && drops-lastDrops > (frames-lastFrames)*0.25 ? dropRuns+1 : 0;
     report = {fps:fileIdle()?0:fps, frames, drops, bytes:videoConfig.mediaSize, degraded:dropRuns>=3,
-      state:failed ? "failed" : fileIdle() ? "paused" : backup && !backup.frames ? "recovering" :
+      state:failed ? "failed" : fileIdle() ? "paused" : backup && !frames ? "recovering" :
         fps > 0 ? "playing" : "loading",
       width:player.videoWidth || player.width || 0, height:player.videoHeight || player.height || 0,
       decoder:backup ? "webcodecs" : "native",updatedAt:Date.now()};
@@ -2353,7 +2649,7 @@
   window[STATE_KEY] = {
     ensure,
     cleanup,
-    recoveredFrame: () => backup && !failed ? backup.frames : null,
+    recoveredFrame: () => backup ? (failed ? 0 : backup.sample().frames) : null,
     playbackStatus,
     rootObserver,
     partObserver,

@@ -258,7 +258,9 @@ Maintainer and agent constraints live in [`SKILL.md`](./SKILL.md). See [`referen
 
 ## Playback and colors in the development build
 
-The manager shows the target separately from measured playback. A missing measurement stays blank or unavailable. WebCodecs indicates software-preferred recovery after native decoding failed. Recovery supports common non-fragmented H.264 MP4 files. WebM, rotated videos and scene streams may need a fresh launch with `-SoftwareVideoDecode`. Recovery can use additional memory and VRAM.
+The manager shows the target separately from measured playback. A missing measurement stays blank or unavailable. WebCodecs indicates software-preferred recovery after native decoding failed. Recovery supports common non-fragmented H.264 MP4 files. WebM, rotated videos and scene streams may need a fresh launch with `-SoftwareVideoDecode`. Recovery reads compressed data on demand and uses the browser’s video compositor when available. If the compositor is unavailable or stops presenting frames, playback switches to a full-resolution canvas. The manager counts presented frames and retains the recorded drop count across that switch. Recovery can still increase CPU and memory use.
+
+The recovery reader accepts up to 16 MiB of MP4 `moov` data and up to 8 MiB per compressed video sample. These limits do not apply to healthy native playback.
 
 The watcher pauses video and scene playback after two fully covered samples. It resumes when visible and keeps playing if multiple windows make the target ambiguous. Optional environment variables are read at startup.
 
