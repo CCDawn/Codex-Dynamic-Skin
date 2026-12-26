@@ -249,6 +249,7 @@ try {
     Write-DreamSkinTheme -ThemeDirectory $proxyPaths.Active -Theme $firstApply.Theme
     $activeCopy = $firstApply.Theme | ConvertTo-Json -Depth 8 | ConvertFrom-Json
     $stagedIdentity = Get-DreamSkinWallpaperFramingIdentity -MediaPath $firstApply.ImagePath
+    $firstApplyWriteTime = (Get-Item -LiteralPath $firstApply.ImagePath -Force).LastWriteTimeUtc
     $secondApply = Set-DreamSkinActiveTheme -ImagePath $firstApply.ImagePath -Theme $activeCopy `
       -Name ([System.IO.Path]::GetFileNameWithoutExtension($firstApply.ImagePath)) `
       -StateRoot $proxyState -FramingIdentity $stagedIdentity `
@@ -269,9 +270,9 @@ try {
       Sort-Object Name | ForEach-Object { $_.Name })
     Check ($reusedArchiveNames.Count -eq 1 -and
       $reusedArchiveNames[0] -ceq $firstArchiveNames[0] -and
-      $secondApply.ImagePath -cne $firstApply.ImagePath -and
-      -not (Test-Path -LiteralPath $firstApply.ImagePath)) `
-      'reapplying the staged active video atomically replaces it without duplicating the images archive'
+      $secondApply.ImagePath -ceq $firstApply.ImagePath -and
+      (Get-Item -LiteralPath $firstApply.ImagePath -Force).LastWriteTimeUtc -eq $firstApplyWriteTime) `
+      'reapplying the staged active video reuses it in place without duplicating the images archive'
 
     $saved = Save-DreamSkinCurrentTheme -Name 'saved proxy' -StateRoot $proxyState
     Check ($saved.MediaPath -ceq $fakeProxyPath -and $saved.Theme.media.proxy -ceq ('media-cache/' + $fakeProxyName) -and
@@ -432,6 +433,107 @@ $proxyProperty = if ($result.Theme.media) {
     }
   } finally {
     Set-Item -Path Function:\New-DreamSkinPerformanceProxy -Value $originalNewProxy
+  }
+
+  $cacheState = Join-Path $root 'reuse-cache-state'
+  $cachePaths = Get-DreamSkinThemePaths -StateRoot $cacheState
+  New-Item -ItemType Directory -Path $cachePaths.Active, $cachePaths.MediaCache -Force | Out-Null
+  Set-DreamSkinPerformanceMode -Mode balanced -StateRoot $cacheState | Out-Null
+  $cacheVideo = Join-Path $cachePaths.Active 'art-reused.mp4'
+  Write-VideoFixture $cacheVideo
+  $fixedSourceTime = [datetime]::new(2020, 1, 2, 3, 4, 5, [System.DateTimeKind]::Utc)
+  [System.IO.File]::SetLastWriteTimeUtc($cacheVideo, $fixedSourceTime)
+  $cacheLength = [System.IO.FileInfo]::new($cacheVideo).Length
+  $cacheVersion = [System.IO.FileInfo]::new($cacheVideo).LastWriteTimeUtc.Ticks
+  $cachePrefix = Get-DreamSkinPerformanceLocalCachePrefix -Path $cacheVideo
+  $cachePlan = Get-DreamSkinPerformanceProxyPlan -Mode balanced -Dimensions $dims.FullHd60 `
+    -CachePrefix $cachePrefix -SourceLength $cacheLength -SourceVersion $cacheVersion
+  $cacheProxy = Join-Path $cachePaths.MediaCache $cachePlan.CacheName
+  Write-VideoFixture $cacheProxy ([byte[]]($minimalMp4 + 7))
+  $cacheTheme = [pscustomobject]@{
+    schemaVersion = 1; id = 'reused-cache'; name = 'Reused cache'; image = 'art-reused.mp4'
+    media = [pscustomobject]@{ type = 'video'; playbackRate = 1; opacity = 1 }
+  }
+  Write-DreamSkinTheme -ThemeDirectory $cachePaths.Active -Theme $cacheTheme
+
+  $originalDimensions = (Get-Command Get-DreamSkinVideoDimensions).ScriptBlock
+  $originalLocalPrefix = (Get-Command Get-DreamSkinPerformanceLocalCachePrefix).ScriptBlock
+  $script:reapplyHashCalls = 0
+  $script:reapplyDimensions = $dims.FullHd60
+  $script:reapplyOriginalLocalPrefix = $originalLocalPrefix
+  Set-Item -Path Function:\Get-DreamSkinVideoDimensions -Value {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    return $script:reapplyDimensions
+  }
+  Set-Item -Path Function:\Get-DreamSkinPerformanceLocalCachePrefix -Value {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $script:reapplyHashCalls++
+    $prefix = & $script:reapplyOriginalLocalPrefix -Path $Path
+    return $prefix
+  }
+  try {
+    $cacheThemeInput = $cacheTheme | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+    $cacheFirst = Set-DreamSkinActiveTheme -ImagePath $cacheVideo -Theme $cacheThemeInput -StateRoot $cacheState
+    $activeVideos = @(Get-ChildItem -LiteralPath $cachePaths.Active -File -Force |
+      Where-Object { $_.Extension -ieq '.mp4' })
+    Check ($cacheFirst.ImagePath -ceq $cacheVideo -and $cacheFirst.MediaPath -ceq $cacheProxy -and
+      $activeVideos.Count -eq 1 -and $script:reapplyHashCalls -eq 1 -and
+      [System.IO.File]::GetLastWriteTimeUtc($cacheVideo).Ticks -eq $cacheVersion) `
+      'reapplying an active video keeps the file and cache version in place with one content hash'
+
+    Set-DreamSkinPerformanceMode -Mode smooth -StateRoot $cacheState | Out-Null
+    $hashCallsBeforeSmooth = $script:reapplyHashCalls
+    $cacheSmoothInput = $cacheFirst.Theme | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+    $cacheSmooth = Set-DreamSkinActiveTheme -ImagePath $cacheVideo -Theme $cacheSmoothInput -StateRoot $cacheState
+    Check ($cacheSmooth.ImagePath -ceq $cacheVideo -and $cacheSmooth.MediaPath -ceq $cacheVideo -and
+      $null -eq $cacheSmooth.Theme.media.PSObject.Properties['proxy'] -and
+      $script:reapplyHashCalls -eq $hashCallsBeforeSmooth) `
+      'switching an in-place active video to smooth skips proxy hashing'
+
+    Set-DreamSkinPerformanceMode -Mode balanced -StateRoot $cacheState | Out-Null
+    $hashCallsBeforeBalanced = $script:reapplyHashCalls
+    $cacheBalancedInput = $cacheSmooth.Theme | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+    $cacheBalanced = Set-DreamSkinActiveTheme -ImagePath $cacheVideo -Theme $cacheBalancedInput -StateRoot $cacheState
+    Check ($cacheBalanced.ImagePath -ceq $cacheVideo -and $cacheBalanced.MediaPath -ceq $cacheProxy -and
+      $script:reapplyHashCalls -eq ($hashCallsBeforeBalanced + 1) -and
+      [System.IO.File]::GetLastWriteTimeUtc($cacheVideo).Ticks -eq $cacheVersion) `
+      'returning to a cached mode keeps the in-place cache identity and hashes only once'
+
+    $changedBytes = [byte[]]($minimalMp4.Clone())
+    $changedBytes[15] = 0x7f
+    Write-VideoFixture $cacheVideo $changedBytes
+    [System.IO.File]::SetLastWriteTimeUtc($cacheVideo, $fixedSourceTime)
+    $changedPrefix = & $originalLocalPrefix -Path $cacheVideo
+    $changedPlan = Get-DreamSkinPerformanceProxyPlan -Mode balanced -Dimensions $dims.FullHd60 `
+      -CachePrefix $changedPrefix -SourceLength $cacheLength -SourceVersion $cacheVersion
+    $changedProxy = Join-Path $cachePaths.MediaCache $changedPlan.CacheName
+    Write-VideoFixture $changedProxy ([byte[]]($minimalMp4 + 9))
+    $script:reapplyHashCalls = 0
+    $cacheChangedInput = $cacheBalanced.Theme | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+    $cacheChanged = Set-DreamSkinActiveTheme -ImagePath $cacheVideo -Theme $cacheChangedInput -StateRoot $cacheState
+    Check ($changedPrefix -cne $cachePrefix -and $changedPlan.CacheName -cne $cachePlan.CacheName -and
+      $cacheChanged.ImagePath -ceq $cacheVideo -and $cacheChanged.MediaPath -ceq $changedProxy -and
+      $cacheChanged.MediaPath -cne $cacheProxy -and
+      (Get-Item -LiteralPath $cacheVideo -Force).Length -eq $cacheLength -and
+      [System.IO.File]::GetLastWriteTimeUtc($cacheVideo).Ticks -eq $cacheVersion -and
+      $script:reapplyHashCalls -eq 1) `
+      'content hash preserves cache identity even when a changed video keeps its size and mtime'
+
+    [System.IO.File]::WriteAllBytes($changedProxy, [byte[]]@(0, 0, 0, 0))
+    $corruptFallback = Read-DreamSkinTheme -ThemeDirectory $cachePaths.Active
+    Check ($corruptFallback.MediaPath -ceq $cacheVideo -and
+      $null -eq $corruptFallback.Theme.media.PSObject.Properties['proxy'] -and
+      (Test-Path -LiteralPath $cacheVideo -PathType Leaf) -and
+      [System.IO.File]::GetLastWriteTimeUtc($cacheVideo).Ticks -eq $cacheVersion) `
+      'a damaged cached proxy falls back to the in-place active video and drops stale metadata'
+
+    [System.IO.File]::WriteAllBytes($cacheVideo, [byte[]]@(0, 0, 0, 0))
+    $corruptInput = $cacheChanged.Theme | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+    Refuses { Set-DreamSkinActiveTheme -ImagePath $cacheVideo -Theme $corruptInput -StateRoot $cacheState } `
+      'reapplying a corrupted active video still fails managed media validation'
+  } finally {
+    Set-Item -Path Function:\Get-DreamSkinVideoDimensions -Value $originalDimensions
+    Set-Item -Path Function:\Get-DreamSkinPerformanceLocalCachePrefix -Value $originalLocalPrefix
   }
 
   Write-Host "$script:passes performance mode checks passed."

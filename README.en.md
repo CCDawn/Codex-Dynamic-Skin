@@ -78,7 +78,7 @@ Use **Performance mode** in the Windows manager or press `P` in the Linux menu. 
 | Balanced | Target 30 fps | About 30 steps/s |
 | Saver | Target 24 fps | About 24 steps/s |
 
-- **Windows video** · For local and Workshop videos above the target frame rate, the manager tries to create a lower-frame-rate copy locally. This can take time on first use. If frame rate detection or conversion fails, playback may keep the original frame rate. Scenes stay at 15 fps.
+- **Windows video** · For local and Workshop videos above the target frame rate, the manager tries to create a lower-frame-rate copy locally. This can take time on first use. If frame rate detection or conversion fails, playback may keep the original frame rate. The development build targets 30, 24, and 15 fps for scenes. The v1.11.0 release uses 15 fps.
 - **Release delay** · File playback pauses as soon as Codex reports the page as hidden or wallpaper visibility reaches 0%. The player releases the decoder after 30 seconds in Smooth, 15 in Balanced, or 8 in Saver. Reloading at the saved position may briefly delay playback.
 
 ## Use Wallpaper Engine wallpapers

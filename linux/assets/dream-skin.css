@@ -2480,3 +2480,11 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] #root,
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] #root main {
   background-color: transparent !important;
 }
+
+/* Keep native colors and alpha; tint only the surface closest to the art. */
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"][data-dream-glass="ready"] aside.app-shell-left-panel {
+  --ds-card-fill: rgb(from color-mix(in srgb, var(--ds-native-surface) 65%, var(--dream-tint-side)) r g b / var(--ds-card-alpha));
+}
+html[data-dream-skin="active"][data-dream-ui="wallpaper-only"][data-dream-glass="ready"] :is(.composer-surface-chrome, [class*="ComposerLayoutRoot"], [data-composer-surface-variant][data-composer-radius-variant]) {
+  --ds-card-fill: rgb(from color-mix(in srgb, var(--ds-native-surface) 65%, var(--dream-tint-composer)) r g b / var(--ds-card-alpha));
+}

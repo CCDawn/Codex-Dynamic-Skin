@@ -236,3 +236,18 @@ Issue #235 的实机结果已经确认两种独立失败：`26.715.10079.0` 的 
 - 完整威胁模型与操作建议见 [`../SECURITY.md`](../SECURITY.md)。
 
 维护者和代理使用的实现约束见 [`SKILL.md`](./SKILL.md)，运行时排错细节见 [`references/runtime-notes.md`](./references/runtime-notes.md)。
+
+## 开发版播放与配色
+
+管理器分别显示目标和实测帧率。没有新样本时不会拿目标值代替。兼容解码表示原生视频管线失败后启用了 WebCodecs 软件优先路径。它支持常见的非分片 H.264 MP4，不保证覆盖 WebM、带旋转元数据的视频或场景流。出现解码失败时可尝试现有的 `-SoftwareVideoDecode` 启动选项。回退会额外占用内存和显存。
+
+视频或场景被完全遮挡两次采样后暂停，恢复可见时继续。多窗口无法确定目标时保留播放。以下为启动前可选的进程环境变量。
+
+- `CODEX_DREAM_SKIN_POWER_MONITOR=0` 关闭外部窗口采样进程。客户端本身的隐藏暂停仍然生效。
+- `CODEX_DREAM_SKIN_POWER_PAUSE=0` 关闭完全遮挡自动暂停。
+- `CODEX_DREAM_SKIN_BATTERY_SAVER=1` 使用电池时优先复用已有的本地 24 fps 副本。
+- `CODEX_DREAM_SKIN_IDLE_SAVER=1` 两分钟没有系统输入后采用同样策略。恢复输入时切回手动档位。
+
+两种节能策略默认关闭。先手动切到节能档生成副本，再切回平时的档位。找不到匹配副本时继续使用当前视频，避免在电池供电时转码。
+
+要给当前静态壁纸配一张深色图，将 PNG 放在 `%LOCALAPPDATA%\CodexDreamSkin\appearance-pairs\<原图 SHA-256 小写十六进制>.png`。以原始图片文件内容计算哈希。保持外观跟随客户端。约 30 秒内重新检测，移除该文件即可取消配对。主题 ZIP 不包含此本机选项。

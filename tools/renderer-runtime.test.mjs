@@ -823,6 +823,15 @@ function assertAnimationLifecycle(css) {
     assert.ok(state.commitMedia());
     const element = player.videoElements[0];
     const originalUrl = element.src;
+    const power = (covered, battery) => player.window.dispatchEvent({
+      type:"dream-skin-power",detail:{covered,battery},
+    });
+    power(true,true);
+    assert.equal(element.paused,true);
+    assert.equal(player.attrs.get("data-dream-performance"),"saver");
+    power(false,false);
+    assert.equal(element.paused,false);
+    assert.equal(player.attrs.get("data-dream-performance"),performanceMode === "?bad" ? "smooth" : performanceMode);
     element.currentTime = 7.25;
     changeVisibility(player, true);
     assertMotion(player, "hidden", [delay]);

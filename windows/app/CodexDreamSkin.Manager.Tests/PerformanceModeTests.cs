@@ -21,9 +21,25 @@ internal static class PerformanceModeTests
       Check(PerformanceModePolicy.ToValue(PerformanceMode.Balanced).Contains("30", StringComparison.Ordinal) == false &&
         PerformanceModePolicy.OptionFor(PerformanceMode.Balanced).EnglishDescription.Contains("30 fps", StringComparison.Ordinal) &&
         PerformanceModePolicy.OptionFor(PerformanceMode.Saver).EnglishDescription.Contains("24 fps", StringComparison.Ordinal) &&
+        PerformanceModePolicy.OptionFor(PerformanceMode.Smooth).EnglishDescription.Contains("scene target 30 fps", StringComparison.Ordinal) &&
+        PerformanceModePolicy.OptionFor(PerformanceMode.Balanced).EnglishDescription.Contains("scene target 24 fps", StringComparison.Ordinal) &&
+        PerformanceModePolicy.OptionFor(PerformanceMode.Saver).EnglishDescription.Contains("scene target 15 fps", StringComparison.Ordinal) &&
+        PerformanceModePolicy.OptionFor(PerformanceMode.Smooth).ChineseDescription.Contains("场景目标 30 fps", StringComparison.Ordinal) &&
+        PerformanceModePolicy.OptionFor(PerformanceMode.Balanced).ChineseDescription.Contains("场景目标 24 fps", StringComparison.Ordinal) &&
+        PerformanceModePolicy.OptionFor(PerformanceMode.Saver).ChineseDescription.Contains("场景目标 15 fps", StringComparison.Ordinal) &&
         PerformanceModePolicy.OptionFor(PerformanceMode.Balanced).EnglishDescription.Contains("resolution", StringComparison.OrdinalIgnoreCase) &&
         PerformanceModePolicy.OptionFor(PerformanceMode.Balanced).EnglishDescription.Contains("animation", StringComparison.OrdinalIgnoreCase),
-        "mode descriptions identify frame-rate caps while retaining resolution and animation");
+        "mode descriptions identify video caps and scene targets while retaining resolution and animation");
+      var sceneTargets = new[] { PerformanceMode.Smooth, PerformanceMode.Balanced, PerformanceMode.Saver }
+        .Select(PerformanceModePolicy.SceneTargetFps)
+        .ToArray();
+      Check(sceneTargets.SequenceEqual([30, 24, 15]) &&
+        sceneTargets.All(fps => fps >= PerformanceModePolicy.MinimumSceneTargetFps),
+        "scene targets descend through 30, 24, and 15 fps without dropping below the original 15 fps");
+      Check(PerformanceModePolicy.VideoTargetFps(PerformanceMode.Smooth) is null &&
+        PerformanceModePolicy.VideoTargetFps(PerformanceMode.Balanced) == 30 &&
+        PerformanceModePolicy.VideoTargetFps(PerformanceMode.Saver) == 24,
+        "video targets retain the existing original, 30 fps, and 24 fps policy");
       Check(!PerformanceModePolicy.TryParse(" Smooth", out var invalid) && invalid == PerformanceMode.Smooth &&
         !PerformanceModePolicy.TryParse("turbo", out _) &&
         PerformanceModePolicy.TryParse("saver", out var parsed) && parsed == PerformanceMode.Saver,

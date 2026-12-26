@@ -125,13 +125,13 @@ internal sealed class DreamSkinService : IDisposable
     return RunWallpaperChangeAsync(async () =>
     {
       var previous = _performanceModeStore.Load();
-      Volatile.Write(ref _inFlightPerformanceMode, (int)previous);
       try
       {
         _performanceModeStore.Save(mode);
+        Volatile.Write(ref _inFlightPerformanceMode, (int)mode);
         try
         {
-          await ReapplyActiveVideoForPerformanceModeAsync(cancellationToken);
+          await ReapplyActiveForPerformanceModeAsync(mode, cancellationToken);
           return true;
         }
         catch (Exception applyException)
@@ -139,6 +139,7 @@ internal sealed class DreamSkinService : IDisposable
           try
           {
             _performanceModeStore.Save(previous);
+            Volatile.Write(ref _inFlightPerformanceMode, (int)previous);
           }
           catch (Exception rollbackException)
           {
@@ -157,7 +158,9 @@ internal sealed class DreamSkinService : IDisposable
     }, cancellationToken);
   }
 
-  private async Task ReapplyActiveVideoForPerformanceModeAsync(CancellationToken cancellationToken)
+  private async Task ReapplyActiveForPerformanceModeAsync(
+    PerformanceMode mode,
+    CancellationToken cancellationToken)
   {
     var activeDirectory = Path.Combine(_runtime.StateRoot, "active-theme");
     var themePath = Path.Combine(activeDirectory, "theme.json");
@@ -166,8 +169,9 @@ internal sealed class DreamSkinService : IDisposable
       return;
     }
 
-    string operation;
-    string[] selection;
+    var reapplyScene = false;
+    var operation = string.Empty;
+    var selection = Array.Empty<string>();
     try
     {
       using var theme = JsonDocument.Parse(File.ReadAllText(themePath));
@@ -187,11 +191,12 @@ internal sealed class DreamSkinService : IDisposable
           mediaType.ValueKind == JsonValueKind.String &&
           mediaType.GetString()?.Equals("scene", StringComparison.OrdinalIgnoreCase) == true)
       {
-        // Scenes keep their native renderer and stream cadence.
-        return;
+        operation = ManagerLanguage.Text(
+          "应用性能档位到 Wallpaper Engine 场景",
+          "Apply the performance mode to the Wallpaper Engine scene");
+        reapplyScene = true;
       }
-
-      if (media.ValueKind == JsonValueKind.Object &&
+      else if (media.ValueKind == JsonValueKind.Object &&
           media.TryGetProperty("source", out var sourceElement) &&
           sourceElement.ValueKind == JsonValueKind.String &&
           sourceElement.GetString()?.Equals("wallpaper-engine-local", StringComparison.OrdinalIgnoreCase) == true)
@@ -233,6 +238,23 @@ internal sealed class DreamSkinService : IDisposable
       throw new InvalidOperationException(ManagerLanguage.Text(
         $"无法读取当前视频主题，性能档位保持原值：{exception.Message}",
         $"The active video theme could not be read; the performance mode was not changed: {exception.Message}"), exception);
+    }
+
+    if (reapplyScene)
+    {
+      // Only a live stream needs its renderer replaced. A paused scene keeps
+      // the saved mode so the next explicit resume uses the new target.
+      if (!HasActiveSceneStream)
+      {
+        return;
+      }
+      if (!await RefreshActiveSceneStreamAsync(cancellationToken, mode))
+      {
+        throw new InvalidOperationException(ManagerLanguage.Text(
+          "当前 Wallpaper Engine 场景源不可用，无法切换性能档位。",
+          "The active Wallpaper Engine scene source is unavailable; the performance mode was not changed."));
+      }
+      return;
     }
 
     await ApplyNonSceneCommandAsync(selection, operation, cancellationToken);
@@ -848,7 +870,8 @@ internal sealed class DreamSkinService : IDisposable
       mediaKind,
       reveal,
       ReadPanelTransparencyPercent(ThemePreferencesPath, activeThemeId),
-      EffectivePerformanceMode());
+      EffectivePerformanceMode(),
+      PlaybackStatusReader.Read(_runtime.StateRoot));
   }
 
   private Task<ProcessResult> RunManagerCommandAsync(
@@ -904,7 +927,9 @@ internal sealed class DreamSkinService : IDisposable
     return path.ValueKind == JsonValueKind.Null ? null : path.GetString();
   }
 
-  private async Task<bool> RefreshActiveSceneStreamAsync(CancellationToken cancellationToken)
+  private async Task<bool> RefreshActiveSceneStreamAsync(
+    CancellationToken cancellationToken,
+    PerformanceMode? performanceMode = null)
   {
     var scenePath = await ResolveScenePathAsync(Array.Empty<string>(), cancellationToken);
     if (scenePath is null)
@@ -913,7 +938,8 @@ internal sealed class DreamSkinService : IDisposable
     }
     await ApplySceneStreamAsync(
       scenePath, new[] { "-Action", "UseSceneStream", "-RefreshActiveScene" },
-      ManagerLanguage.Text("恢复 Wallpaper Engine 场景", "Restore the Wallpaper Engine scene"), cancellationToken);
+      ManagerLanguage.Text("恢复 Wallpaper Engine 场景", "Restore the Wallpaper Engine scene"), cancellationToken,
+      performanceMode);
     return true;
   }
 
@@ -921,10 +947,11 @@ internal sealed class DreamSkinService : IDisposable
     string scenePath,
     string[] arguments,
     string operation,
-    CancellationToken cancellationToken)
+    CancellationToken cancellationToken,
+    PerformanceMode? performanceMode = null)
   {
     ObjectDisposedException.ThrowIf(_disposed, this);
-    var candidate = new SceneStreamHost(_runtime.StateRoot);
+    var candidate = new SceneStreamHost(_runtime.StateRoot, performanceMode ?? EffectivePerformanceMode());
     _pendingSceneStream = candidate;
     try
     {

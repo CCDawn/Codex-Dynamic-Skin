@@ -153,8 +153,10 @@ CoverTests.Run(CreateDirectoryLink);
 LayoutTests.Run();
 SceneExitTests.Run();
 PerformanceModeTests.Run();
+PlaybackStatusTests.Run();
 ManagerUiTests.Run();
 SceneStreamResolutionTests.Run();
+SceneStreamHostTests.Run();
 ScenePreviewTests.Run();
 
 static IReadOnlyList<WallpaperItem> Resolve(
