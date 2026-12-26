@@ -289,9 +289,9 @@ html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_LEFT_PANEL
 
 html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_LEFT_PANEL__ [class~="bg-token-list-hover-background"],
 html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_LEFT_PANEL__ [aria-current="page"] {
-  background: rgb(var(--ds-accent-rgb) / .12) !important;
-  border: 1px solid rgb(var(--ds-accent-rgb) / .22) !important;
-  box-shadow: 0 4px 16px rgb(var(--ds-bg-rgb) / .12) !important;
+  background: rgb(var(--ds-accent-rgb) / .13) !important;
+  /* Inset paint doesn't resize the active row as selection moves. */
+  box-shadow: inset 0 0 0 1px rgb(var(--ds-accent-rgb) / .18) !important;
   color: var(--ds-text) !important;
 }
 
@@ -830,26 +830,59 @@ html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_HOME_ROUTE
 
 /* On the new home layout the greeting is a flex item. Keep it in the
    artwork's quiet area without moving the composer or its hit targets. */
-@media (min-width: 900px) {
-  html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"][data-dream-art-safe="left"]
-    __DREAM_SELECTOR_HOME_ROUTE__ __DREAM_SELECTOR_GAME_SOURCE__.heading-xl {
-    align-self: flex-start;
-    margin-inline-start: 5%;
-    max-width: 80% !important;
-    text-align: left !important;
-  }
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"][data-dream-art-safe="left"]
+  __DREAM_SELECTOR_HOME_ROUTE__ __DREAM_SELECTOR_GAME_SOURCE__.heading-xl {
+  align-self: flex-start;
+  margin-inline-start: clamp(0px, 12vw - 108px, 5%);
+  --ds-heading-rule-margin: 0;
+  max-width: 88% !important;
+  text-align: left !important;
+}
+/* The native greeting stays the headline. A short accent rule groups the
+   theme name with it without adding a separate card over the artwork. */
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+  __DREAM_SELECTOR_HOME_ROUTE__ __DREAM_SELECTOR_GAME_SOURCE__.heading-xl {
+  font-size: clamp(24px, 2.5vw, 36px) !important;
+  font-weight: 680 !important;
+  line-height: 1.26 !important;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
   __DREAM_SELECTOR_HOME_ROUTE__ __DREAM_SELECTOR_GAME_SOURCE__.heading-xl::before {
-  color: color-mix(in srgb, var(--ds-text) 78%, var(--ds-accent));
-  font-size: 15px;
-  letter-spacing: .045em;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding-left: 32px;
+  margin-inline: var(--ds-heading-rule-margin, auto);
+  margin-bottom: 12px;
+  color: color-mix(in srgb, var(--ds-text) 62%, var(--ds-accent));
+  background: linear-gradient(var(--ds-accent), var(--ds-accent)) left center / 22px 2px no-repeat;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: .06em;
   text-shadow: none;
 }
 html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
   __DREAM_SELECTOR_HOME_ROUTE__ __DREAM_SELECTOR_GAME_SOURCE__.heading-xl::after {
+  margin-top: 8px;
+  color: color-mix(in srgb, var(--ds-text) 86%, var(--ds-muted));
   opacity: 1;
   font-size: 14px;
+  line-height: 1.55;
+}
+
+/* A narrow crop may put part of the illustration under the greeting.
+   Protect the glyphs locally without dimming or blurring the artwork. */
+@media (max-width: 899px) {
+  html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+    __DREAM_SELECTOR_HOME_ROUTE__ __DREAM_SELECTOR_GAME_SOURCE__.heading-xl {
+    text-shadow: 0 1px 2px rgb(var(--ds-bg-rgb) / .86), 0 0 9px rgb(var(--ds-bg-rgb) / .66) !important;
+  }
+  html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+    __DREAM_SELECTOR_HOME_ROUTE__ __DREAM_SELECTOR_GAME_SOURCE__.heading-xl::before {
+    text-shadow: inherit;
+  }
 }
 
 html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_HOME_ROUTE__ __DREAM_SELECTOR_GAME_SOURCE__ button {
@@ -1096,12 +1129,12 @@ html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
 /* 26.1215 places a second, non-interactive sheet behind the entire main
    pane. Two 70% fills hide 91% of the art. Keep the main pane as the only
    painter and let its existing reading tint protect conversations. */
-html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+html[data-dream-skin="active"]:is([data-dream-ui="wallpaper-only"], [data-dream-ui="full"][data-dream-art-wide="true"])
   [data-app-shell-frame] .pointer-events-none.absolute.inset-y-0.end-0.bg-surface {
   background-color: transparent !important;
   border-radius: 0 !important;
 }
-html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
+html[data-dream-skin="active"]:is([data-dream-ui="wallpaper-only"], [data-dream-ui="full"][data-dream-art-wide="true"])
   [data-app-shell-frame] .pointer-events-none.absolute.inset-y-0.end-0.bg-surface::after {
   box-shadow: none !important;
 }
@@ -1966,7 +1999,7 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
 }
 
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="ComposerLayoutBody"]:not(:where([data-composer-surface-variant][data-composer-radius-variant] > [class*="ClippedBody-"])) {
-  border-radius: 16px !important;
+  border-radius: 20px !important;
 }
 
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
@@ -1980,8 +2013,8 @@ html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"]
   [class*="ComposerLayoutRoot"][data-composer-surface-variant][data-composer-radius-variant]:has(> [class*="ClippedBody-"]):focus-within,
 html[data-dream-skin="active"][data-dream-ui="wallpaper-only"] [class*="ComposerLayoutBody"]:not(:where([data-composer-surface-variant][data-composer-radius-variant] > [class*="ClippedBody-"])):focus-within {
-  outline: 1px solid rgb(from currentColor r g b / 0.16);
-  outline-offset: 1px;
+  outline: 1px solid rgb(from currentColor r g b / 0.34);
+  outline-offset: 0;
 }
 
 /* Native hint text already has a translucent color. Avoid fading it twice. */
@@ -2113,13 +2146,22 @@ html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
   background: rgb(var(--ds-panel-rgb) / max(.82, var(--ds-upload-panel-alpha, .82))) !important;
   color: var(--ds-text) !important;
 }
-/* Electron can retain the OS button ink when the app switches palettes.
-   Limit the contrast tint to the native overlay's reported bounds. */
-html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"][data-dream-shell="light"]
-  [data-app-shell-application-menu-bar] > [class~="h-(--app-shell-application-menu-height)"] {
-  --ds-controls-start: env(titlebar-area-width, calc(100% + 5rem));
-  background-image: linear-gradient(90deg, transparent calc(var(--ds-controls-start) - 5rem),
-    rgb(var(--ds-text-rgb) / .57) var(--ds-controls-start)) !important;
+/* Electron can keep white controls after switching to light mode. Only
+   back the OS-owned right-hand area. A missing overlay yields zero width.
+   Keep the menu's native drag region and button hit targets intact. */
+html[data-dream-skin="active"][data-dream-shell="light"][data-codex-window-chrome="application-menu"]
+  [data-app-shell-application-menu-bar] > [class~="h-(--app-shell-application-menu-height)"]::after {
+  --ds-controls-start: calc(env(titlebar-area-x, 0px) + env(titlebar-area-width, 100vw));
+  content: "";
+  position: fixed;
+  top: calc(var(--app-shell-root-banner-height, 0px) + 5px);
+  right: 3px;
+  width: clamp(0px, calc(100vw - var(--ds-controls-start) - 6px), min(12rem, var(--ds-controls-start)));
+  height: calc(var(--app-shell-application-menu-height, 36px) - 10px);
+  border-radius: 9px;
+  background: color-mix(in srgb, rgb(var(--ds-text-rgb, 36 34 35) / .59) 78%, var(--ds-accent, #746d75));
+  pointer-events: none;
+  -webkit-app-region: initial;
 }
 html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]
   [data-app-shell-frame]:has([data-home-feed-composer]) [data-app-shell-titlebar="true"]::after {
@@ -2233,6 +2275,23 @@ html[data-dream-skin="active"][data-dream-ui="full"] [data-ds-part="composer"] [
   color: var(--ds-text) !important;
   caret-color: var(--ds-text) !important;
 }
+/* Keep the focus edge on the rounded shell. The nested editor already
+   clips its content and must not add a second, differently sized ring. */
+html[data-dream-skin="active"][data-dream-ui="full"] [data-ds-part="composer"]:focus-within {
+  --ds-immersive-line: transparent;
+  outline: 1px solid color-mix(in srgb, var(--ds-accent) 80%, transparent);
+  outline-offset: -1px;
+}
+html[data-dream-skin="active"][data-dream-ui="full"] [data-ds-part="composer"] > [data-composer-body] {
+  box-shadow: none !important;
+  border-radius: inherit !important;
+}
+html[data-dream-skin="active"][data-dream-ui="full"] [data-ds-part="composer"]
+  [data-composer-body] .ProseMirror p.placeholder::before {
+  color: rgb(var(--ds-text-rgb) / .72) !important;
+  opacity: 1 !important;
+}
+
 /* Model and permission labels are actions, including in opaque light skins.
    Their native tertiary foreground can be too faint on a theme's panel. */
 html[data-dream-skin="active"][data-dream-ui="full"] [data-ds-part="composer"]
