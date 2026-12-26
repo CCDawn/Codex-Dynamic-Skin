@@ -1321,26 +1321,37 @@
       windowStart = -1;
       windowBytes = null;
     };
-    const readSample = async index => {
-      ensureActive();
-      check(Number.isInteger(index) && index >= 0 && index < track.samples.length);
-      const sample = track.samples[index];
-      check(Number.isSafeInteger(sample.offset) && Number.isSafeInteger(sample.size) &&
-        sample.offset >= mdat.start && sample.offset + sample.size <= mdat.end &&
-        sample.size > 0 && sample.size <= maxSampleBytes);
-      if (!windowBytes || sample.offset < windowStart ||
-          sample.offset + sample.size > windowStart + windowBytes.byteLength) {
+    const viewSample = sample => {
+      const local = sample.offset - windowStart;
+      check(windowBytes && local >= 0 && local + sample.size <= windowBytes.byteLength);
+      return new Uint8Array(windowBytes.buffer, windowBytes.byteOffset + local, sample.size);
+    };
+    // Cached samples return synchronously so the pump can drain a window in
+    // one rAF turn; misses and rejected validation remain Promise-compatible.
+    const readSample = index => {
+      try {
+        ensureActive();
+        check(Number.isInteger(index) && index >= 0 && index < track.samples.length);
+        const sample = track.samples[index];
+        check(Number.isSafeInteger(sample.offset) && Number.isSafeInteger(sample.size) &&
+          sample.offset >= mdat.start && sample.offset + sample.size <= mdat.end &&
+          sample.size > 0 && sample.size <= maxSampleBytes);
+        if (windowBytes && sample.offset >= windowStart &&
+            sample.offset + sample.size <= windowStart + windowBytes.byteLength) {
+          return viewSample(sample);
+        }
         const targetBytes = sample.size > sampleWindowBytes
           ? sample.size + sampleWindowBytes : sampleWindowBytes;
         const length = Math.min(mdat.end - sample.offset, maxSampleBytes, targetBytes);
-        const bytes = await readRange(sample.offset, length, maxSampleBytes);
-        windowStart = sample.offset;
-        windowBytes = bytes;
+        return readRange(sample.offset, length, maxSampleBytes).then(bytes => {
+          ensureActive();
+          windowStart = sample.offset;
+          windowBytes = bytes;
+          return viewSample(sample);
+        });
+      } catch (error) {
+        return Promise.reject(error);
       }
-      ensureActive();
-      const local = sample.offset - windowStart;
-      check(local >= 0 && local + sample.size <= windowBytes.byteLength);
-      return new Uint8Array(windowBytes.buffer, windowBytes.byteOffset + local, sample.size);
     };
     return {samples: track.samples, config: track.config, readSample, close};
   };
@@ -1471,7 +1482,7 @@
         window[STATE_KEY]?.installToken !== installToken || videoConfig.streamUrl) return;
     const token = ++generation;
     const frames = [];
-    let decoder, raf, index = 0, base = null, origin = 0, lastStamp = null, flushing = false;
+    let decoder, raf, index = 0, base = null, origin = 0, lastStamp = null;
     let pumping = false, samples = null, stream = null, readController = null;
     const current = () => generation === token && window[STATE_KEY]?.installToken === installToken;
     const surface = createRecoverySurface(readyFrame);
@@ -1524,32 +1535,39 @@
         frames.push(frame);
       }});
       decoder.configure(config);
-      const pump = async () => {
-        if (pumping || !current() || failed || !samples || !stream || fileIdle()) return;
-        pumping = true;
-        try {
-          while (samples && stream && index < samples.length &&
-              frames.length + decoder.decodeQueueSize < 6) {
-            if (!current() || failed || fileIdle()) return;
-            const sample = samples[index];
-            const bytes = await stream.readSample(index);
-            if (!current() || failed || fileIdle()) return;
-            decoder.decode(new EncodedVideoChunk({
-              type: sample.type, timestamp: sample.timestamp, data: bytes,
-            }));
-            index++;
+      // Do not schedule a microtask on every display refresh. Only a new
+      // compressed window and the end-of-loop flush have to wait.
+      const feed = (sample, data) => {
+        decoder.decode(new EncodedVideoChunk({
+          type: sample.type, timestamp: sample.timestamp, data,
+        }));
+        index++;
+      };
+      const pump = () => {
+        if (pumping) return;
+        while (index < samples.length && frames.length + decoder.decodeQueueSize < 6) {
+          const sample = samples[index];
+          const bytes = stream.readSample(index);
+          if (ArrayBuffer.isView(bytes)) {
+            feed(sample, bytes);
+            continue;
           }
-          if (samples && index === samples.length && !flushing && !fileIdle()) {
-            flushing = true;
-            await decoder.flush();
+          pumping = true;
+          bytes.then(data => {
+            pumping = false;
+            if (!current() || failed || fileIdle()) return;
+            feed(sample, data);
+            pump();
+          }).catch(fail);
+          return;
+        }
+        if (index === samples.length) {
+          pumping = true;
+          decoder.flush().then(() => {
             if (!current() || failed) return;
             index = 0;
-            flushing = false;
-          }
-        } catch {
-          if (current() && !failed) fail();
-        } finally {
-          pumping = false;
+            pumping = false;
+          }, fail);
         }
       };
       const attach = (output) => {
@@ -1567,13 +1585,14 @@
         raf = null;
         if (!current() || failed) return;
         if (fileIdle()) { base = null; return; }
-        void pump();
         try {
           if (frames.length && (base === null || frames[0].timestamp <= origin && lastStamp !== null && lastStamp > frames[0].timestamp)) {
             base = now;
             origin = frames[0].timestamp;
           }
-          if (frames.length && frames[0].timestamp - origin <= (now - base) * 1000 * videoConfig.playbackRate) {
+          // rAF timestamps and MP4 timestamps round at different precision.
+          // A sub-millisecond boundary miss should not cost a whole refresh.
+          if (frames.length && frames[0].timestamp - origin <= (now - base + 0.5) * 1000 * videoConfig.playbackRate) {
             // When a display refresh takes longer than a frame, catch up to
             // media time instead of permanently slowing the wallpaper.
             while (frames.length > 1 && frames[1].timestamp > frames[0].timestamp &&
@@ -1595,6 +1614,8 @@
               try { sessionStorage.setItem(recoveryKey, String(Date.now())); } catch {}
             }
           }
+          // Submit the due frame before filling the decoder queue.
+          pump();
           if (current() && !failed) raf = requestAnimationFrame(tick);
         } catch { fail(); }
       };

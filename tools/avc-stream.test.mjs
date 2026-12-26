@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {createHook} from "node:async_hooks";
 import {readFile} from "node:fs/promises";
 import vm from "node:vm";
 
@@ -66,7 +67,7 @@ function makeMoov({sampleSizes, offsets, keyframes = [1], timescale = 30000, del
     box("minf", stbl))));
 }
 
-function buildFixture({sampleSizes = [4, 4], keyframes = [1], moovFirst = false} = {}) {
+function buildFixture({sampleSizes = [4, 4], keyframes = [1], moovFirst = false, delta = 1000} = {}) {
   const payload = Buffer.concat(sampleSizes.map((size, index) => Buffer.alloc(size, index + 1)));
   const mdat = box("mdat", payload);
   let moov, offsets;
@@ -78,7 +79,7 @@ function buildFixture({sampleSizes = [4, 4], keyframes = [1], moovFirst = false}
       cursor += size;
       return offset;
     });
-    moov = makeMoov({sampleSizes, offsets, keyframes});
+    moov = makeMoov({sampleSizes, offsets, keyframes, delta});
     assert.equal(moov.length, probe.length);
   } else {
     let cursor = 8;
@@ -87,7 +88,7 @@ function buildFixture({sampleSizes = [4, 4], keyframes = [1], moovFirst = false}
       cursor += size;
       return offset;
     });
-    moov = makeMoov({sampleSizes, offsets, keyframes});
+    moov = makeMoov({sampleSizes, offsets, keyframes, delta});
   }
   const bytes = moovFirst ? Buffer.concat([moov, mdat]) : Buffer.concat([mdat, moov]);
   const moovBoxStart = moovFirst ? 0 : mdat.length;
@@ -229,6 +230,34 @@ test("sample windows stay bounded for large samples and cache adjacent reads", a
   assert.equal(windows[0].length, 450);
   assert.ok(windows[0].length <= 512);
   stream.close();
+});
+
+test("openAvcStream returns cached samples synchronously without changing error rejection", async () => {
+  const fixture = buildFixture({sampleSizes: [16, 16, 16], keyframes: [1]});
+  const source = bufferSource(fixture.bytes);
+  const stream = await api.openAvcStream(source, {
+    sampleWindowBytes: 32,
+    maxSampleBytes: 64,
+  });
+
+  const first = stream.readSample(0);
+  assert.equal(typeof first?.then, "function", "a cache miss returns a Promise");
+  assert.deepEqual([...await first], [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+  const second = stream.readSample(1);
+  assert.equal(typeof second?.then, "undefined", "a cached sample is returned synchronously");
+  assert.ok(ArrayBuffer.isView(second));
+  assert.deepEqual([...second], Array(16).fill(2));
+  const third = stream.readSample(2);
+  assert.equal(typeof third?.then, "function", "a sample beyond the window reads asynchronously");
+  assert.deepEqual([...await third], Array(16).fill(3));
+
+  const invalid = stream.readSample(3);
+  assert.equal(typeof invalid?.then, "function");
+  await assert.rejects(() => invalid, /Unsupported AVC layout/);
+  stream.close();
+  const closed = stream.readSample(0);
+  assert.equal(typeof closed?.then, "function");
+  await assert.rejects(() => closed, error => error?.name === "AbortError");
 });
 
 test("openAvcStream enforces moov, sample and top-level bounds before payload reads", async () => {
@@ -381,10 +410,11 @@ const recoveryEnd = source.indexOf("const fileIdle = () =>", recoveryStart);
 assert.ok(recoveryStart >= 0 && recoveryEnd > recoveryStart, "renderer recovery markers must exist");
 const recoverySource = source.slice(recoveryStart, recoveryEnd).trimEnd();
 
-function createRecoveryHarness({bytes, rangeSource: inputSource, supported = true}) {
+function createRecoveryHarness({bytes, rangeSource: inputSource, supported = true, flushHook = null}) {
   const decoded = [];
   let configured = null;
   let decoderClosed = false;
+  let flushCalls = 0;
   let nextRaf = 0;
   const rafs = new Map();
   const scheduler = {
@@ -459,7 +489,10 @@ function createRecoveryHarness({bytes, rangeSource: inputSource, supported = tru
         close() { dom.closed++; },
       });
     }
-    flush() { return Promise.resolve(); }
+    flush() {
+      flushCalls += 1;
+      return flushHook ? flushHook() : Promise.resolve();
+    }
     close() {
       this.state = "closed";
       decoderClosed = true;
@@ -496,13 +529,16 @@ function createRecoveryHarness({bytes, rangeSource: inputSource, supported = tru
   const recovered = vm.runInNewContext(script, sandbox);
   return {
     media, dom,
+    idle(value) { scheduler.idle = value; },
     source: inputSource,
     decoded,
+    get flushCalls() { return flushCalls; },
     get configured() { return configured; },
     get decoderClosed() { return decoderClosed; },
     snapshot: recovered.snapshot,
     invalidate: recovered.invalidate,
     recoverVideo: () => recovered.recoverVideo(media),
+    frame: now => { for (const callback of scheduler.take()) callback(now); },
     async step(now = 0) {
       for (const callback of scheduler.take()) callback(now);
       await new Promise(resolve => setImmediate(resolve));
@@ -631,6 +667,60 @@ test("decoded frames reach canvas, pause without chasing the old clock, and clos
   assert.equal(harness.pendingFrames(), 0);
 });
 
+function countPromises(run) {
+  let count = 0;
+  const hook = createHook({
+    init(_id, type) { if (type === "PROMISE") count += 1; },
+  }).enable();
+  try { run(); } finally { hook.disable(); }
+  return count;
+}
+
+test("recoverVideo feeds cached samples synchronously and avoids idle pump promises", async () => {
+  const fixture = buildFixture({sampleSizes: Array(8).fill(8), keyframes: [1], delta: 30000});
+  let releaseFlush;
+  const flushGate = new Promise(resolve => { releaseFlush = resolve; });
+  const harness = createRecoveryHarness({
+    bytes: fixture.bytes,
+    rangeSource: bufferSource(fixture.bytes),
+    flushHook: () => flushGate,
+  });
+
+  await harness.recoverVideo();
+  harness.frame(0);
+  await harness.settle();
+  assert.equal(harness.decoded.length, 6, "the first window miss drains cached samples in one resume");
+
+  assert.equal(countPromises(() => harness.frame(1)), 0, "initial playback does not create a pump Promise");
+  assert.equal(harness.decoded.length, 7, "the due frame is immediately replaced from cache");
+  assert.equal(countPromises(() => harness.frame(2)), 0);
+  assert.equal(harness.decoded.length, 7);
+  const fullBufferCount = harness.decoded.length;
+  assert.equal(countPromises(() => harness.frame(3)), 0, "a full frame buffer does not start pump work");
+  assert.equal(harness.decoded.length, fullBufferCount);
+
+  const flushTickPromises = countPromises(() => harness.frame(1001));
+  assert.equal(harness.decoded.length, 8);
+  assert.equal(harness.flushCalls, 1);
+  assert.ok(flushTickPromises <= 1, "starting flush creates at most its own flush chain");
+  assert.equal(countPromises(() => harness.frame(1003)), 0, "waiting on flush does not create pump Promises");
+  assert.equal(countPromises(() => harness.frame(1004)), 0, "flush wait remains idle across rAF ticks");
+  assert.equal(harness.flushCalls, 1);
+
+  releaseFlush();
+  await harness.settle();
+  harness.frame(8001);
+  assert.equal(countPromises(() => harness.frame(8002)), 0, "a loop restart drains cached samples synchronously");
+  assert.equal(harness.decoded.length, 15);
+  assert.equal(harness.decoded.length - harness.dom.closed, 6, "refill stops at the six-frame limit");
+  assert.deepEqual(harness.decoded.map(chunk => chunk.timestamp), [
+    0, 1000000, 2000000, 3000000, 4000000, 5000000, 6000000, 7000000,
+    0, 1000000, 2000000, 3000000, 4000000, 5000000, 6000000,
+  ]);
+  assert.equal(harness.snapshot().failed, false);
+  harness.invalidate();
+});
+
 test("committing a Blob frees transfer buffers without changing playback bytes", async () => {
   const start = source.indexOf("const commitMedia =");
   const end = source.indexOf("\n  };", start);
@@ -655,4 +745,67 @@ test("committing a Blob frees transfer buffers without changing playback bytes",
       assert.ok(chunks.every(chunk => chunk.byteLength === 0));
     }
   }
+});
+
+test("a pending read pauses cleanly and resumes from the same sample", async () => {
+  const fixture = buildFixture();
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const rangeSource = bufferSource(fixture.bytes, {
+    before: range => inMdatPayload(fixture, range) ? gate : undefined,
+  });
+  const h = createRecoveryHarness({bytes:fixture.bytes, rangeSource});
+  await h.recoverVideo();
+  h.frame(0);
+  h.idle(true);
+  h.snapshot().backup.pause();
+  release();
+  await h.settle();
+  assert.equal(h.decoded.length, 0);
+  assert.equal(h.pendingFrames(), 0);
+  h.idle(false);
+  h.snapshot().backup.resume();
+  await h.step(1000);
+  assert.deepEqual(h.decoded.map(x => x.timestamp), [0,33333]);
+  assert.equal(rangeSource.reads.filter(r => inMdatPayload(fixture,r)).length, 1);
+  h.invalidate();
+});
+
+for (const stale of [false,true]) {
+  test("flush rejection affects only the current recovery, stale=" + stale, async () => {
+    const fixture = buildFixture();
+    let rejectFlush;
+    const h = createRecoveryHarness({
+      bytes:fixture.bytes, rangeSource:bufferSource(fixture.bytes),
+      flushHook:() => new Promise((_,reject) => { rejectFlush = reject; }),
+    });
+    await h.recoverVideo();
+    await h.step(0);
+    assert.equal(h.flushCalls, 1);
+    if (stale) h.invalidate();
+    rejectFlush(new Error("flush failure"));
+    await h.settle();
+    assert.equal(h.snapshot().failed, !stale);
+    assert.equal(h.snapshot().removed, stale ? 0 : 1);
+    assert.equal(h.decoderClosed, true);
+    assert.equal(h.dom.closed, h.decoded.length);
+    assert.equal(h.pendingFrames(), 0);
+  });
+}
+
+test("a rounded 30 fps deadline stays on the intended refresh without advancing a full millisecond", async () => {
+  const fixture = buildFixture({sampleSizes:[8,8,8,8]});
+  const h = createRecoveryHarness({bytes:fixture.bytes, rangeSource:bufferSource(fixture.bytes)});
+  await h.recoverVideo();
+  await h.step(0);
+  h.frame(16.7);
+  h.frame(49);
+  assert.equal(h.dom.draws, 1);
+  h.frame(50);
+  assert.equal(h.dom.draws, 2);
+  h.frame(66.7);
+  assert.equal(h.dom.draws, 2);
+  h.frame(83.3);
+  assert.equal(h.dom.draws, 3);
+  h.invalidate();
 });
