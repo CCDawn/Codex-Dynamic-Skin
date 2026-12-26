@@ -170,8 +170,148 @@
     analysisMs: null,
   };
 
-  const previous = window[STATE_KEY];
+  let previous = window[STATE_KEY];
+  // Retain only the old artwork, never the conversation or its DOM.
+  const snapshot = (previous) => {
+    if (!document.body || !previous || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return null;
+    try {
+      const video = document.getElementById(MEDIA_ID);
+      const source = video || previous.decodedArt;
+      if (!source) return null;
+      const width = source.videoWidth || source.naturalWidth || source.width;
+      const height = source.videoHeight || source.naturalHeight || source.height;
+      if (!width || !height || width * height > 16777216) return null;
+      // Only a detached, known-still theme image can be retained safely.
+      // Freeze videos before cleanup so no decoder overlaps the next one.
+      const keepImage = !video && source.tagName === "IMG" && source.complete &&
+        !source.isConnected && previous.stillArtUrls?.has(source.src);
+      const layer = keepImage ? source : document.createElement("canvas");
+      if (!layer.animate) return null;
+      if (!keepImage) {
+        layer.width = width;
+        layer.height = height;
+        layer.getContext("2d").drawImage(source,0,0);
+      }
+      const style = getComputedStyle(video || document.body);
+      layer.setAttribute("aria-hidden","true");
+      Object.assign(layer.style,{position:"fixed",inset:"0",width:"100vw",height:"100vh",
+        zIndex:"-1",pointerEvents:"none",objectFit:video ? style.objectFit : style.backgroundSize === "contain" ? "contain" : "cover",
+        objectPosition:video ? style.objectPosition : style.backgroundPosition,
+        objectViewBox:style.objectViewBox, opacity:String(previous.config?.wallpaperReveal ?? 1)});
+      if (keepImage) layer.draggable = false;
+      if (layer.parentElement !== document.body) document.body.appendChild(layer);
+      return layer;
+    } catch { return null; }
+  };
+  let outgoing = null;
+  let fadeTimer;
+  const releaseOutgoing = (layer) => {
+    if (!layer || layer.released) return;
+    layer.released = true;
+    layer.remove();
+    if (layer.tagName === "IMG") {
+      layer.removeAttribute("src");
+    } else {
+      layer.width = 0;
+      layer.height = 0;
+    }
+    const animation = layer.fadeAnimation;
+    layer.fadeAnimation = null;
+    try { animation?.cancel?.(); } catch {}
+  };
+  const removeOutgoing = (layer = outgoing) => {
+    if (!layer) return;
+    if (layer === outgoing) {
+      clearTimeout(fadeTimer);
+      fadeTimer = null;
+      outgoing = null;
+    }
+    releaseOutgoing(layer);
+  };
+  const armOutgoing = (layer) => {
+    clearTimeout(fadeTimer);
+    outgoing = layer;
+    fadeTimer = layer ? setTimeout(() => removeOutgoing(layer), 8000) : null;
+  };
+  armOutgoing(snapshot(previous));
+  const fade = () => {
+    if (!outgoing || outgoing.fading) return;
+    const layer = outgoing;
+    layer.fading = true;
+    // Keep the outgoing frame above the new media at the same negative z-index.
+    document.body.appendChild(layer);
+    const animation = layer.animate([{opacity:layer.style.opacity},{opacity:0}],{duration:320,easing:"ease-out",fill:"forwards"});
+    layer.fadeAnimation = animation;
+    animation.finished.then(() => removeOutgoing(layer), () => removeOutgoing(layer));
+  };
+
+  // Sample small regions once for stills and three times during video startup.
+  // Freeze the result to avoid pumping brightness when a scene changes.
+  let glass = null, sampleTimer, sampleGeneration = 0;
+  const readyFrame = (source) => {
+    if (window[STATE_KEY]?.installToken !== installToken) return;
+    fade();
+    if (glass || !source || videoConfig.wallpaperReveal <= 0) return;
+    clearTimeout(sampleTimer);
+    const generation = ++sampleGeneration;
+    const stale = () => generation !== sampleGeneration ||
+      window[STATE_KEY]?.installToken !== installToken || glass || fileIdle();
+    const samples = [];
+    let ctx;
+    const read = async () => {
+      if (stale()) return;
+      try {
+        if (!ctx) {
+          const tile = document.createElement("canvas");
+          tile.width = 24;
+          tile.height = 16;
+          ctx = tile.getContext("2d",{willReadFrequently:true});
+        }
+        // Resize only the palette sample before CPU readback. Drawing a
+        // hardware video directly can cache a full-size RGBA conversion.
+        let bitmap;
+        if (source.tagName === "VIDEO" && typeof window.createImageBitmap === "function") {
+          try {
+            bitmap = await window.createImageBitmap(source, {resizeWidth:24, resizeHeight:16});
+          } catch { /* Older clients can still sample the video directly. */ }
+        }
+        try {
+          if (stale()) return;
+          ctx.drawImage(bitmap || source,0,0,24,16);
+        } finally {
+          bitmap?.close();
+        }
+        const pixels = ctx.getImageData(0,0,24,16).data;
+        const region = (x,y,w,h) => {
+          const sum = [0,0,0];
+          let n = 0;
+          for (let j=y;j<y+h;j++) for (let i=x;i<x+w;i++) {
+            const offset = 4*(j*24+i);
+            if (pixels[offset+3]<128) continue;
+            n++;
+            for (let c=0;c<3;c++) sum[c]+=pixels[offset+c];
+          }
+          return n ? sum.map(v=>v/n) : null;
+        };
+        const pair = [region(0,0,5,16),region(7,11,15,5)];
+        if (!pair.every(Boolean)) return;
+        samples.push(pair);
+        if (videoConfig.mediaType === "video" && samples.length < 3) {
+          sampleTimer = setTimeout(read, 780);
+          return;
+        }
+        glass = pair.map((rgb,i)=>rgb.map((_,c)=>samples.reduce((s,v)=>s+v[i][c],0)/samples.length));
+        applyTheme(document.documentElement,resolvedShell());
+      } catch { /* Cross-origin streams retain the theme palette. */ }
+    };
+    read();
+  };
+  const glassColor = (rgb, light) => {
+    const tint = rgb.map(channel=>Math.round((light ? 252 : 25)*0.89+channel*0.11));
+    return "#" + tint.map(c=>c.toString(16).padStart(2,"0")).join("");
+  };
   if (typeof previous?.cleanup === "function") previous.cleanup();
+  previous = null;
   window[DISABLED_KEY] = false;
 
   // Page-level revival heartbeat. Every install-scoped driver — the 30s
@@ -218,6 +358,7 @@
         }
         try {
           target.ensure({ root: true });
+          target.playbackStatus?.();
         } catch {}
       },
     };
@@ -231,7 +372,8 @@
   const existingStyleRegistry = window[STYLE_REGISTRY_KEY];
   const styleRegistry = existingStyleRegistry instanceof Set ? existingStyleRegistry : new Set();
   window[STYLE_REGISTRY_KEY] = styleRegistry;
-  const artUrl = (() => {
+  const stillArtUrls = new Set();
+  const makeArtUrl = artDataUrl => {
     if (!artDataUrl) return null;
     const comma = artDataUrl.indexOf(",");
     if (comma < 0) return null;
@@ -239,8 +381,35 @@
     const binary = atob(artDataUrl.slice(comma + 1));
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-    return URL.createObjectURL(new Blob([bytes], { type: mime }));
-  })();
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    // A marker in unrelated bytes may conservatively select a snapshot.
+    if (mime === "image/jpeg" || (mime === "image/png" && !binary.includes("acTL")) ||
+        (mime === "image/webp" && !binary.includes("ANIM"))) stillArtUrls.add(url);
+    return url;
+  };
+  const artUrl = makeArtUrl(artDataUrl);
+  const darkUrl = THEME.darkCompanion ? makeArtUrl(THEME.darkCompanion) : null;
+  let loadedArt = artUrl;
+  let requestedArt = null;
+  const switchArt = shell => {
+    const desired = darkUrl && shell === "dark" ? darkUrl : artUrl;
+    if (!darkUrl || desired === requestedArt) return;
+    requestedArt = desired;
+    if (desired === loadedArt) return;
+    const img = new window.Image();
+    img.onload = () => {
+      const state = window[STATE_KEY];
+      if (state?.installToken !== installToken || requestedArt !== desired) return;
+      removeOutgoing();
+      armOutgoing(snapshot(state));
+      loadedArt = desired;
+      state.decodedArt = img;
+      glass = null;
+      setStyleProperty(document.documentElement,"--dream-skin-art",'url("' + desired + '")');
+      readyFrame(img);
+    };
+    img.src = desired;
+  };
 
   const rawMedia = THEME.media && typeof THEME.media === "object" ? THEME.media : {};
   const numberIn = (value, min, max, fallback) => {
@@ -523,9 +692,22 @@
     } else root.removeAttribute("data-dream-upload-alpha");
     // Wallpaper-only stops here: transparency knobs stay live, but the shell
     // keeps its official palette, fonts, shapes and layout untouched.
+    if (glass) {
+      const light = shell === "light";
+      for (const [index,name] of ["side","composer"].entries()) {
+        setStyleProperty(root,"--dream-tint-"+name,glassColor(glass[index], light));
+      }
+      setAttribute(root,"data-dream-glass","ready");
+    }
     if (UI_MODE === "wallpaper-only") return;
 
-    const adaptive = makeAdaptivePalette(artAnalysis?.accentRgb, shell);
+    const videoTint = glass && videoConfig.mediaType === "video"
+      ? {r:glass[1][0],g:glass[1][1],b:glass[1][2]} : null;
+    const adaptive = makeAdaptivePalette(videoTint || artAnalysis?.accentRgb, shell);
+    if (glass) {
+      adaptive.panel = glassColor(glass[0],shell === "light");
+      adaptive.panelAlt = glassColor(glass[1],shell === "light");
+    }
     const legacyLight = (THEME.appearance === undefined || THEME.appearance === "auto"
       || THEME.appearance === "none")
       && THEME.colorMode !== "explicit" && shell === "light";
@@ -693,6 +875,10 @@
     image.onerror = () => finish(null);
     image.onload = () => {
       try {
+        if (window[STATE_KEY]?.installToken === installToken && videoConfig.mediaType === "image" && loadedArt === artUrl) {
+          window[STATE_KEY].decodedArt = image;
+          readyFrame(image);
+        }
         const ratio = image.naturalWidth / image.naturalHeight;
         if (!Number.isFinite(ratio) || ratio <= 0) throw new Error("Invalid image dimensions");
         const maxDimension = 96;
@@ -871,12 +1057,13 @@
     // The CSS gate: "full" opts into every reskin rule, "wallpaper-only"
     // (default) keeps only the wallpaper layers and surface transparency.
     setAttribute(root, "data-dream-ui", UI_MODE);
-    setAttribute(root, "data-dream-performance", performanceMode);
+    setAttribute(root, "data-dream-performance", battery ? "saver" : performanceMode);
     // Video themes paint through #codex-dream-skin-media instead of the CSS art
     // layer; "none" keeps the upstream veil gradients translucent over it.
     // Poster transport swaps in one captured frame as static art once the
     // video element has been reclaimed.
-    const effectiveArtUrl = posterArtUrl || artUrl;
+    switchArt(shell);
+    const effectiveArtUrl = posterArtUrl || loadedArt;
     setStyleProperty(root, "--dream-skin-art", effectiveArtUrl ? `url("${effectiveArtUrl}")` : "none");
     // Apply the persisted wallpaper reveal on initial mount too, not only when
     // setWallpaperReveal() is called live, so saved media.opacity < 1 survives
@@ -1003,7 +1190,506 @@
     if (releaseTimer !== null) clearTimeout(releaseTimer);
     releaseTimer = null;
   };
-  const fileIdle = () => document.hidden || videoConfig.wallpaperReveal <= 0;
+  // Last resort for a failed native MP4 decoder. Accept only bounded, flat
+  // AVC tracks. Keep native decoding for all healthy videos and MSE scenes.
+  // The synchronous form remains a pure parser; metadata lets the bounded
+  // reader parse a moov slice while retaining original file sample offsets.
+  const readAvcTrack = (buffer, metadata = null) => {
+    const view = new DataView(buffer);
+    const check = ok => { if (!ok) throw new Error("Unsupported AVC layout"); };
+    const base = metadata ? metadata.base : 0;
+    check(Number.isSafeInteger(base) && base >= 0);
+    const u32 = offset => {
+      const local = offset - base;
+      check(local >= 0 && local + 4 <= buffer.byteLength);
+      return view.getUint32(local);
+    };
+    const typeAt = offset => String.fromCharCode(
+      ...new Uint8Array(buffer, offset - base, 4));
+    let budget = 50000;
+    function boxes({start, end}, type, skip = 0) {
+      const result = [];
+      for (let i = start + skip; i + 8 <= end;) {
+        const size = u32(i);
+        check(--budget > 0 && size >= 8 && i + size <= end);
+        if (typeAt(i + 4) === type)
+          result.push({start: i + 8, end: i + size});
+        i += size;
+      }
+      return result;
+    }
+    const one = (...args) => {
+      const matches = boxes(...args);
+      check(matches.length === 1);
+      return matches[0];
+    };
+    let moov, data;
+    if (metadata) {
+      check(metadata.moov && metadata.mdat &&
+        Number.isSafeInteger(metadata.moov.start) &&
+        Number.isSafeInteger(metadata.moov.end) &&
+        metadata.moov.start === base &&
+        metadata.moov.end - metadata.moov.start === buffer.byteLength);
+      check(Number.isSafeInteger(metadata.mdat.start) &&
+        Number.isSafeInteger(metadata.mdat.end) &&
+        metadata.mdat.start >= 0 && metadata.mdat.end >= metadata.mdat.start);
+      ({moov, mdat: data} = metadata);
+    } else {
+      const file = {start: 0, end: buffer.byteLength};
+      data = one(file, "mdat");
+      moov = one(file, "moov");
+    }
+    const tracks = boxes(moov, "trak");
+    const mdia = tracks.map(t => one(t, "mdia")).find(m => u32(one(m, "hdlr").start + 8) === 0x76696465);
+    check(mdia);
+    const header = one(mdia, "mdhd");
+    const version = view.getUint8(header.start - base);
+    const scaleOffset = header.start + (version === 1 ? 20 : 12);
+    check(version <= 1 && scaleOffset + 4 <= header.end);
+    const scale = u32(scaleOffset);
+    const table = one(one(mdia, "minf"), "stbl");
+    const avc = one(one(one(table, "stsd"), "avc1", 8), "avcC", 78);
+    check(scale && avc.end - avc.start >= 7 && avc.end - avc.start < 65536);
+    const description = new Uint8Array(buffer, avc.start - base, avc.end - avc.start);
+    const codec = "avc1." + [...description.slice(1, 4)].map(x => x.toString(16).padStart(2, "0")).join("");
+    const sizes = one(table, "stsz");
+    check(sizes.start + 12 <= sizes.end);
+    const count = u32(sizes.start + 8);
+    check(count && count <= 216000 && !u32(sizes.start + 4) && sizes.start + 12 + count * 4 === sizes.end);
+    const rows = (name, stride) => {
+      const box = one(table, name);
+      check(box.start + 8 <= box.end);
+      const n = u32(box.start + 4);
+      check(n && n <= count && box.start + 8 + n * stride === box.end);
+      return Array.from({length:n}, (_,i) => box.start + 8 + i * stride);
+    };
+    const chunks = rows("stco", 4);
+    const groups = rows("stsc", 12);
+    check(u32(groups[0]) === 1 && groups.every((pos, i) =>
+      u32(pos) <= chunks.length && (!i || u32(pos) > u32(groups[i - 1]))));
+    const sync = boxes(table, "stss").length ? rows("stss", 4).map(u32) : null;
+    if (sync) check(sync.every((n,i) => n > 0 && n <= count && (!i || n > sync[i - 1])));
+    const keys = sync && new Set(sync);
+    const timing = (name) => {
+      const values = [];
+      for (const pos of rows(name, 8)) {
+        const repeat = u32(pos);
+        check(repeat && repeat + values.length <= count);
+        for (let j = 0; j < repeat; ++j) values.push(u32(pos + 4));
+      }
+      check(values.length === count);
+      return values;
+    };
+    const durations = timing("stts");
+    const composition = boxes(table, "ctts")[0];
+    const offsets = composition ? timing("ctts") : null;
+    const compositionVersion = composition ? view.getUint8(composition.start - base) : 0;
+    check(compositionVersion <= 1);
+    const signed = compositionVersion === 1;
+    const samples = [];
+    let group = 0, ticks = 0;
+    chunks.forEach((pos, index) => {
+      if (group + 1 < groups.length && u32(groups[group + 1]) === index + 1) group++;
+      const n = u32(groups[group] + 4);
+      check(n && samples.length + n <= count && u32(groups[group] + 8) === 1);
+      let offset = u32(pos);
+      for (let j = 0; j < n; ++j) {
+        const i = samples.length;
+        const size = u32(sizes.start + 12 + i * 4);
+        check(size && offset >= data.start && offset + size <= data.end && durations[i]);
+        const pts = ticks + (signed ? offsets[i] | 0 : offsets?.[i] || 0);
+        samples.push({offset, size, timestamp: Math.round(pts * 1e6 / scale),
+          type: !keys || keys.has(i + 1) ? "key" : "delta"});
+        offset += size;
+        ticks += durations[i];
+      }
+    });
+    check(samples.length === count && samples[0].type === "key" && ticks / scale <= 7200);
+    return {samples, config:{codec, description, hardwareAcceleration:"prefer-software"}};
+  };
+
+  const AVC_MAX_MOOV_BYTES = 16 * 1024 * 1024;
+  const AVC_SAMPLE_WINDOW_BYTES = 1024 * 1024;
+  const AVC_MAX_SAMPLE_BYTES = 8 * 1024 * 1024;
+
+  // Read a Blob-like range source without materialising the full video.
+  // Only top-level headers and one bounded moov slice are loaded up front;
+  // compressed samples are fetched in bounded windows as decoding advances.
+  const openAvcStream = async (source, {
+    isCurrent = () => true,
+    signal = null,
+    maxMoovBytes = AVC_MAX_MOOV_BYTES,
+    sampleWindowBytes = AVC_SAMPLE_WINDOW_BYTES,
+    maxSampleBytes = AVC_MAX_SAMPLE_BYTES,
+  } = {}) => {
+    const check = ok => { if (!ok) throw new Error("Unsupported AVC layout"); };
+    const cancelled = () => {
+      const error = new Error("AVC read cancelled");
+      error.name = "AbortError";
+      return error;
+    };
+    let closed = false;
+    const ensureActive = () => {
+      if (closed || signal?.aborted || !isCurrent()) throw cancelled();
+    };
+    const size = source?.size;
+    check(Number.isSafeInteger(size) && size >= 8);
+    check(Number.isSafeInteger(maxMoovBytes) && maxMoovBytes >= 8);
+    check(Number.isSafeInteger(maxSampleBytes) && maxSampleBytes > 0);
+    check(Number.isSafeInteger(sampleWindowBytes) && sampleWindowBytes > 0 &&
+      sampleWindowBytes <= maxSampleBytes);
+    check(typeof source?.slice === "function");
+    const readRange = async (start, length, limit) => {
+      ensureActive();
+      check(Number.isSafeInteger(start) && Number.isSafeInteger(length) &&
+        start >= 0 && length > 0 && length <= limit && start + length <= size);
+      const part = source.slice(start, start + length);
+      check(part && typeof part.arrayBuffer === "function");
+      const buffer = await part.arrayBuffer();
+      ensureActive();
+      check(buffer && buffer.byteLength === length);
+      return new Uint8Array(buffer);
+    };
+    let offset = 0, budget = 50000;
+    let moov = null, mdat = null;
+    while (offset + 8 <= size) {
+      const header = await readRange(offset, 8, 8);
+      const boxSize = new DataView(header.buffer, header.byteOffset, 8).getUint32(0);
+      check(--budget > 0 && boxSize >= 8 && offset + boxSize <= size);
+      const type = String.fromCharCode(header[4], header[5], header[6], header[7]);
+      if (type === "moov") {
+        check(!moov);
+        moov = {start: offset + 8, end: offset + boxSize};
+        check(moov.end - moov.start <= maxMoovBytes);
+      } else if (type === "mdat") {
+        check(!mdat);
+        mdat = {start: offset + 8, end: offset + boxSize};
+      }
+      offset += boxSize;
+    }
+    check(moov && mdat);
+    const moovBytes = await readRange(moov.start, moov.end - moov.start, maxMoovBytes);
+    const track = readAvcTrack(moovBytes.buffer, {base: moov.start, moov, mdat});
+    // Copy only the avcC description so the moov range can be released.
+    track.config.description = track.config.description.slice();
+    check(track.samples.every(sample => sample.size <= maxSampleBytes));
+    let windowStart = -1, windowBytes = null;
+    const close = () => {
+      closed = true;
+      windowStart = -1;
+      windowBytes = null;
+    };
+    const viewSample = sample => {
+      const local = sample.offset - windowStart;
+      check(windowBytes && local >= 0 && local + sample.size <= windowBytes.byteLength);
+      return new Uint8Array(windowBytes.buffer, windowBytes.byteOffset + local, sample.size);
+    };
+    // Cached samples return synchronously so the pump can drain a window in
+    // one rAF turn; misses and rejected validation remain Promise-compatible.
+    const readSample = index => {
+      try {
+        ensureActive();
+        check(Number.isInteger(index) && index >= 0 && index < track.samples.length);
+        const sample = track.samples[index];
+        check(Number.isSafeInteger(sample.offset) && Number.isSafeInteger(sample.size) &&
+          sample.offset >= mdat.start && sample.offset + sample.size <= mdat.end &&
+          sample.size > 0 && sample.size <= maxSampleBytes);
+        if (windowBytes && sample.offset >= windowStart &&
+            sample.offset + sample.size <= windowStart + windowBytes.byteLength) {
+          return viewSample(sample);
+        }
+        const targetBytes = sample.size > sampleWindowBytes
+          ? sample.size + sampleWindowBytes : sampleWindowBytes;
+        const length = Math.min(mdat.end - sample.offset, maxSampleBytes, targetBytes);
+        return readRange(sample.offset, length, maxSampleBytes).then(bytes => {
+          ensureActive();
+          windowStart = sample.offset;
+          windowBytes = bytes;
+          return viewSample(sample);
+        });
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    };
+    return {samples: track.samples, config: track.config, readSample, close};
+  };
+
+  let backup = null, sourceBlob = null, failed = false, generation = 0;
+  let covered = false, battery = false;
+  const recoveryKey = "dream-avc-" + THEME.artKey;
+  const disposeBackup = () => {
+    generation++;
+    backup?.close();
+    backup = null;
+    failed = false;
+  };
+  // Keep YUV frames on the video compositor when available. A 2D canvas
+  // remains the fallback if a client lacks the API or rejects the stream.
+  const createRecoverySurface = (onReady) => {
+    let track, writer, video, context;
+    let lastCheck = 0, lastProgress = 0, stopped = false;
+    let presented = 0, dropped = 0, firstFrame = null;
+    const releaseFirst = () => {
+      firstFrame?.close();
+      firstFrame = null;
+    };
+    // A successful writer.write() only means that the stream accepted a
+    // frame. Installation and health must observe the compositor instead.
+    const sample = () => {
+      if (video) {
+        const q = video.getVideoPlaybackQuality?.();
+        if (q) {
+          const count = q.totalVideoFrames - q.droppedVideoFrames;
+          if (count > presented) {
+            lastProgress = performance.now();
+            presented = count;
+            releaseFirst();
+          }
+          dropped = Math.max(dropped, q.droppedVideoFrames);
+        }
+      }
+      return {frames:presented, drops:dropped};
+    };
+    const stopStream = () => {
+      stopped = true;
+      if (video) {
+        sample();
+        video.onloadeddata = video.onerror = null;
+        video.srcObject = null;
+      }
+      writer?.abort().catch(() => {});
+      track?.stop();
+      video = writer = track = null;
+    };
+    const startStream = () => {
+      if (typeof MediaStreamTrackGenerator !== "function") return false;
+      try {
+        track = new MediaStreamTrackGenerator({kind:"video"});
+        writer = track.writable.getWriter();
+        video = document.createElement("video");
+        video.muted = video.playsInline = true;
+        video.setAttribute("aria-hidden","true");
+        video.onloadeddata = () => { if (!stopped) onReady(video); };
+        video.onerror = stopStream;
+        video.srcObject = new MediaStream([track]);
+        video.play().catch(stopStream);
+        lastProgress = performance.now();
+        return true;
+      } catch {
+        stopStream();
+        return false;
+      }
+    };
+    const draw = (frame, previous) => {
+      if (!stopped && (video || startStream())) {
+        try {
+          const now = performance.now();
+          if (now - lastCheck > 1000) {
+            sample();
+            // Give initial playback a shorter deadline than a mid-stream stall.
+            if (now - lastProgress > (presented ? MEDIA_STALL_MS : 2000)) stopStream();
+            lastCheck = now;
+          }
+          if (writer && writer.desiredSize > 0 && track.readyState === "live") {
+            // WritableStream can defer the first write until after the caller
+            // releases its frame. A clone shares pixel storage, not lifetime.
+            if (!firstFrame && !presented) firstFrame = frame.clone();
+            const pending = frame.clone();
+            try {
+              writer.write(pending).catch(stopStream).finally(() => pending.close());
+            } catch (error) {
+              pending.close();
+              throw error;
+            }
+            return video;
+          }
+        } catch { /* Retry on the canvas. */ }
+        stopStream();
+      }
+      if (!context) {
+        const canvas = document.createElement("canvas");
+        canvas.setAttribute("aria-hidden","true");
+        canvas.width = frame.displayWidth;
+        canvas.height = frame.displayHeight;
+        context = canvas.getContext("2d", {alpha:false,desynchronized:true});
+        if (!context) throw new Error("No video output surface");
+      }
+      const canvas = context.canvas;
+      context.drawImage(frame,0,0,canvas.width,canvas.height);
+      presented++;
+      releaseFirst();
+      if (previous !== canvas) onReady(canvas);
+      return canvas;
+    };
+    // A sparse video can spend longer on its first frame than the entire
+    // installation timeout. Poll during active ticks, even without new frames.
+    const checkStartup = (previous) => {
+      if (!firstFrame || sample().frames || (video && performance.now() - lastProgress <= 2000)) return;
+      stopStream();
+      if (firstFrame) return draw(firstFrame, previous);
+    };
+    return {
+      draw, sample, checkStartup,
+      resetClock() { if (video) lastProgress = performance.now(); },
+      close() { stopStream(); releaseFirst(); },
+    };
+  };
+
+  const recoverVideo = async (media) => {
+    if (backup || failed || !sourceBlob || media !== document.getElementById(MEDIA_ID) ||
+        window[STATE_KEY]?.installToken !== installToken || videoConfig.streamUrl) return;
+    const token = ++generation;
+    const frames = [];
+    let decoder, raf, index = 0, base = null, origin = 0, lastStamp = null;
+    let pumping = false, samples = null, stream = null, readController = null;
+    const current = () => generation === token && window[STATE_KEY]?.installToken === installToken;
+    const surface = createRecoverySurface(readyFrame);
+    const close = () => {
+      surface.close();
+      if (raf) cancelAnimationFrame(raf);
+      raf = null;
+      if (decoder && decoder.state !== "closed") decoder.close();
+      decoder = null;
+      for (const f of frames.splice(0)) f.close();
+      readController?.abort();
+      readController = null;
+      stream?.close();
+      stream = null;
+      samples = null;
+    };
+    const fail = () => {
+      if (!current() || failed) return;
+      close();
+      failed = true;
+      try { sessionStorage.removeItem(recoveryKey); } catch {}
+    };
+    let savedPreference = false;
+    const pause = () => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = null;
+      base = null;
+    };
+    backup = {close, pause, sample:surface.sample, drops:0, resume:()=>{}, element:media};
+    media.pause?.();
+    try {
+      if (typeof VideoDecoder !== "function" || videoConfig.mediaMime !== "video/mp4") return fail();
+      const source = sourceBlob;
+      if (source.size !== videoConfig.mediaSize) return fail();
+      if (typeof AbortController === "function") readController = new AbortController();
+      const nextStream = await openAvcStream(source, {
+        signal: readController?.signal ?? null,
+        isCurrent: () => current() && !failed,
+      });
+      if (!current()) return nextStream.close();
+      stream = nextStream;
+      samples = stream.samples;
+      const {config} = stream;
+      const supported = await VideoDecoder.isConfigSupported(config);
+      if (!current()) return;
+      if (!supported.supported) return fail();
+      decoder = new VideoDecoder({error:fail, output(frame) {
+        if (!current() || failed) return frame.close();
+        if (frames.length >= 24) { frame.close(); fail(); return; }
+        frames.push(frame);
+      }});
+      decoder.configure(config);
+      // Do not schedule a microtask on every display refresh. Only a new
+      // compressed window and the end-of-loop flush have to wait.
+      const feed = (sample, data) => {
+        decoder.decode(new EncodedVideoChunk({
+          type: sample.type, timestamp: sample.timestamp, data,
+        }));
+        index++;
+      };
+      const pump = () => {
+        if (pumping) return;
+        while (index < samples.length && frames.length + decoder.decodeQueueSize < 6) {
+          const sample = samples[index];
+          const bytes = stream.readSample(index);
+          if (ArrayBuffer.isView(bytes)) {
+            feed(sample, bytes);
+            continue;
+          }
+          pumping = true;
+          bytes.then(data => {
+            pumping = false;
+            if (!current() || failed || fileIdle()) return;
+            feed(sample, data);
+            pump();
+          }).catch(fail);
+          return;
+        }
+        if (index === samples.length) {
+          pumping = true;
+          decoder.flush().then(() => {
+            if (!current() || failed) return;
+            index = 0;
+            pumping = false;
+          }, fail);
+        }
+      };
+      const attach = (output) => {
+        const previous = backup.element;
+        if (!output || previous === output) return;
+        output.id = MEDIA_ID;
+        previous.replaceWith(output);
+        if (previous === media) {
+          media.removeAttribute("src");
+          media.load();
+        }
+        backup.element = output;
+      };
+      const tick = now => {
+        raf = null;
+        if (!current() || failed) return;
+        if (fileIdle()) { base = null; return; }
+        try {
+          if (frames.length && (base === null || frames[0].timestamp <= origin && lastStamp !== null && lastStamp > frames[0].timestamp)) {
+            base = now;
+            origin = frames[0].timestamp;
+          }
+          // rAF timestamps and MP4 timestamps round at different precision.
+          // A sub-millisecond boundary miss should not cost a whole refresh.
+          if (frames.length && frames[0].timestamp - origin <= (now - base + 0.5) * 1000 * videoConfig.playbackRate) {
+            // When a display refresh takes longer than a frame, catch up to
+            // media time instead of permanently slowing the wallpaper.
+            while (frames.length > 1 && frames[1].timestamp > frames[0].timestamp &&
+                frames[1].timestamp - origin + 35000 <= (now - base) * 1000 * videoConfig.playbackRate) {
+              frames.shift().close();
+              backup.drops++;
+            }
+            const frame = frames.shift();
+            lastStamp = frame.timestamp;
+            try {
+              if (frame.displayWidth * frame.displayHeight > 16777216) return fail();
+              attach(surface.draw(frame, backup.element));
+            } finally { frame.close(); }
+          }
+          if (!savedPreference) {
+            attach(surface.checkStartup(backup.element));
+            if (surface.sample().frames > 0) {
+              savedPreference = true;
+              try { sessionStorage.setItem(recoveryKey, String(Date.now())); } catch {}
+            }
+          }
+          // Submit the due frame before filling the decoder queue.
+          pump();
+          if (current() && !failed) raf = requestAnimationFrame(tick);
+        } catch { fail(); }
+      };
+      backup.resume = () => {
+        if (!raf && current() && !failed && !fileIdle()) {
+          surface.resetClock();
+          raf = requestAnimationFrame(tick);
+        }
+      };
+      backup.resume();
+    } catch {
+      if (current() && !failed) fail();
+    }
+  };
+
+  const fileIdle = () => covered || document.hidden || videoConfig.wallpaperReveal <= 0;
   const scheduleRelease = (media) => {
     if (releaseTimer !== null || parkedTime !== null) return;
     releaseTimer = setTimeout(() => {
@@ -1064,7 +1750,22 @@
     // window instead of being torn down mid-load. Blob-file wallpapers recover
     // by rebuilding the element; scene streams must be restarted as a whole
     // pipeline, which syncStreamState performs on the revive request.
-    const shouldPlay = Boolean(mediaUrl) && !document.hidden && videoConfig.wallpaperReveal > 0;
+    if (backup) {
+      if (!backup.element.isConnected && document.body) document.body.appendChild(backup.element);
+      if (fileIdle() && releaseTimer === null) {
+        releaseTimer = setTimeout(() => {
+          releaseTimer = null;
+          if (!backup || !fileIdle() || window[STATE_KEY]?.installToken !== installToken) return;
+          backup.element.remove();
+          disposeBackup();
+          parkedTime = 0;
+        }, idleReleaseMs);
+      } else if (!fileIdle()) cancelRelease();
+      if (fileIdle()) backup.pause();
+      else backup.resume();
+      return backup.element;
+    }
+    const shouldPlay = Boolean(mediaUrl) && !fileIdle();
     let rebuildMedia = false;
     if (media && shouldPlay) {
       const progressAt = Number(media.currentTime);
@@ -1074,7 +1775,10 @@
       const frozen = !progressed && !firstLoad && Date.now() - mediaWatch.at > MEDIA_STALL_MS;
       if (frozen || media.ended === true) {
         if (videoConfig.streamUrl) streamReviveRequested = true;
-        else rebuildMedia = true;
+        else if (frozen && sourceBlob && media.error) {
+          recoverVideo(media);
+          return media;
+        } else rebuildMedia = true;
         mediaWatch.time = null;
       } else if (progressed) {
         mediaWatch.time = progressAt;
@@ -1098,6 +1802,12 @@
       media.controls = false;
       media.disablePictureInPicture = true;
       media.loop = true;
+      media.addEventListener?.("playing", () => {
+        if (document.getElementById(MEDIA_ID) === media) readyFrame(media);
+      }, {once:true});
+      if (!videoConfig.streamUrl) media.addEventListener?.("error", () => {
+        if (media.error && mediaUrl && media.src === mediaUrl) recoverVideo(media);
+      });
       media.muted = true;
       media.playsInline = true;
       media.preload = "auto";
@@ -1116,6 +1826,16 @@
     } else {
       cancelRelease();
     }
+    if (mediaUrl && !videoConfig.streamUrl && sourceBlob && !media.src) {
+      try {
+        const saved = Number(sessionStorage.getItem(recoveryKey));
+        if (saved && Date.now() - saved < 3600000) {
+          parkedTime = null;
+          recoverVideo(media);
+          return media;
+        }
+      } catch {}
+    }
     if (mediaUrl && media.src !== mediaUrl) {
       media.src = mediaUrl;
       media.load?.();
@@ -1129,7 +1849,7 @@
       mediaWatch.time = null;
       streamReviveRequested = false;
     }
-    if (!mediaUrl || document.hidden || videoConfig.wallpaperReveal <= 0) {
+    if (!mediaUrl || fileIdle()) {
       if (!media.paused) media.pause?.();
     } else if (media.paused) {
       media.play?.()?.catch?.(() => {});
@@ -1452,7 +2172,7 @@
 
   const syncStreamState = () => {
     if (!videoConfig.streamUrl) return false;
-    if (document.hidden || videoConfig.wallpaperReveal <= 0) return stopStream();
+    if (fileIdle()) return stopStream();
     if (streamController?.stats?.appendFailed) streamMode = "direct";
     const alive = streamMode === "direct"
       ? directStreamAlive(streamController)
@@ -1477,6 +2197,9 @@
     stopStream();
     cancelRelease();
     parkedTime = null;
+    if (backup) backup.element.remove();
+    disposeBackup();
+    sourceBlob = null;
     mediaTransfer = { chunks: [], received: 0, expected: size, mime };
     if (mediaUrl) URL.revokeObjectURL(mediaUrl);
     mediaUrl = null;
@@ -1513,9 +2236,9 @@
     return true;
   };
 
-  const commitMedia = () => {
-    if (!mediaTransfer || mediaTransfer.received !== mediaTransfer.expected) return false;
-    const nextUrl = URL.createObjectURL(new Blob(mediaTransfer.chunks, { type: mediaTransfer.mime }));
+  const publishMedia = (blob) => {
+    const nextUrl = URL.createObjectURL(blob);
+    sourceBlob = blob;
     mediaTransfer = null;
     if (mediaUrl) URL.revokeObjectURL(mediaUrl);
     mediaUrl = nextUrl;
@@ -1523,6 +2246,23 @@
     if (state?.installToken === installToken) state.mediaUrl = mediaUrl;
     syncMediaElement();
     return true;
+  };
+
+  const installVideoBlob = (blob) => {
+    if (!(blob instanceof Blob) || videoConfig.streamUrl ||
+        window[STATE_KEY]?.installToken !== installToken ||
+        !beginMedia({mime:blob.type, size:blob.size})) return false;
+    return publishMedia(blob);
+  };
+
+  const commitMedia = () => {
+    if (!mediaTransfer || mediaTransfer.received !== mediaTransfer.expected) return false;
+    const blob = new Blob(mediaTransfer.chunks, { type: mediaTransfer.mime });
+    // The Blob owns a snapshot. Release the decode buffers immediately.
+    try {
+      for (const chunk of mediaTransfer.chunks) chunk.buffer.transfer?.(0);
+    } catch { /* Older clients can rely on normal garbage collection. */ }
+    return publishMedia(blob);
   };
 
   // Codex 26.930 retains previous routes in the DOM. Their anchors must not
@@ -1805,7 +2545,7 @@
       const coveredByWallpaper = UI_MODE === "wallpaper-only" &&
         videoConfig.wallpaperReveal <= 0 &&
         !document.getElementById(MEDIA_ID);
-      motion = pageSuspended ? "suspended"
+      motion = pageSuspended || covered ? "suspended"
         : document.hidden || document.visibilityState === "hidden" ? "hidden"
         : reducedMotionQuery?.matches ? "reduced"
         : ANIMATION.power === "low" || limitedDevice || connection?.saveData ? "low-power"
@@ -1831,10 +2571,62 @@
     if (scopePass) refreshScope();
   };
 
+  let lastFrames = 0, lastTime = 0, lastAdvance = 0, lastDrops = 0, dropRuns = 0;
+  let report = null;
+  const playbackStatus = () => {
+    if (!report || Date.now() - report.updatedAt >= 950) updateHealth();
+    return report;
+  };
+  const updateHealth = () => {
+    if (window[STATE_KEY]?.installToken !== installToken) return;
+    const player = document.getElementById(MEDIA_ID);
+    if (posterArtUrl) {
+      report = {fps:0,state:"poster",width:0,height:0,updatedAt:Date.now()};
+      return;
+    }
+    if (!player || !mediaUrl) { report = null; return; }
+    const q = backup ? null : player.getVideoPlaybackQuality?.();
+    const recovered = backup?.sample();
+    const drops = recovered ? backup.drops + recovered.drops : (q?.droppedVideoFrames ?? 0);
+    const frames = recovered ? recovered.frames : Math.max(0, (q?.totalVideoFrames ?? 0) - drops);
+    const elapsed = performance.now();
+    const fps = lastTime && elapsed > lastTime ? Math.max(0, Math.round((frames-lastFrames)*1000/(elapsed-lastTime))) : 0;
+    if (!lastTime || frames !== lastFrames || fileIdle()) lastAdvance = elapsed;
+    if (!backup && !videoConfig.streamUrl && !fileIdle() && q && elapsed-lastAdvance > MEDIA_STALL_MS) {
+      recoverVideo(player);
+    }
+    dropRuns = !fileIdle() && drops-lastDrops > 3 && drops-lastDrops > (frames-lastFrames)*0.25 ? dropRuns+1 : 0;
+    report = {fps:fileIdle()?0:fps, frames, drops, bytes:videoConfig.mediaSize, degraded:dropRuns>=3,
+      state:failed ? "failed" : fileIdle() ? "paused" : backup && !frames ? "recovering" :
+        fps > 0 ? "playing" : "loading",
+      width:player.videoWidth || player.width || 0, height:player.videoHeight || player.height || 0,
+      decoder:backup ? "webcodecs" : "native",updatedAt:Date.now()};
+    lastFrames = frames;
+    lastDrops = drops;
+    lastTime = elapsed;
+  };
+  const powerChanged = event => {
+    if (typeof event.detail?.covered !== "boolean" || typeof event.detail?.battery !== "boolean") return;
+    if (covered === event.detail.covered && battery === event.detail.battery) return;
+    covered = event.detail.covered;
+    battery = event.detail.battery;
+    lastAdvance = performance.now();
+    ensure({root:true});
+  };
+  window.addEventListener?.("dream-skin-power",powerChanged);
+
   const cleanup = () => {
     const state = window[STATE_KEY];
     if (state?.installToken !== installToken) return false;
     window[DISABLED_KEY] = true;
+    disposeBackup();
+    sourceBlob = null;
+    mediaTransfer = null;
+    removeOutgoing();
+    sampleGeneration++;
+    clearTimeout(sampleTimer);
+
+    window.removeEventListener?.("dream-skin-power",powerChanged);
     const root = document.documentElement;
     for (const name of ROOT_ATTRS) root?.removeAttribute(name);
     for (const attribute of [...(root?.attributes || [])]) {
@@ -1883,6 +2675,7 @@
     if (document.getElementById(STYLE_ID) === styleNode) document.getElementById(STYLE_ID)?.remove();
     if (styleRegistry.size === 0) delete window[STYLE_REGISTRY_KEY];
     if (state?.artUrl) URL.revokeObjectURL(state.artUrl);
+    if (darkUrl) URL.revokeObjectURL(darkUrl);
     if (state?.visibilityHandler) {
       document.removeEventListener?.("visibilitychange", state.visibilityHandler);
     }
@@ -1948,6 +2741,8 @@
   window[STATE_KEY] = {
     ensure,
     cleanup,
+    recoveredFrame: () => backup ? (failed ? 0 : backup.sample().frames) : null,
+    playbackStatus,
     rootObserver,
     partObserver,
     timer: null,
@@ -1957,6 +2752,7 @@
     navigation: navigationApi,
     navigationHandler,
     artUrl,
+    stillArtUrls,
     posterArtUrl,
     installToken,
     styleMode,
@@ -1988,6 +2784,7 @@
     beginMedia,
     appendMedia,
     commitMedia,
+    installVideoBlob,
     setWallpaperReveal,
     stopStream,
     detectShellAppearance,
@@ -2056,6 +2853,12 @@
   }
   if (navigationHandler && navigationApi) {
     navigationApi.addEventListener("navigate", navigationHandler);
+  }
+  if (artAnalysis && artUrl && videoConfig.mediaType === "image" && typeof window.Image === "function") {
+    const decoded = new window.Image();
+    decoded.onload = () => { if (loadedArt === artUrl) readyFrame(decoded); };
+    window[STATE_KEY].decodedArt = decoded;
+    decoded.src = artUrl;
   }
   const analysisPromise = artAnalysis ? Promise.resolve(null) : analyzeArt();
   window[STATE_KEY].analysisTimer = analysisTimer;

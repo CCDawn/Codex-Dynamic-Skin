@@ -255,3 +255,26 @@ Open the repository's [new issue page](https://github.com/CCDawn/Codex-Dynamic-S
 - See [`../SECURITY.md`](../SECURITY.md) for the complete threat model and operating guidance.
 
 Maintainer and agent constraints live in [`SKILL.md`](./SKILL.md). See [`references/runtime-notes.md`](./references/runtime-notes.md) for deeper runtime troubleshooting.
+
+## Playback and colors in v1.12.0
+
+The manager shows the target separately from measured playback. A missing measurement stays blank or unavailable. WebCodecs indicates software-preferred recovery after native decoding failed. Recovery supports common non-fragmented H.264 MP4 files. Recovery may be unavailable for WebM, rotated videos and scene streams. Recovery reads compressed data on demand and uses the browser’s video compositor when available. If the compositor is unavailable or stops presenting frames, playback switches to a full-resolution canvas. The manager counts presented frames and retains the recorded drop count across that switch. Recovery can still increase CPU and memory use.
+
+**If the wallpaper goes black or freezes**, check the measured frame rate in the manager. If recovery is already presenting frames, leave Codex running. If the decoder still fails, save your work, quit Codex completely and launch it with `start-dream-skin.ps1 -SoftwareVideoDecode`. A running client cannot pick up a new launch flag. To return to automatic selection, quit and relaunch without the flag.
+
+Let the client choose the decoder by default. Software decoding can increase CPU use. Reserve it for troubleshooting. The launch flag indicates a preference. To confirm hardware decoding, check the active decoder and GPU video decode engine while the wallpaper is playing.
+
+After checking the local video, the client reads it into a playback snapshot when supported. A theme switch freezes the previous frame and releases its decoder. Clients without the required file API can still load the video in chunks. If the file changes while loading, wait for it to finish saving and select it again.
+
+The recovery reader accepts up to 16 MiB of MP4 `moov` data and up to 8 MiB per compressed video sample. These limits do not apply to healthy native playback.
+
+The watcher pauses video and scene playback after two fully covered samples. It resumes when visible and keeps playing if multiple windows make the target ambiguous. Optional environment variables are read at startup.
+
+- `CODEX_DREAM_SKIN_POWER_MONITOR=0` disables the external window probe. Page visibility still works.
+- `CODEX_DREAM_SKIN_POWER_PAUSE=0` disables automatic pause on full coverage.
+- `CODEX_DREAM_SKIN_BATTERY_SAVER=1` prefers a cached 24 fps local video on battery.
+- `CODEX_DREAM_SKIN_IDLE_SAVER=1` uses that policy after two minutes without system input and restores manual settings on input.
+
+Both saver options are off by default. Select Saver once to generate a copy, then switch back. Missing copies leave playback unchanged to avoid transcoding on battery.
+
+To pair a dark PNG with a still wallpaper, save it as `%LOCALAPPDATA%\CodexDreamSkin\appearance-pairs\<lowercase SHA-256 of the original image>.png` and follow the client appearance. Allow about 30 seconds for detection. Remove the companion file to unpair. This local setting is separate from theme ZIPs.

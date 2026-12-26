@@ -93,7 +93,8 @@ internal sealed record DreamSkinStatus(
   WallpaperKind? MediaKind,
   int RevealPercent,
   int? PanelTransparencyPercent = null,
-  PerformanceMode PerformanceMode = PerformanceMode.Smooth)
+  PerformanceMode PerformanceMode = PerformanceMode.Smooth,
+  PlaybackStatus? Playback = null)
 {
   public string Summary => Paused
     ? CodexRunning
@@ -112,6 +113,8 @@ internal sealed record DreamSkinStatus(
     : !string.IsNullOrWhiteSpace(MediaPath)
       ? Path.GetFileNameWithoutExtension(MediaPath)
       : ManagerLanguage.Text("未设置", "None selected");
+
+  public string PlaybackSummary => PlaybackStatusPolicy.Display(PerformanceMode, MediaKind, Playback);
 }
 
 internal sealed class AppSettings

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -10,16 +11,22 @@ namespace CodexDreamSkin.Manager;
 internal sealed class SceneStreamHost : IDisposable
 {
   private static readonly HttpClient StreamProbeClient = new();
+  private static readonly TimeSpan LivenessTimeout = TimeSpan.FromSeconds(5);
   private readonly string _stateRoot;
+  private readonly PerformanceMode _performanceMode;
   private Process? _process;
   private string? _streamFile;
   private (string ScenePath, Uri Uri)? _activePreview;
   private bool _disposed;
 
-  public SceneStreamHost(string stateRoot)
+  public SceneStreamHost(string stateRoot, PerformanceMode performanceMode = PerformanceMode.Smooth)
   {
     _stateRoot = stateRoot;
+    _performanceMode = performanceMode;
+    TargetFps = PerformanceModePolicy.SceneTargetFps(performanceMode);
   }
+
+  public int TargetFps { get; }
 
   public async Task<string> StartAsync(string scenePath, CancellationToken cancellationToken)
   {
@@ -28,7 +35,7 @@ internal sealed class SceneStreamHost : IDisposable
     cancellationToken.ThrowIfCancellationRequested();
 
     var fullScenePath = Path.GetFullPath(scenePath);
-    var startInfo = CreateViewerStartInfo(_stateRoot, fullScenePath);
+    var startInfo = CreateViewerStartInfo(_stateRoot, fullScenePath, _performanceMode);
     var streamDirectory = Path.Combine(_stateRoot, "scene-stream");
     Directory.CreateDirectory(streamDirectory);
     CleanupStaleStreamFiles(streamDirectory);
@@ -103,7 +110,10 @@ internal sealed class SceneStreamHost : IDisposable
     _activePreview is { } preview && preview.ScenePath.Equals(scenePath, StringComparison.OrdinalIgnoreCase)
       ? preview.Uri : null;
 
-  internal static ProcessStartInfo CreateViewerStartInfo(string stateRoot, string fullScenePath)
+  internal static ProcessStartInfo CreateViewerStartInfo(
+    string stateRoot,
+    string fullScenePath,
+    PerformanceMode performanceMode = PerformanceMode.Smooth)
   {
     if (!File.Exists(fullScenePath) ||
         !Path.GetFileName(fullScenePath).Equals("scene.pkg", StringComparison.OrdinalIgnoreCase))
@@ -151,7 +161,8 @@ internal sealed class SceneStreamHost : IDisposable
     startInfo.ArgumentList.Add("--resolution");
     startInfo.ArgumentList.Add(SceneStreamResolution.ForPackage(fullScenePath));
     startInfo.ArgumentList.Add("--fps");
-    startInfo.ArgumentList.Add("15");
+    startInfo.ArgumentList.Add(
+      PerformanceModePolicy.SceneTargetFps(performanceMode).ToString(CultureInfo.InvariantCulture));
     startInfo.ArgumentList.Add(assetsPath);
     startInfo.ArgumentList.Add(fullScenePath);
     startInfo.Environment["WP_HEADLESS"] = "1";
@@ -264,25 +275,80 @@ internal sealed class SceneStreamHost : IDisposable
     {
       throw new InvalidOperationException(ManagerLanguage.Text("场景流不可用：回环流服务未返回任何视频数据。", "The scene stream is unavailable. The loopback server did not return any video data."));
     }
-    await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
-    var currentLength = GetStreamFileLength();
-    if (currentLength <= 0 || currentLength <= readyLength)
+    var streamFile = _streamFile ?? throw new InvalidOperationException(
+      ManagerLanguage.Text("场景流输出文件不可用。", "The scene stream output file is unavailable."));
+    if (!await WaitForStreamFileGrowthAsync(streamFile, readyLength, LivenessTimeout, cancellationToken)
+        .ConfigureAwait(false))
     {
       throw new InvalidOperationException(
-        ManagerLanguage.Text("场景渲染器已就绪但未产出任何视频数据，可能 Wallpaper Engine 安装不完整。", "The scene renderer was ready, but produced no video data. The Wallpaper Engine installation may be incomplete."));
+        ManagerLanguage.Text(
+          "场景渲染器已就绪，但未在 5 秒内产出任何视频数据，可能 Wallpaper Engine 安装不完整。",
+          "The scene renderer was ready, but produced no video data within 5 seconds. The Wallpaper Engine installation may be incomplete."));
+    }
+  }
+
+  internal static async Task<bool> WaitForStreamFileGrowthAsync(
+    string path,
+    long initialLength,
+    TimeSpan timeout,
+    CancellationToken cancellationToken)
+  {
+    cancellationToken.ThrowIfCancellationRequested();
+    if (GetFileLength(path) > initialLength)
+    {
+      return true;
+    }
+    if (timeout <= TimeSpan.Zero)
+    {
+      return false;
+    }
+
+    // A streaming encoder may keep its file open and delay change
+    // notifications. Poll only during startup, never during playback.
+    using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(50));
+    var started = Stopwatch.StartNew();
+    while (true)
+    {
+      if (GetFileLength(path) > initialLength)
+      {
+        return true;
+      }
+      var remaining = timeout - started.Elapsed;
+      if (remaining <= TimeSpan.Zero)
+      {
+        return false;
+      }
+      using var tick = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+      tick.CancelAfter(remaining);
+      try
+      {
+        if (!await timer.WaitForNextTickAsync(tick.Token).ConfigureAwait(false))
+        {
+          return false;
+        }
+      }
+      catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+      {
+        return GetFileLength(path) > initialLength;
+      }
     }
   }
 
   private long GetStreamFileLength()
   {
     var streamFile = _streamFile;
-    if (string.IsNullOrWhiteSpace(streamFile) || !File.Exists(streamFile))
+    return string.IsNullOrWhiteSpace(streamFile) ? 0 : GetFileLength(streamFile);
+  }
+
+  private static long GetFileLength(string path)
+  {
+    if (!File.Exists(path))
     {
       return 0;
     }
     try
     {
-      return new FileInfo(streamFile).Length;
+      return new FileInfo(path).Length;
     }
     catch (IOException)
     {

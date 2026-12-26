@@ -46,6 +46,7 @@ internal sealed class MainForm : Form
   private readonly ManagerUiStyle.ChoiceButton _performanceBalanced = new();
   private readonly ManagerUiStyle.ChoiceButton _performanceSaver = new();
   private readonly Label _performanceLabel = new();
+  private readonly Label _playbackStatusLabel = new();
   private readonly Label _selectionTitle = new();
   private readonly Label _selectionMeta = new();
   private readonly Label _messageLabel = new();
@@ -778,8 +779,17 @@ internal sealed class MainForm : Form
     _performanceLabel.AutoEllipsis = false;
     panel.Controls.Add(_performanceLabel);
     panel.Controls.SetChildIndex(_performanceLabel, 0);
+    _playbackStatusLabel.Dock = DockStyle.Top;
+    _playbackStatusLabel.Height = 48;
+    _playbackStatusLabel.ForeColor = TextPrimary;
+    _playbackStatusLabel.Font = new Font("Segoe UI Variable Text", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
+    _playbackStatusLabel.AutoEllipsis = true;
+    _playbackStatusLabel.AccessibleName = Copy("目标与实测运行状态", "Target and measured playback status");
+    _playbackStatusLabel.Text = PlaybackStatusPolicy.Display(_service.PerformanceMode, null, null);
+    panel.Controls.Add(_playbackStatusLabel);
+    panel.Controls.SetChildIndex(_playbackStatusLabel, 0);
     _appearanceControls = [revealHeading, _revealLabel, _revealSlider, panelHeading, _panelLabel, _panelSlider,
-      performanceHeading, performanceChoices, _performanceLabel];
+      performanceHeading, performanceChoices, _performanceLabel, _playbackStatusLabel];
 
     _messageLabel.Dock = DockStyle.Bottom;
     _messageLabel.Height = 42;
@@ -1702,7 +1712,16 @@ internal sealed class MainForm : Form
       UpdatePanelLabel(status.PanelTransparencyPercent is null);
     }
     UpdatePerformanceModeControls(status.PerformanceMode);
+    UpdatePlaybackStatus(status);
     _trayIcon.Text = $"{DisplayName} · {status.Summary}";
+  }
+
+  private void UpdatePlaybackStatus(DreamSkinStatus status)
+  {
+    _playbackStatusLabel.Text = status.PlaybackSummary;
+    var description = status.PlaybackSummary.Replace("\r\n", " · ", StringComparison.Ordinal);
+    _playbackStatusLabel.AccessibleDescription = description;
+    _toolTip.SetToolTip(_playbackStatusLabel, description);
   }
 
   private void UpdatePerformanceModeControls(PerformanceMode mode)

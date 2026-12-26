@@ -87,6 +87,10 @@ function Get-DreamSkinCodexProcesses { param([object]$Codex); return @() }
 function Test-DreamSkinPathEqual { param([string]$Left, [string]$Right); return $true }
 function Get-DreamSkinVerifiedCdpIdentity { param([int]$Port, [object]$Codex); return $null }
 function Get-DreamSkinVerifiedCdpIdentityForAnyRegistered { param([int]$Port); return $null }
+function Get-DreamSkinCodexSoftwareVideoDecodeArgumentStatus {
+  param([int]$Port, [object]$Codex, [object]$VerifiedIdentity)
+  return 'not-forwarded'
+}
 function Test-DreamSkinPortAvailable { param([int]$Port); return $true }
 function Get-DreamSkinActiveThemeAppearance { param([string]$ThemeDirectory); return 'dark' }
 function Install-DreamSkinBaseTheme {

@@ -55,7 +55,9 @@ function Invoke-DreamSkinStartupFixture {
     [string]$SavedMediaType = 'image',
     [switch]$SupersedeTheme,
     [switch]$WriteThemeFailure,
-    [switch]$SuccessfulVerification
+    [switch]$SuccessfulVerification,
+    [switch]$SoftwareVideoDecode,
+    [string]$SoftwareVideoDecodeStatus = 'not-forwarded'
   )
 
   $script:daemon = [pscustomobject]@{ Id = 4242; HasExited = $false }
@@ -70,11 +72,15 @@ function Invoke-DreamSkinStartupFixture {
   $script:codexProcessRunning = [bool]$ReuseExistingCdp
   $script:appearanceInstallCalls = 0
   $script:appearanceRestoreCalls = 0
+  $script:appearanceCompleteCalls = 0
+  $script:stateIntegrationCalls = 0
   $script:removeCalls = 0
   $script:verifyPayloads = @($VerifyPayloads)
   $script:verifyPayloadIndex = 0
   $script:oncePayload = $OncePayload
   $script:lastError = '(no error)'
+  $script:resultOutcome = $null
+  $script:resultCategory = $null
   $script:resultAppearanceRecovery = $null
   $script:restartPromptCalls = 0
   $script:browserId = 'fixture-browser'
@@ -82,6 +88,10 @@ function Invoke-DreamSkinStartupFixture {
   $script:themeWriteCalls = 0
   $script:themeRestoreCalls = 0
   $script:snapshotRemoved = $false
+  $script:decodeStatusCalls = 0
+  $script:debugLaunchArguments = @()
+  $script:verifyArguments = @()
+  $script:onceArguments = @()
 
   function Confirm-DreamSkinRestart {
     param([string]$Message)
@@ -153,7 +163,11 @@ function Invoke-DreamSkinStartupFixture {
   function Get-DreamSkinCodexStatePathCandidate { param([object]$State); return $null }
   function Get-DreamSkinCodexInstallFromState { param([object]$State); return $null }
   function Test-DreamSkinPathEqual { param([string]$Left, [string]$Right); return $true }
-  function Stop-DreamSkinRecordedInjector { param([object]$State); return $true }
+  function Stop-DreamSkinRecordedInjector {
+    param([object]$State)
+    $script:stateIntegrationCalls += 1
+    return $true
+  }
   function Set-DreamSkinPaused { param([bool]$Paused, [string]$StateRoot); return $true }
   function Invoke-DreamSkinCodexWindowActivation { param([object]$Codex); return $true }
   function ConvertTo-DreamSkinProcessArgument { param([string]$Value); return $Value }
@@ -167,6 +181,11 @@ function Invoke-DreamSkinStartupFixture {
     param([object]$Codex)
     if ($script:codexProcessRunning) { return @([pscustomobject]@{ ProcessId = 909 }) }
     return @()
+  }
+  function Get-DreamSkinCodexSoftwareVideoDecodeArgumentStatus {
+    param([int]$Port, [object]$Codex, [object]$VerifiedIdentity)
+    $script:decodeStatusCalls += 1
+    return $SoftwareVideoDecodeStatus
   }
   function Get-DreamSkinVerifiedCdpIdentity {
     param([int]$Port, [object]$Codex)
@@ -189,9 +208,13 @@ function Invoke-DreamSkinStartupFixture {
     $script:appearanceRestoreCalls += 1
     return [pscustomobject]@{ ConflictedKeys = @(); MarkerStatus = 'restored' }
   }
-  function Complete-DreamSkinAppearanceTransaction { param([string]$BackupPath, [object]$Transaction) }
+  function Complete-DreamSkinAppearanceTransaction {
+    param([string]$BackupPath, [object]$Transaction)
+    $script:appearanceCompleteCalls += 1
+  }
   function Start-DreamSkinCodexForDebugging {
     param([object]$Codex, [string[]]$Arguments, [int]$Port, [int[]]$PreserveProcessIds)
+    $script:debugLaunchArguments = @($Arguments)
     $script:cdpReady = $true
     $script:codexProcessRunning = $true
     return [pscustomobject]@{ Strategy = 'package-activation' }
@@ -217,12 +240,15 @@ function Invoke-DreamSkinStartupFixture {
       [string]$StateRoot, [string]$Token, [string]$Outcome,
       [string]$Category, [string]$AppearanceRecovery
     )
+    $script:resultOutcome = $Outcome
+    $script:resultCategory = $Category
     $script:resultAppearanceRecovery = $AppearanceRecovery
   }
 
   function Invoke-DreamSkinNative {
     param([string]$FilePath, [object[]]$ArgumentList, [switch]$DiscardStderr, [switch]$SeparateStderr)
     if ($ArgumentList -contains '--verify') {
+      $script:verifyArguments = @($ArgumentList)
       if ($SupersedeTheme -and $script:themeWriteCalls -gt 0) { $script:themeFingerprint = 'newer' }
       $index = [Math]::Min($script:verifyPayloadIndex, $script:verifyPayloads.Count - 1)
       $script:verifyPayloadIndex += 1
@@ -233,6 +259,7 @@ function Invoke-DreamSkinStartupFixture {
       return [pscustomobject]@{ ExitCode = $verifyCode; Output = $output; ErrorOutput = @($warning) }
     }
     if ($ArgumentList -contains '--once') {
+      $script:onceArguments = @($ArgumentList)
       $warning = 'Harmless native startup warning'
       $output = @($script:oncePayload)
       if (-not $SeparateStderr) { $output = @($warning) + $output }
@@ -281,15 +308,18 @@ function Invoke-DreamSkinStartupFixture {
   $originalLocalAppData = $env:LOCALAPPDATA
   $env:LOCALAPPDATA = Join-Path ([System.IO.Path]::GetTempPath()) 'dreamskin-preserved-skin-fixture'
   $failed = $false
+  $threw = $false
   try {
     $startBlock = [scriptblock]::Create($rawSource)
     try {
       $startParameters = @{ Port = 9335; RestartExisting = $ExplicitRestart; PromptRestart = $PromptForRestart }
+      if ($SoftwareVideoDecode) { $startParameters.SoftwareVideoDecode = $true }
       if ($WithResultToken) { $startParameters.ResultToken = '0123456789abcdef0123456789abcdef' }
       if ($SelectTheme) { $startParameters.SavedThemeDirectory = 'fixture-saved-theme' }
       & $startBlock @startParameters
     } catch {
       $script:lastError = $_.Exception.Message
+      $threw = $true
       $failed = $_.Exception.Message -like 'Dream Skin verification failed.*'
     }
   } finally {
@@ -297,12 +327,17 @@ function Invoke-DreamSkinStartupFixture {
   }
 
   return [pscustomobject]@{
+    Threw = $threw
     Failed = $failed
     CodexStopped = $script:codexStopped
     CodexStarted = $script:codexStarted
     AppearanceInstallCalls = $script:appearanceInstallCalls
     AppearanceRestoreCalls = $script:appearanceRestoreCalls
+    AppearanceCompleteCalls = $script:appearanceCompleteCalls
+    StateIntegrationCalls = $script:stateIntegrationCalls
     RemoveCalls = $script:removeCalls
+    ResultOutcome = $script:resultOutcome
+    ResultCategory = $script:resultCategory
     ResultAppearanceRecovery = $script:resultAppearanceRecovery
     LastError = $script:lastError
     RestartPromptCalls = $script:restartPromptCalls
@@ -310,6 +345,10 @@ function Invoke-DreamSkinStartupFixture {
     ThemeWriteCalls = $script:themeWriteCalls
     ThemeRestoreCalls = $script:themeRestoreCalls
     SnapshotRemoved = $script:snapshotRemoved
+    DecodeStatusCalls = $script:decodeStatusCalls
+    DebugLaunchArguments = $script:debugLaunchArguments
+    VerifyArguments = $script:verifyArguments
+    OnceArguments = $script:onceArguments
   }
 }
 
@@ -331,6 +370,38 @@ $hiddenPayload = @'
 "pass":false}}]}
 '@
 $malformedPayload = '{not-json'
+$decodeFailurePayload = @'
+{"mode":"verify","port":9335,"targets":[{"targetId":"fixture-target","result":{
+"installed":true,"stylePresent":true,"pass":false,"decodePlaybackFailed":true,
+"decodeCompatibilityHint":"Video decode failed. Try a fresh launch with -SoftwareVideoDecode.",
+"documentVisibility":"visible","documentHidden":false,
+"mediaType":"video","transport":"video","mediaPresent":true,"mediaErrorCode":3,"mediaReady":false,
+"readiness":{"windowPass":true,"documentPass":true,"viewportPass":true,"structurePass":true,"visibilityDeferred":false}}}]}
+'@
+$hiddenDecodePayload = @'
+{"mode":"verify","port":9335,"targets":[{"targetId":"fixture-target","result":{
+"installed":true,"stylePresent":true,"pass":false,"decodePlaybackFailed":true,
+"decodeCompatibilityHint":"Video decode failed. Try a fresh launch with -SoftwareVideoDecode.",
+"documentVisibility":"hidden","documentHidden":true,
+"mediaType":"video","transport":"video","mediaPresent":true,"mediaErrorCode":3,"mediaReady":false,
+"readiness":{"windowPass":true,"documentPass":false,"viewportPass":true,"structurePass":true,"visibilityDeferred":true}}}]}
+'@
+$posterDecodePayload = @'
+{"mode":"verify","port":9335,"targets":[{"targetId":"fixture-target","result":{
+"installed":true,"stylePresent":true,"pass":true,"decodePlaybackFailed":true,
+"decodeCompatibilityHint":"Video decode failed. Try a fresh launch with -SoftwareVideoDecode.",
+"documentVisibility":"visible","documentHidden":false,
+"mediaType":"video","transport":"poster","mediaPresent":true,"mediaErrorCode":3,"mediaReady":false,
+"readiness":{"windowPass":true,"documentPass":true,"viewportPass":true,"structurePass":true,"visibilityDeferred":false}}}]}
+'@
+$otherFailureDecodePayload = @'
+{"mode":"verify","port":9335,"targets":[{"targetId":"fixture-target","result":{
+"installed":true,"stylePresent":true,"pass":false,"decodePlaybackFailed":true,
+"decodeCompatibilityHint":"Video decode failed. Try a fresh launch with -SoftwareVideoDecode.",
+"documentVisibility":"visible","documentHidden":false,
+"mediaType":"video","transport":"video","mediaPresent":true,"mediaErrorCode":3,"mediaReady":false,
+"readiness":{"windowPass":true,"documentPass":true,"viewportPass":true,"structurePass":false,"visibilityDeferred":false}}}]}
+'@
 
 $rendered = Invoke-DreamSkinStartupFixture `
   -VerifyPayloads @($renderedPayload, $malformedPayload) -OncePayload $malformedPayload
@@ -407,6 +478,84 @@ $replaced = Invoke-DreamSkinStartupFixture -VerifyPayloads @($hiddenPayload) `
 if ($replaced.RestartPromptCalls -ne 1 -or $replaced.CodexStopped -or $replaced.ThemeWriteCalls -ne 0 -or
   $replaced.LastError -notlike '*session changed*') {
   throw 'A replacement CDP session was stopped after consent for another identity.'
+}
+foreach ($rejectedStatus in @('not-forwarded', 'uninspectable')) {
+  $rejectedReuse = Invoke-DreamSkinStartupFixture -VerifyPayloads @($renderedPayload) `
+    -OncePayload $renderedPayload -ReuseExistingCdp -PromptForRestart -SoftwareVideoDecode `
+    -SoftwareVideoDecodeStatus $rejectedStatus -SuccessfulVerification
+  if (-not $rejectedReuse.Threw -or $rejectedReuse.Failed -or $rejectedReuse.CodexStopped -or
+    $rejectedReuse.CodexStarted -or $rejectedReuse.RestartPromptCalls -ne 0 -or
+    $rejectedReuse.RemoveCalls -ne 0 -or $rejectedReuse.DecodeStatusCalls -ne 1 -or
+    $rejectedReuse.LastError -notlike '*Save your work, quit Codex completely, and retry with -SoftwareVideoDecode.*') {
+    throw "Explicit software decode did not safely reject reuse ($rejectedStatus): $($rejectedReuse.LastError)"
+  }
+}
+$forwardedReuse = Invoke-DreamSkinStartupFixture -VerifyPayloads @($renderedPayload) `
+  -OncePayload $renderedPayload -ReuseExistingCdp -SoftwareVideoDecode `
+  -SoftwareVideoDecodeStatus 'forwarded' -SuccessfulVerification
+if ($forwardedReuse.Threw -or $forwardedReuse.CodexStopped -or
+  $forwardedReuse.VerifyArguments -notcontains '--software-video-decode' -or
+  $forwardedReuse.VerifyArguments -contains '--suppress-decode-compatibility-hint') {
+  throw "Verified software-decode reuse did not forward the actual owner state: $($forwardedReuse.LastError)"
+}
+$actualArgumentsReuse = Invoke-DreamSkinStartupFixture -VerifyPayloads @($renderedPayload) `
+  -OncePayload $renderedPayload -ReuseExistingCdp `
+  -SoftwareVideoDecodeStatus 'forwarded' -SuccessfulVerification
+if ($actualArgumentsReuse.Threw -or
+  $actualArgumentsReuse.VerifyArguments -notcontains '--software-video-decode') {
+  throw 'Reuse did not follow the verified port owner actual launch arguments instead of the request.'
+}
+$uninspectableReuse = Invoke-DreamSkinStartupFixture -VerifyPayloads @($renderedPayload) `
+  -OncePayload $renderedPayload -ReuseExistingCdp `
+  -SoftwareVideoDecodeStatus 'uninspectable' -SuccessfulVerification
+if ($uninspectableReuse.Threw -or
+  $uninspectableReuse.VerifyArguments -contains '--software-video-decode' -or
+  $uninspectableReuse.VerifyArguments -notcontains '--suppress-decode-compatibility-hint') {
+  throw 'An uninspectable owner could emit a potentially duplicate software-decode hint.'
+}
+foreach ($rejectedStatus in @('not-forwarded', 'uninspectable')) {
+  $newRejected = Invoke-DreamSkinStartupFixture -VerifyPayloads @($renderedPayload) `
+    -OncePayload $renderedPayload -SoftwareVideoDecode -SoftwareVideoDecodeStatus $rejectedStatus `
+    -WithResultToken -SuccessfulVerification
+  $expectedDetail = if ($rejectedStatus -ceq 'not-forwarded') {
+    '*did not receive -SoftwareVideoDecode*Startup appearance recovery is blocked until Codex is fully quit*Save your work, quit Codex completely, and retry with -SoftwareVideoDecode.*'
+  } else {
+    '*launch arguments could not be verified*Startup appearance recovery is blocked until Codex is fully quit*Save your work, quit Codex completely, and retry with -SoftwareVideoDecode.*'
+  }
+  if (-not $newRejected.Threw -or $newRejected.Failed -or $newRejected.CodexStopped -or
+    $newRejected.CodexStarted -or $newRejected.RestartPromptCalls -ne 0 -or
+    $newRejected.DecodeStatusCalls -ne 1 -or $newRejected.StateIntegrationCalls -ne 0 -or
+    $newRejected.AppearanceInstallCalls -ne 1 -or $newRejected.AppearanceRestoreCalls -ne 0 -or
+    $newRejected.AppearanceCompleteCalls -ne 0 -or
+    $newRejected.DebugLaunchArguments -notcontains '--disable-accelerated-video-decode' -or
+    $newRejected.VerifyArguments.Count -ne 0 -or $newRejected.OnceArguments.Count -ne 0 -or
+    $newRejected.LastError -notlike $expectedDetail -or
+    $newRejected.ResultOutcome -cne 'failure' -or
+    $newRejected.ResultCategory -cne 'cdp-endpoint-unavailable' -or
+    $newRejected.ResultAppearanceRecovery -cne 'blocked') {
+    throw "A failed new software-decode launch did not stop safely before state reconciliation ($rejectedStatus): $($newRejected.LastError)"
+  }
+}
+$decodeFailure = Invoke-DreamSkinStartupFixture -VerifyPayloads @($decodeFailurePayload) `
+  -OncePayload $decodeFailurePayload -ReuseExistingCdp
+if (-not $decodeFailure.Failed -or
+  $decodeFailure.LastError -notlike '*Video decode failed. Try a fresh launch with -SoftwareVideoDecode.*') {
+  throw "A real playback decode failure did not preserve its compatibility hint: $($decodeFailure.LastError)"
+}
+$onceDecodeFailure = Invoke-DreamSkinStartupFixture `
+  -VerifyPayloads @($malformedPayload, $malformedPayload) -OncePayload $decodeFailurePayload -ReuseExistingCdp
+if (-not $onceDecodeFailure.Failed -or
+  $onceDecodeFailure.LastError -notlike '*Video decode failed. Try a fresh launch with -SoftwareVideoDecode.*') {
+  throw "A real one-shot playback decode failure lost its compatibility hint: $($onceDecodeFailure.LastError)"
+}
+foreach ($unrelatedDecodePayload in @($hiddenDecodePayload, $posterDecodePayload, $otherFailureDecodePayload)) {
+  $unrelatedDecode = Invoke-DreamSkinStartupFixture -VerifyPayloads @($unrelatedDecodePayload) `
+    -OncePayload $unrelatedDecodePayload -ReuseExistingCdp
+  if (-not $unrelatedDecode.Failed -or
+    $unrelatedDecode.LastError -like '*Video decode failed*' -or
+    $unrelatedDecode.LastError -like '*Video decode still failed*') {
+    throw "A hidden, poster or unrelated failure was misattributed to decoding: $($unrelatedDecode.LastError)"
+  }
 }
 foreach ($probe in @($renderedPayload, $malformedPayload, '{"targets":[]}',
   ('{"targets":[' + ((ConvertFrom-Json $hiddenPayload).targets[0] | ConvertTo-Json -Depth 8 -Compress) + ',{}]}'))) {

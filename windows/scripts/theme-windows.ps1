@@ -1555,6 +1555,8 @@ function New-DreamSkinPerformanceProxy {
   if (-not $CachePrefix) {
     $limit = if ($Mode -ceq 'balanced') { 30 } else { 24 }
     if ($null -eq $dimensions.FramesPerSecond -or $dimensions.FramesPerSecond -le $limit) { return $null }
+    # Keep cache identity content-addressed: an in-place edit can preserve
+    # length and mtime while changing the video bytes.
     $CachePrefix = Get-DreamSkinPerformanceLocalCachePrefix -Path $sourcePath
   }
   $workshopSource = $null -ne $Reference -and
@@ -1968,7 +1970,7 @@ function Set-DreamSkinActiveTheme {
     $existingIdentity = $Theme.PSObject.Properties['wallpaperFramingIdentity']
     if ($null -ne $existingIdentity -and "$($existingIdentity.Value)" -cmatch '^[a-f0-9]{64}$') {
       # Reapplying the active local video for a performance-mode change keeps
-      # its original framing identity instead of binding it to the staged copy.
+      # its original framing identity instead of rebinding it to a new file.
       $FramingIdentity = "$($existingIdentity.Value)"
       if ($null -eq $WallpaperFraming -and $Theme.wallpaperFraming) {
         $WallpaperFraming = $Theme.wallpaperFraming
@@ -1980,9 +1982,17 @@ function Set-DreamSkinActiveTheme {
       -Framing $WallpaperFraming -KeepThemeFraming:$KeepThemeFraming
   }
   Save-DreamSkinPreviousWallpaperFraming -Paths $paths -Theme $Theme
-  $imageName = New-DreamSkinThemeImageName -Extension $extension
-  $target = Join-Path $paths.Active $imageName
-  $temporary = Join-Path $paths.Active ('.dream-tmp-' + [guid]::NewGuid().ToString('N') + $extension)
+  $imageName = if ($reusesActiveVideo) {
+    [System.IO.Path]::GetFileName($source)
+  } else {
+    New-DreamSkinThemeImageName -Extension $extension
+  }
+  $target = if ($reusesActiveVideo) { $source } else { Join-Path $paths.Active $imageName }
+  $temporary = if ($reusesActiveVideo) {
+    $null
+  } else {
+    Join-Path $paths.Active ('.dream-tmp-' + [guid]::NewGuid().ToString('N') + $extension)
+  }
   $temporaryCss = $null
   $performanceProxy = $null
   $preservesActiveCss = $reusesActiveVideo -and -not $SafeCssPath
@@ -1995,14 +2005,25 @@ function Set-DreamSkinActiveTheme {
       Copy-Item -LiteralPath $safeCssSource -Destination $temporaryCss -Force
       Assert-DreamSkinSafeCssFile -Path $temporaryCss
     }
-    Assert-DreamSkinNoReparseComponents -Path $target
-    Assert-DreamSkinNoReparseComponents -Path $temporary
-    Copy-Item -LiteralPath $source -Destination $temporary -Force
-    Assert-DreamSkinNoReparseComponents -Path $temporary
-    $null = Assert-DreamSkinMediaFile -Path $temporary
-    Move-Item -LiteralPath $temporary -Destination $target -Force
-    Assert-DreamSkinNoReparseComponents -Path $target
-    $null = Assert-DreamSkinMediaFile -Path $target
+    if ($reusesActiveVideo) {
+      # Preserve the active file's in-place identity so its content+version
+      # cache name stays stable across mode switches. Revalidate it here in
+      # case the staged path changed while Safe CSS was being prepared.
+      Assert-DreamSkinNoReparseComponents -Path $source
+      if (-not (Test-DreamSkinThemePathWithin -Path $source -Root $paths.Active) -or
+          (Assert-DreamSkinMediaFile -Path $source) -cne 'video') {
+        throw 'Reused active video failed managed media validation.'
+      }
+    } else {
+      Assert-DreamSkinNoReparseComponents -Path $target
+      Assert-DreamSkinNoReparseComponents -Path $temporary
+      Copy-Item -LiteralPath $source -Destination $temporary -Force
+      Assert-DreamSkinNoReparseComponents -Path $temporary
+      $null = Assert-DreamSkinMediaFile -Path $temporary
+      Move-Item -LiteralPath $temporary -Destination $target -Force
+      Assert-DreamSkinNoReparseComponents -Path $target
+      $null = Assert-DreamSkinMediaFile -Path $target
+    }
     if (-not $SceneStream -and $mediaType -ceq 'video') {
       try {
         $performanceProxy = New-DreamSkinPerformanceProxy -SourcePath $target -StateRoot $StateRoot
@@ -2035,7 +2056,7 @@ function Set-DreamSkinActiveTheme {
     }
     Write-DreamSkinSelectedTheme -Paths $paths -Theme $Theme
   } finally {
-    Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+    if ($temporary) { Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue }
     if ($temporaryCss) { Remove-Item -LiteralPath $temporaryCss -Force -ErrorAction SilentlyContinue }
   }
   $sameImage = $oldImage -and ([System.IO.Path]::GetFullPath($oldImage) -ieq [System.IO.Path]::GetFullPath($target))

@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { normalizeWallpaperFraming, readPerformanceMode, readThemeTransparency, themePreferencesPath } from "../assets/theme-preferences.mjs";
 import { constants as fsConstants } from "node:fs";
 import { createHash } from "node:crypto";
@@ -47,7 +49,7 @@ const stableTestidLiteral = (testid) => {
   }
   return JSON.stringify(`[data-testid="${testid}"]`);
 };
-const SKIN_VERSION = "1.11.0";
+const SKIN_VERSION = "1.12.0";
 // .github/workflows/ci.yml's version-consistency check greps this file for a
 // literal `const SKIN_VERSION = "...";` line, so the export stays a separate
 // statement rather than an inline `export const`.
@@ -210,6 +212,8 @@ function parseArgs(argv) {
     screenshot: null,
     reload: false,
     browserId: null,
+    softwareVideoDecode: false,
+    suppressDecodeCompatibilityHint: false,
     themeDir: path.join(root, "assets"),
     pauseFile: null,
     operationKind: null,
@@ -236,6 +240,8 @@ function parseArgs(argv) {
     else if (arg === "--operation-message") options.operationMessage = argv[++i];
     else if (arg === "--operation-token") options.operationToken = argv[++i];
     else if (arg === "--reload") options.reload = true;
+    else if (arg === "--software-video-decode") options.softwareVideoDecode = true;
+    else if (arg === "--suppress-decode-compatibility-hint") options.suppressDecodeCompatibilityHint = true;
     else if (arg === "--self-test") options.mode = "self-test";
     else if (arg === "--check-payload") options.mode = "check-payload";
     else throw new Error(`Unknown argument: ${arg}`);
@@ -275,6 +281,636 @@ function parseArgs(argv) {
   return options;
 }
 
+// Windows does not expose another process's real occlusion state through the
+// renderer visibility API: Codex can stay "visible" while another borderless
+// fullscreen game covers its monitor, and document.hidden does not reflect
+// every minimized/covered state in time. A small persistent PowerShell probe
+// owns the Win32 checks and prints one compact JSON snapshot per tick. The
+// probe is embedded so the manager's extracted runtime does not need a new
+// payload file (and no state file is written here).
+const POWER_EVENT_NAME = "dream-skin-power";
+const POWER_MONITOR_INTERVAL_MS = 1000;
+const POWER_MONITOR_TRUE_SAMPLES = 2;
+export const POWER_MONITOR_SCRIPT = String.raw`$ErrorActionPreference = 'Stop'
+$selfTest = $env:DREAMSKIN_POWER_SELFTEST -eq '1'
+$source = @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace DreamSkinPower {
+using RECT = DreamSkinPower.Native.RECT;
+public sealed class Snapshot {
+  public int schemaVersion = 1;
+  public bool covered;
+  public bool minimized;
+  public bool occluded;
+  public bool foregroundFullscreen;
+  public bool battery;
+  public bool idle;
+  public bool ambiguous;
+  public string reason = "probe-error";
+}
+internal static class Native {
+  [StructLayout(LayoutKind.Sequential)]
+  public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct POINT { public int X; public int Y; }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct WINDOWPLACEMENT {
+    public int length; public int flags; public int showCmd;
+    public POINT ptMinPosition; public POINT ptMaxPosition; public RECT rcNormalPosition;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct LASTINPUTINFO { public uint size; public uint tick; }
+  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+  [StructLayout(LayoutKind.Sequential)]
+  public struct SYSTEM_POWER_STATUS {
+    public byte ACLineStatus; public byte BatteryFlag; public byte BatteryLifePercent;
+    public byte SystemStatusFlag; public int BatteryLifeTime; public int BatteryFullLifeTime;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct MONITORINFO {
+    public int cbSize; public RECT rcMonitor; public RECT rcWork; public int dwFlags;
+  }
+  public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc p, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool GetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT p);
+  [DllImport("user32.dll")] public static extern bool GetLayeredWindowAttributes(IntPtr h, out uint k, out byte a, out uint f);
+  [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+  [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, int p);
+  [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)] public static extern int GetPackageFamilyName(IntPtr h, ref uint n, StringBuilder b);
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern bool QueryFullProcessImageName(IntPtr h, int f, StringBuilder b, ref uint n);
+  [DllImport("kernel32.dll")] public static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS s);
+  [DllImport("dwmapi.dll", EntryPoint="DwmGetWindowAttribute")] public static extern int DwmRect(IntPtr h, int a, out RECT r, int n);
+  [DllImport("dwmapi.dll", EntryPoint="DwmGetWindowAttribute")] public static extern int DwmInt(IntPtr h, int a, out int v, int n);
+}
+public static class Probe {
+  private const int GWL_EXSTYLE = -20;
+  private const int WS_EX_TOOLWINDOW = 0x80;
+  private const int WS_EX_TRANSPARENT = 0x20;
+  private const int WS_EX_LAYERED = 0x80000;
+  private const int LWA_COLORKEY = 1;
+  private const int LWA_ALPHA = 2;
+  private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+  private const int DWMWA_CLOAKED = 14;
+  private const int GW_OWNER = 4;
+  private const uint MONITOR_DEFAULTTONEAREST = 2;
+  private struct WindowInfo { public IntPtr Handle; public int ProcessId; }
+
+  private static bool IsCodexExecutable(string path) {
+    if (String.IsNullOrEmpty(path)) return false;
+    try {
+      string full = System.IO.Path.GetFullPath(path);
+      string app = System.IO.Path.GetDirectoryName(full) ?? "";
+      string package = System.IO.Path.GetDirectoryName(app) ?? "";
+      string root = System.IO.Path.GetDirectoryName(package) ?? "";
+      string windowsApps = System.IO.Path.GetFullPath(System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps"));
+      string packageName = package == null ? "" : System.IO.Path.GetFileName(package);
+      return String.Equals(System.IO.Path.GetFileName(full), "ChatGPT.exe", StringComparison.OrdinalIgnoreCase) &&
+        String.Equals(System.IO.Path.GetFileName(app), "app", StringComparison.OrdinalIgnoreCase) &&
+        String.Equals(root, windowsApps, StringComparison.OrdinalIgnoreCase) &&
+        packageName.StartsWith("OpenAI.Codex_", StringComparison.OrdinalIgnoreCase) &&
+        packageName.EndsWith("_2p2nqsd0c76g0", StringComparison.OrdinalIgnoreCase);
+    } catch { return false; }
+  }
+
+  private static bool IsCodexProcess(int pid) {
+    IntPtr h = Native.OpenProcess(0x1000, false, pid);
+    if (h == IntPtr.Zero) return false;
+    try {
+      StringBuilder family = new StringBuilder(128);
+      uint length = (uint)family.Capacity;
+      int result = Native.GetPackageFamilyName(h, ref length, family);
+      if (result == 0) {
+        return String.Equals(family.ToString(), "OpenAI.Codex_2p2nqsd0c76g0", StringComparison.OrdinalIgnoreCase);
+      }
+      if (result != 15700) return false;
+      StringBuilder image = new StringBuilder(1024);
+      length = (uint)image.Capacity;
+      return Native.QueryFullProcessImageName(h, 0, image, ref length) && IsCodexExecutable(image.ToString());
+    } finally { Native.CloseHandle(h); }
+  }
+
+  private static bool IsValid(RECT r) { return r.Right > r.Left && r.Bottom > r.Top; }
+  private static long Area(RECT r) {
+    return IsValid(r) ? ((long)r.Right - r.Left) * ((long)r.Bottom - r.Top) : 0L;
+  }
+  private static RECT R(int l, int t, int r, int b) {
+    RECT value; value.Left = l; value.Top = t; value.Right = r; value.Bottom = b; return value;
+  }
+  private static RECT Clip(RECT r, RECT clip) {
+    return R(Math.Max(r.Left, clip.Left), Math.Max(r.Top, clip.Top),
+      Math.Min(r.Right, clip.Right), Math.Min(r.Bottom, clip.Bottom));
+  }
+  private static bool Covers(RECT outer, RECT inner) {
+    return IsValid(outer) && IsValid(inner) && outer.Left <= inner.Left && outer.Top <= inner.Top &&
+      outer.Right >= inner.Right && outer.Bottom >= inner.Bottom;
+  }
+  private static RECT VisualBounds(IntPtr h) {
+    RECT r;
+    if (Native.DwmRect(h, DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) == 0 && IsValid(r)) return r;
+    if (Native.GetWindowRect(h, out r) && IsValid(r)) return r;
+    return R(0, 0, 0, 0);
+  }
+  private static bool IsCloaked(IntPtr h) {
+    int value;
+    return Native.DwmInt(h, DWMWA_CLOAKED, out value, sizeof(int)) == 0 && value != 0;
+  }
+  private static bool IsExcludedShell(IntPtr h) {
+    StringBuilder name = new StringBuilder(64);
+    int n = Native.GetClassName(h, name, name.Capacity);
+    if (n <= 0) return false;
+    string cls = name.ToString();
+    return cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd";
+  }
+  private static bool IsMainCandidate(IntPtr h, out RECT bounds) {
+    bounds = R(0, 0, 0, 0);
+    if (Native.GetWindow(h, GW_OWNER) != IntPtr.Zero) return false;
+    if ((Native.GetWindowLong(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0) return false;
+    if (!Native.IsWindowVisible(h) && !Native.IsIconic(h)) return false;
+    Native.WINDOWPLACEMENT placement = new Native.WINDOWPLACEMENT();
+    placement.length = Marshal.SizeOf(typeof(Native.WINDOWPLACEMENT));
+    if (!Native.GetWindowPlacement(h, ref placement)) return false;
+    bounds = placement.rcNormalPosition;
+    return ((long)bounds.Right - bounds.Left) >= 320 && ((long)bounds.Bottom - bounds.Top) >= 240;
+  }
+  private static bool IsOpaqueAbove(IntPtr h) {
+    if (!Native.IsWindowVisible(h) || Native.IsIconic(h) || IsCloaked(h) || IsExcludedShell(h)) return false;
+    int ex = Native.GetWindowLong(h, GWL_EXSTYLE);
+    if ((ex & WS_EX_TRANSPARENT) != 0) return false;
+    if ((ex & WS_EX_LAYERED) != 0) {
+      uint key; uint flags; byte alpha;
+      if (!Native.GetLayeredWindowAttributes(h, out key, out alpha, out flags)) return false;
+      if ((flags & LWA_COLORKEY) != 0) return false;
+      if ((flags & LWA_ALPHA) != 0 && alpha < 250) return false;
+    }
+    return IsValid(VisualBounds(h));
+  }
+  private static RECT MonitorBounds(IntPtr h) {
+    IntPtr monitor = Native.MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+    if (monitor == IntPtr.Zero) return R(0, 0, 0, 0);
+    Native.MONITORINFO info = new Native.MONITORINFO();
+    info.cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO));
+    return Native.GetMonitorInfo(monitor, ref info) ? info.rcMonitor : R(0, 0, 0, 0);
+  }
+  private static bool FullyCovered(RECT target, List<RECT> rects) {
+    long total = Area(target);
+    if (total <= 0 || rects.Count == 0) return false;
+    List<int> xs = new List<int>(); xs.Add(target.Left); xs.Add(target.Right);
+    for (int i = 0; i < rects.Count; i++) {
+      RECT c = Clip(rects[i], target);
+      if (IsValid(c)) { xs.Add(c.Left); xs.Add(c.Right); }
+    }
+    xs.Sort();
+    List<int> edges = new List<int>();
+    for (int i = 0; i < xs.Count; i++) if (edges.Count == 0 || edges[edges.Count - 1] != xs[i]) edges.Add(xs[i]);
+    long covered = 0;
+    for (int i = 0; i + 1 < edges.Count; i++) {
+      int x1 = edges[i]; int x2 = edges[i + 1];
+      List<int[]> ranges = new List<int[]>();
+      for (int j = 0; j < rects.Count; j++) {
+        RECT c = Clip(rects[j], target);
+        if (IsValid(c) && c.Left <= x1 && c.Right >= x2) { int[] pair = new int[2]; pair[0] = c.Top; pair[1] = c.Bottom; ranges.Add(pair); }
+      }
+      if (ranges.Count == 0) continue;
+      ranges.Sort(delegate(int[] a, int[] b) { return a[0].CompareTo(b[0]); });
+      long y = 0; int top = ranges[0][0]; int bottom = ranges[0][1];
+      for (int k = 1; k < ranges.Count; k++) {
+        if (ranges[k][0] <= bottom) { if (ranges[k][1] > bottom) bottom = ranges[k][1]; }
+        else { y += (long)(bottom - top); top = ranges[k][0]; bottom = ranges[k][1]; }
+      }
+      y += (long)(bottom - top);
+      long height = (long)target.Bottom - target.Top;
+      if (y > height) y = height;
+      covered += ((long)x2 - x1) * y;
+    }
+    return covered >= total;
+  }
+  private static bool BatteryFromStatus(byte ac, byte flag) {
+    if (ac != 0 || flag == 255 || (flag & 128) != 0 || (flag & 8) != 0) return false;
+    return true;
+  }
+  private static bool ReadBattery() {
+    Native.SYSTEM_POWER_STATUS status;
+    return Native.GetSystemPowerStatus(out status) && BatteryFromStatus(status.ACLineStatus, status.BatteryFlag);
+  }
+
+  public static Snapshot Sample() {
+    Snapshot s = new Snapshot();
+    s.battery = ReadBattery();
+    Native.LASTINPUTINFO input = new Native.LASTINPUTINFO();
+    input.size = (uint)Marshal.SizeOf(typeof(Native.LASTINPUTINFO));
+    s.idle = Native.GetLastInputInfo(ref input) && unchecked((uint)Environment.TickCount - input.tick) >= 120000;
+    List<WindowInfo> windows = new List<WindowInfo>();
+    Native.EnumProc callback = delegate(IntPtr h, IntPtr l) {
+      uint pid; Native.GetWindowThreadProcessId(h, out pid);
+      WindowInfo info; info.Handle = h; info.ProcessId = (int)pid;
+      windows.Add(info); return true;
+    };
+    Native.EnumWindows(callback, IntPtr.Zero);
+    GC.KeepAlive(callback);
+    IntPtr target = IntPtr.Zero; int targetIndex = -1; long bestArea = -1; int candidates = 0;
+    Dictionary<int, bool> identity = new Dictionary<int, bool>();
+    for (int i = 0; i < windows.Count; i++) {
+      RECT candidateBounds;
+      if (!IsMainCandidate(windows[i].Handle, out candidateBounds)) continue;
+      bool isCodex;
+      if (!identity.TryGetValue(windows[i].ProcessId, out isCodex)) {
+        isCodex = IsCodexProcess(windows[i].ProcessId);
+        identity[windows[i].ProcessId] = isCodex;
+      }
+      if (!isCodex) continue;
+      candidates++;
+      long area = Area(candidateBounds);
+      if (area > bestArea) { bestArea = area; target = windows[i].Handle; targetIndex = i; }
+    }
+    if (target == IntPtr.Zero) { s.reason = "no-target"; return s; }
+    if (candidates > 1) { s.ambiguous = true; s.reason = "ambiguous-target"; return s; }
+    if (Native.IsIconic(target)) { s.minimized = true; s.covered = true; s.reason = "minimized"; return s; }
+    if (!Native.IsWindowVisible(target) || IsCloaked(target)) { s.covered = true; s.reason = "hidden"; return s; }
+    RECT targetRect = VisualBounds(target);
+    if (!IsValid(targetRect)) { s.reason = "invalid-target-bounds"; return s; }
+    List<RECT> above = new List<RECT>();
+    for (int i = 0; i < targetIndex; i++) {
+      if (windows[i].Handle == target || !IsOpaqueAbove(windows[i].Handle)) continue;
+      RECT r = VisualBounds(windows[i].Handle);
+      if (IsValid(r)) above.Add(r);
+    }
+    IntPtr foreground = Native.GetForegroundWindow();
+    if (foreground != IntPtr.Zero && foreground != target && IsOpaqueAbove(foreground)) {
+      RECT fg = VisualBounds(foreground);
+      RECT monitor = MonitorBounds(target);
+      bool targetOnMonitor = IsValid(monitor) && Covers(monitor, targetRect);
+      bool fgCoversMonitor = IsValid(monitor) && fg.Left <= monitor.Left + 2 && fg.Top <= monitor.Top + 2 &&
+        fg.Right >= monitor.Right - 2 && fg.Bottom >= monitor.Bottom - 2;
+      s.foregroundFullscreen = Covers(fg, targetRect) && targetOnMonitor && fgCoversMonitor;
+    }
+    s.occluded = FullyCovered(targetRect, above);
+    if (s.occluded) { s.covered = true; s.reason = s.foregroundFullscreen ? "foreground-fullscreen" : "occluded"; }
+    else { s.reason = "visible"; }
+    return s;
+  }
+
+  public static bool SelfTest() {
+    RECT target = R(0, 0, 100, 100);
+    List<RECT> one = new List<RECT>(); one.Add(R(-10, -10, 110, 110));
+    if (!FullyCovered(target, one)) return false;
+    List<RECT> partial = new List<RECT>(); partial.Add(R(0, 0, 99, 100));
+    if (FullyCovered(target, partial)) return false;
+    List<RECT> split = new List<RECT>(); split.Add(R(0, 0, 50, 100)); split.Add(R(50, 0, 100, 100));
+    if (!FullyCovered(target, split)) return false;
+    List<RECT> rows = new List<RECT>();
+    rows.Add(R(0, 0, 100, 40)); rows.Add(R(0, 40, 100, 60)); rows.Add(R(0, 60, 100, 100));
+    if (!FullyCovered(target, rows)) return false;
+    if (BatteryFromStatus(1, 2) || BatteryFromStatus(0, 128) || BatteryFromStatus(0, 255) ||
+        BatteryFromStatus(0, 10) || !BatteryFromStatus(0, 2)) return false;
+    string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+    if (!IsCodexExecutable(System.IO.Path.Combine(programFiles, "WindowsApps",
+        "OpenAI.Codex_1.0.0.0_x64__2p2nqsd0c76g0", "app", "ChatGPT.exe"))) return false;
+    if (IsCodexExecutable(System.IO.Path.Combine(System.IO.Path.GetTempPath(),"ChatGPT.exe"))) return false;
+    return true;
+  }
+}
+}
+'@
+Add-Type -TypeDefinition $source -Language CSharp
+if ($selfTest) {
+  if (-not [DreamSkinPower.Probe]::SelfTest()) { throw 'Power monitor self-test failed.' }
+  [Console]::Out.WriteLine('{"pass":true}')
+  exit 0
+}
+$intervalMs = __INTERVAL_MS__
+while ($true) {
+  $snapshot = $null
+  try { $snapshot = [DreamSkinPower.Probe]::Sample() } catch {
+    $snapshot = New-Object DreamSkinPower.Snapshot
+    $snapshot.reason = 'probe-error'
+  }
+  try { $line = $snapshot | ConvertTo-Json -Compress } catch {
+    $line = '{"schemaVersion":1,"covered":false,"battery":false,"reason":"probe-error"}'
+  }
+  [Console]::Out.WriteLine($line)
+  [Console]::Out.Flush()
+  Start-Sleep -Milliseconds $intervalMs
+}`;
+
+export function normalizePowerState(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { covered: false, battery: false };
+  }
+  return {
+    covered: value.covered === true && value.ambiguous !== true,
+    battery: value.battery === true,
+  };
+}
+
+export function parsePowerMonitorLine(line) {
+  if (typeof line !== "string") return null;
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
+      parsed.schemaVersion !== 1 ||
+      typeof parsed.covered !== "boolean" || typeof parsed.battery !== "boolean") return null;
+  return {
+    ...normalizePowerState(parsed),
+    ...(parsed.idle === true ? {idle:true} : {}),
+    minimized: parsed.minimized === true,
+    occluded: parsed.occluded === true,
+    foregroundFullscreen: parsed.foregroundFullscreen === true,
+    ambiguous: parsed.ambiguous === true,
+    reason: typeof parsed.reason === "string" && /^[a-z-]{1,40}$/.test(parsed.reason)
+      ? parsed.reason : "unknown",
+  };
+}
+
+// A transient window switch can briefly expose an occlusion/fullscreen sample.
+// Require consecutive strong "covered" samples before pausing playback, but
+// resume immediately so a restored app never gets stuck in a paused state.
+export function createPowerStateFilter({ trueSamples = POWER_MONITOR_TRUE_SAMPLES } = {}) {
+  const required = Math.max(1, Math.min(10, Number.isInteger(trueSamples) ? trueSamples : POWER_MONITOR_TRUE_SAMPLES));
+  let covered = false;
+  let coveredStreak = 0;
+  let battery = false;
+  return (sample) => {
+    const normalized = normalizePowerState(sample);
+    battery = normalized.battery;
+    if (normalized.covered) {
+      coveredStreak = Math.min(required, coveredStreak + 1);
+      if (coveredStreak >= required) covered = true;
+    } else {
+      coveredStreak = 0;
+      covered = false;
+    }
+    return { covered, battery };
+  };
+}
+
+export function resolvePowerPolicy(env = process.env) {
+  return {
+    pauseWhenCovered: env.CODEX_DREAM_SKIN_POWER_PAUSE !== "0",
+    // Battery saver changes visible motion/frame cadence, so it stays opt-in.
+    saveOnBattery: env.CODEX_DREAM_SKIN_BATTERY_SAVER === "1",
+  };
+}
+
+export function resolvePowerEventDetail(sample, policy = {}) {
+  const normalized = normalizePowerState(sample);
+  const pauseWhenCovered = policy.pauseWhenCovered !== false;
+  const saveOnBattery = policy.saveOnBattery === true;
+  return {
+    covered: pauseWhenCovered && normalized.covered,
+    battery: saveOnBattery && normalized.battery,
+  };
+}
+
+export function powerEventExpression(detail) {
+  const resolved = normalizePowerState(detail);
+  return `window.dispatchEvent(new CustomEvent(${JSON.stringify(POWER_EVENT_NAME)}, ` +
+    `{ detail: { covered: ${resolved.covered}, battery: ${resolved.battery} } }))`;
+}
+
+export async function notifyPowerSessions(sessions, detail, onError = null) {
+  const expression = powerEventExpression(detail);
+  const candidates = sessions instanceof Map ? [...sessions.values()] : [...sessions];
+  const results = await Promise.allSettled(candidates.map((session) => session.evaluate(expression)));
+  const rejected = results.find((result) => result.status === "rejected");
+  if (rejected && typeof onError === "function") onError(rejected.reason);
+  return rejected ? results.length - 1 : results.length;
+}
+
+function windowsPowerShellPath(env = process.env) {
+  const systemRoot = env.SystemRoot || env.windir || "C:\\Windows";
+  return path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+}
+
+function encodedPowerShellCommand(script) {
+  return Buffer.from(script, "utf16le").toString("base64");
+}
+
+export function powerMonitorArguments(intervalMs) {
+  const script = POWER_MONITOR_SCRIPT.replace("__INTERVAL_MS__", String(intervalMs));
+  // Windows limits a process command line to 32767 characters. Keep the
+  // immutable probe source gzip+base64 packed and decode it inside the host;
+  // the tiny bootstrap stays far below that ceiling on every Node/PowerShell
+  // invocation path.
+  const compressed = gzipSync(Buffer.from(script, "utf8")).toString("base64");
+  const bootstrap = [
+    "$ErrorActionPreference='Stop'",
+    "Add-Type -AssemblyName System.IO.Compression",
+    `$z=[Convert]::FromBase64String('${compressed}')`,
+    "$m=New-Object IO.MemoryStream(,$z)",
+    "$g=New-Object IO.Compression.GZipStream($m,[IO.Compression.CompressionMode]::Decompress)",
+    "$r=New-Object IO.StreamReader($g,[Text.Encoding]::UTF8)",
+    "& ([ScriptBlock]::Create($r.ReadToEnd()))",
+  ].join(";");
+  return [
+    "-NoLogo", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+    "-EncodedCommand", encodedPowerShellCommand(bootstrap),
+  ];
+}
+
+export function createPowerMonitor({
+  platform = process.platform,
+  env = process.env,
+  spawnImpl = spawn,
+  logger = console,
+  intervalMs = POWER_MONITOR_INTERVAL_MS,
+  trueSamples = POWER_MONITOR_TRUE_SAMPLES,
+  restartDelayMs = 5000,
+  maxRestartDelayMs = 30000,
+  setTimeoutImpl = setTimeout,
+  clearTimeoutImpl = clearTimeout,
+  onState = null,
+} = {}) {
+  const listeners = new Set();
+  if (typeof onState === "function") listeners.add(onState);
+  const disabled = platform !== "win32" || env.CODEX_DREAM_SKIN_POWER_MONITOR === "0";
+  let started = false;
+  let child = null;
+  let generation = 0;
+  let restartTimer = null;
+  let currentRestartDelay = Math.max(100, Number(restartDelayMs) || 5000);
+  let state = { covered: false, battery: false };
+  let lastLogAt = 0;
+  let filter = createPowerStateFilter({ trueSamples });
+
+  const notify = (next, meta) => {
+    state = { ...next };
+    for (const listener of listeners) {
+      try { listener(state, meta); } catch {}
+    }
+  };
+  const logFailure = (message) => {
+    const now = Date.now();
+    if (now - lastLogAt < 30000) return;
+    lastLogAt = now;
+    try { logger?.error?.(message); } catch {}
+  };
+  const emitSafeResume = (reason) => {
+    filter = createPowerStateFilter({ trueSamples });
+    if (state.covered || state.battery) notify({ covered: false, battery: false }, { raw: null, changed: true, safeFallback: true, reason });
+  };
+  const scheduleRestart = () => {
+    if (!started || restartTimer) return;
+    const delay = currentRestartDelay;
+    currentRestartDelay = Math.min(Math.max(100, Number(maxRestartDelayMs) || 30000), currentRestartDelay * 2);
+    restartTimer = setTimeoutImpl(() => {
+      restartTimer = null;
+      if (started) spawnProbe();
+    }, delay);
+  };
+
+  function spawnProbe() {
+    if (!started || child) return;
+    const token = ++generation;
+    let handle;
+    try {
+      handle = spawnImpl(windowsPowerShellPath(env), powerMonitorArguments(intervalMs), {
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch {
+      logFailure("[dream-skin] power monitor unavailable; keeping visuals active");
+      scheduleRestart();
+      return;
+    }
+    child = handle;
+    let text = "";
+    let stderrSeen = false;
+    let handled = false;
+    const finish = (reason) => {
+      if (handled || token !== generation) return;
+      handled = true;
+      if (child === handle) child = null;
+      emitSafeResume(reason);
+      if (started) {
+        logFailure("[dream-skin] power monitor unavailable; keeping visuals active");
+        scheduleRestart();
+      }
+    };
+    handle.stdout?.setEncoding?.("utf8");
+    handle.stderr?.setEncoding?.("utf8");
+    handle.stdout?.on?.("data", (chunk) => {
+      if (token !== generation) return;
+      text += String(chunk);
+      if (text.length > 8192) text = text.slice(-4096);
+      let newline;
+      while ((newline = text.indexOf("\n")) >= 0) {
+        const line = text.slice(0, newline);
+        text = text.slice(newline + 1);
+        const parsed = parsePowerMonitorLine(line);
+        if (!parsed) continue;
+        currentRestartDelay = Math.max(100, Number(restartDelayMs) || 5000);
+        const next = filter(parsed);
+        const changed = next.covered !== state.covered || next.battery !== state.battery;
+        notify(next, { raw: parsed, changed, safeFallback: false, reason: parsed.reason });
+      }
+    });
+    handle.stderr?.on?.("data", (chunk) => {
+      if (String(chunk).trim()) stderrSeen = true;
+    });
+    handle.once?.("error", () => finish("spawn-error"));
+    handle.once?.("exit", () => finish(stderrSeen ? "probe-stderr" : "probe-exit"));
+  }
+
+  return {
+    get disabled() { return disabled; },
+    get state() { return { ...state }; },
+    onState(listener) {
+      if (typeof listener !== "function") return () => {};
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    start() {
+      if (started || disabled) return false;
+      started = true;
+      currentRestartDelay = Math.max(100, Number(restartDelayMs) || 5000);
+      spawnProbe();
+      return true;
+    },
+    stop() {
+      if (!started && !child) return;
+      started = false;
+      generation += 1;
+      if (restartTimer) clearTimeoutImpl(restartTimer);
+      restartTimer = null;
+      const running = child;
+      child = null;
+      if (running) {
+        try { running.kill?.(); } catch {}
+      }
+    },
+  };
+}
+
+export async function runPowerMonitorSelfTest({
+  platform = process.platform,
+  env = process.env,
+  spawnImpl = spawn,
+  timeoutMs = 15000,
+} = {}) {
+  if (platform !== "win32") return { pass: true, skipped: "non-windows" };
+  return new Promise((resolve) => {
+    let handle;
+    try {
+      handle = spawnImpl(windowsPowerShellPath(env), powerMonitorArguments(POWER_MONITOR_INTERVAL_MS), {
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { ...env, DREAMSKIN_POWER_SELFTEST: "1" },
+      });
+    } catch {
+      resolve({ pass: false, error: "spawn-failed" });
+      return;
+    }
+    let text = "";
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      try { handle.kill?.(); } catch {}
+      finish({ pass: false, error: "timeout" });
+    }, timeoutMs);
+    handle.stdout?.setEncoding?.("utf8");
+    handle.stdout?.on?.("data", (chunk) => { text += String(chunk); if (text.length > 4096) text = text.slice(-2048); });
+    handle.once?.("error", () => finish({ pass: false, error: "spawn-error" }));
+    handle.once?.("exit", () => {
+      const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      for (const line of lines) {
+        try {
+          if (JSON.parse(line)?.pass === true) {
+            finish({ pass: true });
+            return;
+          }
+        } catch {}
+      }
+      finish({ pass: false, error: "invalid-self-test-output" });
+    });
+  });
+}
+
 function validatedDebuggerUrl(target, port) {
   const url = new URL(target.webSocketDebuggerUrl);
   const pathIsValid = /^\/devtools\/(?:page|browser)\/[A-Za-z0-9._-]{1,200}$/.test(url.pathname);
@@ -292,6 +928,14 @@ function parseCdpMessage(data) {
   } catch {
     return null;
   }
+}
+
+function checkedRendererResult(result) {
+  if (result.exceptionDetails) {
+    const detail = result.exceptionDetails.exception?.description ?? result.exceptionDetails.text;
+    throw new Error(`Renderer evaluation failed: ${detail}`);
+  }
+  return result.result;
 }
 
 function browserIdFromVersion(version, port) {
@@ -357,7 +1001,12 @@ class CdpSession {
     }
     if (message.id) {
       const waiter = this.pending.get(message.id);
-      if (!waiter) return;
+      if (!waiter) {
+        // Timed-out Runtime calls can resolve later with a retained object.
+        const orphan = message.result?.result?.objectId;
+        if (typeof orphan === "string" && orphan) releaseRuntimeObject(this, orphan);
+        return;
+      }
       clearTimeout(waiter.timeout);
       this.pending.delete(message.id);
       if (message.error) {
@@ -405,11 +1054,7 @@ class CdpSession {
       returnByValue: true,
       userGesture: false,
     });
-    if (result.exceptionDetails) {
-      const detail = result.exceptionDetails.exception?.description ?? result.exceptionDetails.text;
-      throw new Error(`Renderer evaluation failed: ${detail}`);
-    }
-    return result.result?.value;
+    return checkedRendererResult(result)?.value;
   }
 
   close() {
@@ -652,6 +1297,14 @@ async function resolvePerformanceProxy(rawMedia, themeDir) {
   return realProxyPath;
 }
 
+function videoFileKey(stat) {
+  return JSON.stringify([stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs]);
+}
+
+function videoFileIdentity(stat) {
+  return createHash("sha256").update(videoFileKey(stat)).digest("hex");
+}
+
 async function readVideoSignature(videoPath, extension) {
   const handle = await fs.open(videoPath, "r");
   try {
@@ -712,6 +1365,63 @@ async function loadSafeCss(themeRoot) {
   } finally {
     await handle.close();
   }
+}
+
+// Optional dark companion, local to the active image's content hash.
+// The theme manifest cannot specify a path or enable external file reads.
+export async function darkCompanion(root, identity) {
+  if (!/^[a-f0-9]{64}$/.test(identity)) return null;
+  const dir = path.join(root,"appearance-pairs");
+  const file = path.join(dir,identity + ".png");
+  try {
+    if (!(await fs.lstat(root)).isDirectory() || !(await fs.lstat(dir)).isDirectory()) return null;
+    const stat = await fs.lstat(file);
+    if (!stat.isFile() || stat.nlink !== 1 || !stat.size || stat.size > MAX_ART_BYTES) return null;
+    const handle = await fs.open(file,fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
+    try {
+      const current = await handle.stat();
+      if (current.dev !== stat.dev || current.ino !== stat.ino || current.size !== stat.size) return null;
+      const bytes = Buffer.alloc(stat.size);
+      const {bytesRead} = await handle.read(bytes,0,bytes.length,0);
+      if (bytesRead !== stat.size || !readImageMetadata(bytes, ".png")) return null;
+      return "data:image/png;base64," + bytes.toString("base64");
+    } finally { await handle.close(); }
+  } catch { return null; }
+}
+
+
+// Battery mode is opt-in and never transcodes while unplugged. Only reuse
+// a local 24 fps copy whose content key matches the active source.
+async function batteryProxy(dir, source) {
+  try {
+    const cache = path.join(path.dirname(dir), "media-cache");
+    if (!(await fs.lstat(cache)).isDirectory()) return null;
+    const stat = await fs.stat(source);
+    if (!stat.isFile() || stat.size > MAX_VIDEO_BYTES) return null;
+    const entries = await fs.opendir(cache);
+    const candidates = [];
+    for await (const entry of entries) {
+      if (entry.isFile() && /^local-[a-f0-9]{16}-\d+-\d+-\d+x\d+-24fps\.mp4$/.test(entry.name)) {
+        candidates.push(entry.name);
+        if (candidates.length > 512) return null;
+      }
+    }
+    if (!candidates.length) return null;
+    const hash = createHash("sha256");
+    const handle = await fs.open(source,"r");
+    try {
+      for await (const chunk of handle.createReadStream({autoClose:false,end:stat.size-1})) hash.update(chunk);
+      const current = await handle.stat();
+      if (current.ino !== stat.ino || current.size !== stat.size || current.ctimeMs !== stat.ctimeMs) return null;
+    } finally { await handle.close(); }
+    const prefix = "local-"+hash.digest("hex").slice(0,16)+"-"+stat.size+"-";
+    const name = candidates.find(item=>item.startsWith(prefix));
+    if (!name) return null;
+    const result = await resolvePerformanceProxy({proxy:"media-cache/"+name},dir);
+    const proxyStat = await fs.stat(result);
+    if (!proxyStat.isFile() || proxyStat.size > MAX_VIDEO_BYTES || !await readVideoSignature(result,".mp4")) return null;
+    return result;
+  } catch { return null; }
 }
 
 export async function loadTheme(themeDir, preferenceOptions = {}) {
@@ -815,6 +1525,11 @@ export async function loadTheme(themeDir, preferenceOptions = {}) {
       // A cleared cache must not make the original wallpaper unavailable.
       if (error.code !== "ENOENT") throw error;
     }
+  }
+  if (preferenceOptions.onBattery && !wallpaperEngineReference && videoExtensions.has(sourceExtension) &&
+      realThemeDir === path.join(path.dirname(preferences.preferencesPath),"active-theme") &&
+      performanceMode !== "saver") {
+    realMediaPath = await batteryProxy(realThemeDir,original) || realMediaPath;
   }
   const extension = path.extname(realMediaPath).toLowerCase();
   const sourceMediaType = videoExtensions.has(extension) ? "video" : "image";
@@ -954,15 +1669,19 @@ export async function loadTheme(themeDir, preferenceOptions = {}) {
     }
     mediaMime = await readVideoSignature(realMediaPath, extension);
     theme.artMetadata = { ratio: 16 / 9 };
-    mediaHash.update(JSON.stringify([
-      mediaStat.dev, mediaStat.ino, mediaStat.size, mediaStat.mtimeMs, mediaStat.ctimeMs,
-    ]));
+    mediaHash.update(videoFileKey(mediaStat));
   }
   theme.media.mime = mediaMime;
   theme.media.size = mediaStat.size;
   const mediaIdentity = mediaHash.digest("hex");
+  if (inferredMediaType === "image" &&
+      realThemeDir === path.join(path.dirname(preferences.preferencesPath),"active-theme")) {
+    const partner = await darkCompanion(path.dirname(realThemeDir),mediaIdentity);
+    if (partner) theme.darkCompanion = partner;
+  }
   const fingerprintHash = createHash("sha256").update(themeText, "utf8").update("\0")
     .update(mediaIdentity)
+    .update(theme.darkCompanion || "")
     .update(JSON.stringify({ userTransparency: theme.userTransparency, performanceMode }))
     .update("\0")
     .update(safeCss?.source ?? "");
@@ -1252,11 +1971,163 @@ async function connectCodexTargets(port, timeoutMs, expectedBrowserId) {
   throw new Error(`No verified Codex renderer on 127.0.0.1:${port}: ${lastError?.message ?? "timed out"}`);
 }
 
+const VIDEO_TRANSFER_BEGIN = `function(mime, size) {
+  return this === window.__CODEX_DREAM_SKIN_STATE__ && this.beginMedia({ mime, size }) === true;
+}`;
+const VIDEO_TRANSFER_APPEND = `function(encoded) {
+  return this === window.__CODEX_DREAM_SKIN_STATE__ && this.appendMedia(encoded) === true;
+}`;
+const VIDEO_TRANSFER_COMMIT = `function() {
+  return this === window.__CODEX_DREAM_SKIN_STATE__ && this.commitMedia() === true;
+}`;
+
+function releaseRuntimeObject(session, objectId) {
+  // Cleanup must not add another timeout to an already failing transfer.
+  try {
+    void session.send("Runtime.releaseObject", { objectId }).catch(() => {});
+  } catch {}
+}
+
+function callRuntimeFunction(session, objectId, functionDeclaration, values = []) {
+  return session.send("Runtime.callFunctionOn", {
+    objectId,
+    functionDeclaration,
+    arguments: values.map((value) => ({ value })),
+    awaitPromise: true,
+    returnByValue: true,
+    userGesture: false,
+  });
+}
+
+async function beginRuntimeVideoTransfer(session, mediaMime, mediaSize) {
+  if (typeof session.send !== "function") return null;
+  // Anchor callFunctionOn to the same default main-world context as evaluate.
+  // The first invoke happens before any media state is written, so an old
+  // protocol can still choose one compatible transport for the whole upload.
+  const response = await session.send("Runtime.evaluate", {
+    expression: "window.__CODEX_DREAM_SKIN_STATE__",
+    awaitPromise: true,
+    returnByValue: false,
+    userGesture: false,
+  });
+  const objectId = checkedRendererResult(response)?.objectId;
+  if (typeof objectId !== "string" || !objectId) throw new Error("Renderer transfer context unavailable");
+  let start;
+  try {
+    start = await callRuntimeFunction(
+      session, objectId, VIDEO_TRANSFER_BEGIN, [mediaMime, mediaSize],
+    );
+  } catch (error) {
+    releaseRuntimeObject(session, objectId);
+    if (error?.cdpCode === -32601) return null;
+    throw error;
+  }
+  try {
+    const began = checkedRendererResult(start)?.value;
+    if (began !== true) throw new Error("Renderer rejected the video transfer");
+  } catch (error) {
+    releaseRuntimeObject(session, objectId);
+    throw error;
+  }
+  return {
+    async append(encoded) {
+      const result = await callRuntimeFunction(session, objectId, VIDEO_TRANSFER_APPEND, [encoded]);
+      return checkedRendererResult(result)?.value;
+    },
+    async commit() {
+      const result = await callRuntimeFunction(session, objectId, VIDEO_TRANSFER_COMMIT);
+      return checkedRendererResult(result)?.value;
+    },
+    release: () => releaseRuntimeObject(session, objectId),
+  };
+}
+
+// Only a validated, unchanged file selected by loadTheme may use this path.
+// The temporary input never joins the page or touches the user's composer.
+async function prepareNativeVideo(session, payload, stat) {
+  if (!payload.revision || !payload.mediaIdentity || typeof session.send !== "function") return null;
+  const { mediaPath, mediaMime, mediaSize, revision } = payload;
+  if (videoFileIdentity(stat) !== payload.mediaIdentity || !path.isAbsolute(mediaPath) ||
+      await fs.realpath(mediaPath) !== mediaPath) {
+    throw new Error("Theme video changed before transfer");
+  }
+  const input = checkedRendererResult(await session.send("Runtime.evaluate", {
+    expression: `(() => {
+      const state = window.__CODEX_DREAM_SKIN_STATE__;
+      if (location.protocol !== "app:" || window.top !== window ||
+          state?.revision !== ${JSON.stringify(revision)} ||
+          state.config?.mediaType !== "video" || state.config.streamUrl ||
+          state.config.mediaSize !== ${mediaSize} || state.config.mediaMime !== ${JSON.stringify(mediaMime)}) {
+        throw Error("Wallpaper document changed before transfer");
+      }
+      if (typeof TransformStream !== "function" || typeof File.prototype.stream !== "function") return null;
+      const input = document.createElement("input");
+      input.type = "file";
+      return input;
+    })()`,
+    returnByValue: false, userGesture: false,
+  }));
+  if (input?.subtype === "null") return null;
+  const objectId = input?.objectId;
+  if (!objectId) throw new Error("Video file input unavailable");
+  try {
+    try {
+      await session.send("DOM.setFileInputFiles", { objectId, files: [mediaPath] });
+    } catch (error) {
+      // Unsupported command or objectId parameter. No media state changed.
+      if (error?.cdpCode === -32601 || error?.cdpCode === -32602) return null;
+      throw new Error("Could not attach the validated wallpaper file");
+    }
+    // A raw File or slice can still depend on the staged path, which may be
+    // replaced during a theme change. Consume it before publishing the Blob.
+    const pending = session.send("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: `async function(size, mime) {
+        const file = this.files?.[0];
+        if (this.isConnected || this.files?.length !== 1 || file.size !== size) throw Error("Invalid video source");
+        this.value = "";
+        const bytes = file.stream().pipeThrough(new TransformStream());
+        const data = await new Response(bytes).blob();
+        if (data.size !== size) throw Error("Incomplete video snapshot");
+        return data.slice(0, size, mime);
+      }`,
+      arguments: [{ value: mediaSize }, { value: mediaMime }],
+      awaitPromise: true, returnByValue: false, userGesture: false,
+    });
+    // A missing method cannot have executed the snapshot function. Never
+    // retry timeouts, failed reads or an ambiguous install.
+    const reply = await pending.catch((error) => {
+      if (error?.cdpCode === -32601) return null;
+      throw error;
+    });
+    if (reply === null) return null;
+    const snapshot = checkedRendererResult(reply)?.objectId;
+    if (!snapshot) throw new Error("Video file snapshot unavailable");
+    try {
+      if (videoFileIdentity(await fs.stat(mediaPath)) !== payload.mediaIdentity) {
+        throw new Error("Theme video changed during transfer");
+      }
+      const result = await callRuntimeFunction(session, snapshot,
+        `function(revision) {
+          const state = window.__CODEX_DREAM_SKIN_STATE__;
+          return state?.revision === revision && state.installVideoBlob(this) === true;
+        }`, [revision]);
+      if (checkedRendererResult(result)?.value !== true) throw new Error("Renderer rejected the video snapshot");
+      return { bytes: mediaSize, chunks: 1 };
+    } finally {
+      releaseRuntimeObject(session, snapshot);
+    }
+  } finally {
+    releaseRuntimeObject(session, objectId);
+  }
+}
+
 export async function transferVideoToSession(session, loadedPayload) {
   if (!loadedPayload?.mediaPath ||
       (loadedPayload.mediaType && loadedPayload.mediaType !== "video")) {
     throw new Error("Video transfer requires a loaded video theme");
   }
+  observeDecoder(session);
   const mediaPath = loadedPayload.mediaPath;
   const mediaMime = loadedPayload.mediaMime;
   const mediaSize = loadedPayload.mediaSize;
@@ -1269,38 +2140,50 @@ export async function transferVideoToSession(session, loadedPayload) {
     throw new Error("Theme video changed before transfer completed");
   }
   const stateExpression = "window.__CODEX_DREAM_SKIN_STATE__";
-  const began = await session.evaluate(
-    `${stateExpression}?.beginMedia(${JSON.stringify({ mime: mediaMime, size: mediaSize })}) === true`,
-  );
-  if (!began) throw new Error("Renderer rejected the video transfer");
-  const handle = await fs.open(mediaPath, "r");
-  let offset = 0;
-  let chunks = 0;
+  const snapshot = await prepareNativeVideo(session, loadedPayload, stat);
+  if (snapshot) return snapshot;
+  let runtime = null;
   try {
-    const buffer = Buffer.alloc(VIDEO_CHUNK_BYTES);
-    while (offset < mediaSize) {
-      const length = Math.min(buffer.length, mediaSize - offset);
-      const { bytesRead } = await handle.read(buffer, 0, length, offset);
-      if (bytesRead < 1) throw new Error("Theme video ended during transfer");
-      const encoded = buffer.subarray(0, bytesRead).toString("base64");
-      const accepted = await session.evaluate(
-        `${stateExpression}?.appendMedia(${JSON.stringify(encoded)}) === true`,
+    runtime = await beginRuntimeVideoTransfer(session, mediaMime, mediaSize);
+    const began = runtime
+      ? true
+      : await session.evaluate(
+        `${stateExpression}?.beginMedia(${JSON.stringify({ mime: mediaMime, size: mediaSize })}) === true`,
       );
-      if (!accepted) throw new Error("Renderer rejected a video transfer chunk");
-      offset += bytesRead;
-      chunks += 1;
+    if (began !== true) throw new Error("Renderer rejected the video transfer");
+    const handle = await fs.open(mediaPath, "r");
+    let offset = 0;
+    let chunks = 0;
+    try {
+      const buffer = Buffer.alloc(VIDEO_CHUNK_BYTES);
+      while (offset < mediaSize) {
+        const length = Math.min(buffer.length, mediaSize - offset);
+        const { bytesRead } = await handle.read(buffer, 0, length, offset);
+        if (bytesRead < 1) throw new Error("Theme video ended during transfer");
+        const encoded = buffer.subarray(0, bytesRead).toString("base64");
+        const accepted = runtime
+          ? await runtime.append(encoded)
+          : await session.evaluate(`${stateExpression}?.appendMedia(${JSON.stringify(encoded)}) === true`);
+        if (accepted !== true) throw new Error("Renderer rejected a video transfer chunk");
+        offset += bytesRead;
+        chunks += 1;
+      }
+    } finally {
+      await handle.close();
     }
+    const completedStat = await fs.stat(mediaPath);
+    if (!completedStat.isFile() || completedStat.size !== stat.size ||
+        completedStat.mtimeMs !== stat.mtimeMs) {
+      throw new Error("Theme video changed during transfer");
+    }
+    const committed = runtime
+      ? await runtime.commit()
+      : await session.evaluate(`${stateExpression}?.commitMedia() === true`);
+    if (committed !== true) throw new Error("Renderer rejected the completed video transfer");
+    return { bytes: offset, chunks };
   } finally {
-    await handle.close();
+    runtime?.release();
   }
-  const completedStat = await fs.stat(mediaPath);
-  if (!completedStat.isFile() || completedStat.size !== stat.size ||
-      completedStat.mtimeMs !== stat.mtimeMs) {
-    throw new Error("Theme video changed during transfer");
-  }
-  const committed = await session.evaluate(`${stateExpression}?.commitMedia() === true`);
-  if (!committed) throw new Error("Renderer rejected the completed video transfer");
-  return { bytes: offset, chunks };
 }
 
 export async function setOpacityOnSession(session, value, previousRevision = null, nextRevision = null) {
@@ -1704,7 +2587,14 @@ export async function verifySession(
   expectedThemeId = null,
   expectedRevision = null,
   previousSample = undefined,
+  verificationOptions = {},
 ) {
+  const softwareVideoDecode = verificationOptions?.softwareVideoDecode === true;
+  const suppressDecodeCompatibilityHint =
+    verificationOptions?.suppressDecodeCompatibilityHint === true;
+  const compatibilityHint = suppressDecodeCompatibilityHint ? null : softwareVideoDecode
+    ? "Video decode still failed after launching with -SoftwareVideoDecode. The video codec or file may be unsupported."
+    : "Video decode failed. Try a fresh launch with -SoftwareVideoDecode.";
   const nativeWindow = await inspectTargetWindow(session, targetId);
   return session.evaluate(`(() => {
     const box = (node) => {
@@ -1796,6 +2686,7 @@ export async function verifySession(
       ?? siblingCandidates.find((item) => item?.visible)
       ?? box(boxableChain[boxableChain.length - 1]);
     const media = document.getElementById('codex-dream-skin-media');
+    const recoveredFrame = runtime?.recoveredFrame?.();
     const result = {
       installed: document.documentElement.getAttribute('data-dream-skin') === 'active',
       version: runtime?.version ?? null,
@@ -1817,11 +2708,11 @@ export async function verifySession(
       mediaPresent: Boolean(media),
       performanceMode: runtime?.config?.performanceMode ?? "smooth",
       mediaErrorCode: media?.error?.code ?? null,
-      decodeCompatibilityHint: media?.error?.code === 3
-        ? "Video decode failed. Try a fresh launch with -SoftwareVideoDecode." : null,
-      mediaReady: Boolean(runtime?.mediaUrl && media && !media.error && !media.ended &&
+      decodeCompatibilityHint: null,
+      decodePlaybackFailed: false,
+      mediaReady: recoveredFrame != null ? recoveredFrame > 0 : Boolean(runtime?.mediaUrl && media && !media.error && !media.ended &&
         !media.paused && media.readyState >= 2 && Number.isFinite(media.currentTime)),
-      mediaTime: media?.currentTime ?? null,
+      mediaTime: recoveredFrame ?? media?.currentTime ?? null,
       mediaElementOpacity: media ? getComputedStyle(media)?.opacity ?? null : null,
       homePresent: Boolean(home),
       suggestionsPresent: Boolean(suggestions),
@@ -1927,14 +2818,22 @@ export async function verifySession(
     const advancing = ${previousSample === undefined} ||
       (Number.isFinite(previousTime) && previousTime !== result.mediaTime);
     const videoPass = opacityMatches && (reveal === 0
-      ? media.paused && (!result.mediaStream || !runtime.mediaUrl)
+      ? (media.paused || runtime?.playbackStatus?.()?.state === "paused") && (!result.mediaStream || !runtime.mediaUrl)
       : result.mediaReady && advancing &&
         (!result.mediaStream || result.streamStats?.status === 'direct' ||
           (result.streamStats?.chunks > 0 && result.streamStats?.bytes > 0)));
-    result.pass = result.installed && result.version === result.expectedVersion &&
+    const renderedShellPass = result.installed && result.version === result.expectedVersion &&
       result.stylePresent && result.businessClassPollution === 0 && !result.documentOverflow.x &&
       windowPass && (documentPass || visibilityDeferred) && viewportPass && structurePass &&
-      payloadPass && homePass &&
+      payloadPass && homePass;
+    const activeVideoPlayback = result.mediaType === 'video' && result.transport !== 'poster' &&
+      documentPass && !visibilityDeferred && result.mediaPresent &&
+      Number.isFinite(reveal) && reveal > 0 && opacityMatches &&
+      media?.error?.code === 3 && !(recoveredFrame > 0);
+    result.decodePlaybackFailed = Boolean(renderedShellPass && activeVideoPlayback && !videoPass);
+    result.decodeCompatibilityHint = result.decodePlaybackFailed
+      ? ${JSON.stringify(compatibilityHint)} : null;
+    result.pass = renderedShellPass &&
       (visibilityDeferred || result.mediaType !== 'video' ||
         (result.transport === 'poster' ? result.posterReady : videoPass));
     return result;
@@ -1947,13 +2846,17 @@ async function waitForVerifiedSession(
   timeoutMs,
   expectedThemeId = null,
   expectedRevision = null,
+  verificationOptions = {},
 ) {
   const deadline = Date.now() + timeoutMs;
   let lastResult;
   let lastError;
   while (Date.now() < deadline) {
     try {
-      lastResult = await verifySession(session, targetId, expectedThemeId, expectedRevision, lastResult ?? null);
+      lastResult = await verifySession(
+        session, targetId, expectedThemeId, expectedRevision, lastResult ?? null,
+        verificationOptions,
+      );
       lastError = null;
       if (lastResult.pass) return lastResult;
     } catch (error) {
@@ -2027,6 +2930,10 @@ async function runOneShot(options) {
     )));
   }
   let loadedPayload = null;
+  const verificationOptions = {
+    softwareVideoDecode: options.softwareVideoDecode === true,
+    suppressDecodeCompatibilityHint: options.suppressDecodeCompatibilityHint === true,
+  };
   try {
     loadedPayload = (options.mode === "once" || options.mode === "verify" || options.reload)
       ? await loadPayload(options.themeDir) : null;
@@ -2085,8 +2992,9 @@ async function runOneShot(options) {
               options.timeoutMs,
               loadedPayload?.theme.id ?? null,
               loadedPayload?.revision ?? null,
+              verificationOptions,
             )
-            : await verifySession(session, target.id);
+            : await verifySession(session, target.id, null, null, undefined, verificationOptions);
         results.push({ targetId: target.id, markers: probe.markers, result: verified });
         if (operationToken) {
           const passed = options.mode === "remove" ? verified === true : verified?.pass;
@@ -2129,7 +3037,71 @@ async function runOneShot(options) {
   if (failed) process.exitCode = 2;
 }
 
+const decoderSamples = new WeakMap();
+export function observeDecoder(session) {
+  if (decoderSamples.has(session) || !session.on) return;
+  const records = new Map();
+  decoderSamples.set(session,records);
+  session.on("Media.playerPropertiesChanged", ({playerId,properties}) => {
+    if (!Array.isArray(properties) || typeof playerId !== "string") return;
+    const info = records.get(playerId) || {};
+    for (const {name,value} of properties) {
+      if (name === "kTotalBytes") info.bytes = Number(value);
+      if (name === "kResolution") info.size = value;
+      if (name === "kVideoDecoderName") info.decoder = value;
+    }
+    records.set(playerId,info);
+    if (records.size > 8) records.delete(records.keys().next().value);
+  });
+  session.on("Media.playersDestroyed", ({playerIds}) => {
+    if (Array.isArray(playerIds)) for (const id of playerIds) records.delete(id);
+  });
+  void session.send("Media.enable").catch(() => {});
+}
+
+function decoderLabel(session,sample) {
+  if (sample.decoder === "webcodecs") return "webcodecs";
+  const matches = [...(decoderSamples.get(session)?.values() || [])].filter(info =>
+    sample.bytes > 0 && info.bytes === sample.bytes && info.size === sample.width+"x"+sample.height);
+  if (matches.length !== 1) return "native";
+  const name = matches[0].decoder;
+  if (["D3D11VideoDecoder","D3D12VideoDecoder","VaapiVideoDecoder","VdaVideoDecoder"].includes(name)) return "hardware";
+  if (["FFmpegVideoDecoder","VpxVideoDecoder","Dav1dVideoDecoder"].includes(name)) return "software";
+  return "native";
+}
+
+
+// Project only known primitives from the renderer. A page cannot choose the
+// output location or inject text into the manager. Prefer a playing window.
+export async function publishPlayback(sessions, root = path.dirname(themePreferencesPath("win32"))) {
+  let best = null;
+  for (const session of sessions.values()) {
+    const sample = await session.evaluate("window.__CODEX_DREAM_SKIN_STATE__?.playbackStatus?.()").catch(() => null);
+    if (!sample || !["playing","paused","recovering","poster","failed","loading"].includes(sample.state) ||
+        !Number.isSafeInteger(sample.updatedAt) || Math.abs(Date.now() - sample.updatedAt) > 9000 ||
+        !Number.isInteger(sample.fps) || sample.fps < 0 || sample.fps > 240 ||
+        ![sample.width,sample.height].every(n => Number.isInteger(n) && n >= 0 && n <= 16384)) continue;
+    const {state, fps, width, height, updatedAt} = sample;
+    best = {state, fps, width, height, updatedAt,
+      decoder:decoderLabel(session,sample), degraded:sample.degraded === true};
+    if (state === "playing") break;
+  }
+  if (!best || !(await fs.lstat(root)).isDirectory()) return;
+  const temp = await fs.mkdtemp(path.join(root, ".playback-"));
+  const file = path.join(temp,"status");
+  try {
+    await fs.writeFile(file,JSON.stringify(best),{flag:"wx",mode:0o600});
+    await fs.rename(file,path.join(root,"playback-status.json"));
+  } finally {
+    await fs.unlink(file).catch(() => {});
+    await fs.rmdir(temp).catch(() => {});
+  }
+}
+
+
 async function runWatch(options) {
+  let lastSample = 0;
+  let publishing = false;
   const identityAnchor = await connectBrowserIdentityAnchor(options.port, options.browserId);
   const sessions = new Map();
   const earlyScripts = new Map();
@@ -2143,6 +3115,34 @@ async function runWatch(options) {
   let lastStrongThemeAuditAt = 0;
   let loadedPayload = null;
   let paused = false;
+  const powerPolicy = resolvePowerPolicy(process.env);
+  const monitorNeeded = () => !paused && (loadedPayload?.mediaType === "video" || loadedPayload?.mediaStreamUrl) &&
+    (powerPolicy.pauseWhenCovered || powerPolicy.saveOnBattery || process.env.CODEX_DREAM_SKIN_IDLE_SAVER === "1");
+  let batteryApplied = false;
+  let latestPowerDetail = resolvePowerEventDetail(null, powerPolicy);
+  let powerBroadcastInFlight = false;
+  let lastPowerErrorLogAt = 0;
+  let lastBroadcast = 0;
+  const powerMonitor = createPowerMonitor({
+    onState: (sample, meta) => {
+      const next = resolvePowerEventDetail(sample, powerPolicy);
+      if (process.env.CODEX_DREAM_SKIN_IDLE_SAVER === "1" && meta.raw?.idle) next.battery = true;
+      if (next.covered === latestPowerDetail.covered && next.battery === latestPowerDetail.battery &&
+          Date.now()-lastBroadcast < 10000 && lastPowerErrorLogAt < lastBroadcast) return;
+      latestPowerDetail = next;
+      broadcastPowerState();
+    },
+  });
+  function broadcastPowerState() {
+    if (powerBroadcastInFlight || sessions.size === 0) return;
+    powerBroadcastInFlight = true;
+    lastBroadcast = Date.now();
+    void notifyPowerSessions(sessions, latestPowerDetail, () => {
+      if (Date.now() - lastPowerErrorLogAt < 30000) return;
+      lastPowerErrorLogAt = Date.now();
+      console.error("[dream-skin] power event delivery unavailable; retrying on the next sample");
+    }).finally(() => { powerBroadcastInFlight = false; });
+  }
   const stop = () => { stopping = true; };
   const rejectTarget = (target, baseDelayMs, error = null) => {
     const previous = targetFailures.get(target.id) ?? { failures: 0, lastLogAt: 0 };
@@ -2181,6 +3181,7 @@ async function runWatch(options) {
   try {
     loadedPayload = await loadPayload(options.themeDir);
     lastStrongThemeAuditAt = Date.now();
+    if (monitorNeeded()) powerMonitor.start();
     // Compat overrides may land after the first payload build. Restage the
     // payload so future sessions (new renderers, reloads) use the merged
     // contract; sessions already injected keep what they have by design.
@@ -2216,11 +3217,17 @@ async function runWatch(options) {
       }
 
       const nextPaused = await fileExists(options.pauseFile);
+      if (!nextPaused && !publishing && (loadedPayload?.mediaType === "video" || loadedPayload?.mediaStreamUrl) &&
+          sessions.size && Date.now() - lastSample >= 3400) {
+        lastSample = Date.now();
+        publishing = true;
+        void publishPlayback(sessions).catch(() => {}).finally(() => { publishing = false; });
+      }
       let nextPayload = loadedPayload;
       if (!nextPaused) {
         try {
           const now = Date.now();
-          let shouldAudit = !loadedPayload || now - lastStrongThemeAuditAt >= STRONG_THEME_AUDIT_MS;
+          let shouldAudit = batteryApplied !== latestPowerDetail.battery || !loadedPayload || now - lastStrongThemeAuditAt >= STRONG_THEME_AUDIT_MS;
           if (!shouldAudit) {
             const preferences = { preferencesPath: themePreferencesPath("win32") };
             const [userTransparency, mode] = await Promise.all([
@@ -2237,7 +3244,9 @@ async function runWatch(options) {
             }
           }
           if (shouldAudit) {
-            const candidateTheme = await loadTheme(options.themeDir);
+            const onBattery = latestPowerDetail.battery;
+            const candidateTheme = await loadTheme(options.themeDir,{onBattery});
+            batteryApplied = onBattery;
             lastStrongThemeAuditAt = now;
             if (!loadedPayload || candidateTheme.fingerprint !== loadedPayload.fingerprint) {
               nextPayload = await loadPayload(options.themeDir, candidateTheme);
@@ -2261,6 +3270,8 @@ async function runWatch(options) {
       paused = nextPaused;
 
       if (pauseChanged || payloadChanged) {
+        if (!monitorNeeded()) powerMonitor.stop();
+        else powerMonitor.start();
         for (const [id, session] of sessions) {
           try {
             const previousEarlyScript = earlyScripts.get(id);
@@ -2389,6 +3400,7 @@ async function runWatch(options) {
             await applyToSession(session, loadedPayload);
           }
           sessions.set(target.id, session);
+          broadcastPowerState();
           if (earlyScriptId) earlyScripts.set(target.id, earlyScriptId);
           targetFailures.delete(target.id);
           console.log(`[dream-skin] injected target ${target.id}`);
@@ -2404,6 +3416,7 @@ async function runWatch(options) {
       await new Promise((resolve) => setTimeout(resolve, 1200));
     }
   } finally {
+    powerMonitor.stop();
     identityAnchor.close();
     for (const [id, session] of sessions) {
       await removeEarlyPayload(session, earlyScripts.get(id));
@@ -2471,7 +3484,30 @@ if (path.resolve(process.argv[1] || "") === path.resolve(scriptPath)) {
   if (/dispatchKeyEvent|dispatchMouseEvent/.test(capture.toString())) {
     throw new Error("Screenshot capture must not dispatch renderer input events");
   }
-  console.log(JSON.stringify({ pass: true, version: SKIN_VERSION, test: "loopback-cdp-validation" }));
+  const probeLine = parsePowerMonitorLine(JSON.stringify({
+    schemaVersion: 1, covered: true, battery: true, reason: "minimized",
+  }));
+  const probeFilter = createPowerStateFilter({ trueSamples: 2 });
+  if (!probeLine || probeFilter(probeLine).covered || !probeFilter(probeLine).covered ||
+      resolvePowerEventDetail(probeLine, { saveOnBattery: false }).battery ||
+      !resolvePowerEventDetail(probeLine, { saveOnBattery: true }).battery ||
+      !powerEventExpression({ covered: true, battery: false })
+        .includes('new CustomEvent("dream-skin-power"')) {
+    throw new Error("Power-awareness pure validation self-test failed");
+  }
+  if (powerMonitorArguments(POWER_MONITOR_INTERVAL_MS).at(-1).length > 30000) {
+    throw new Error("Power monitor encoded command exceeds the Windows command-line budget");
+  }
+  const powerSelfTest = await runPowerMonitorSelfTest();
+  if (!powerSelfTest.pass) {
+    throw new Error(`Power monitor Windows self-test failed: ${powerSelfTest.error}`);
+  }
+  console.log(JSON.stringify({
+    pass: true,
+    version: SKIN_VERSION,
+    test: "loopback-cdp-validation",
+    powerMonitor: powerSelfTest.skipped ? "skipped-non-windows" : "passed",
+  }));
   } else if (options.mode === "check-payload") {
     const loaded = await loadPayload(options.themeDir);
     const unresolved = /__DREAM_SKIN_[A-Z0-9_]+_JSON__/.test(loaded.payload);

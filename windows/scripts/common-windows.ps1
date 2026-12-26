@@ -625,6 +625,63 @@ function Test-DreamSkinCommandLineToken {
   return [regex]::IsMatch($CommandLine, $pattern)
 }
 
+function Test-DreamSkinCommandLineStandaloneArgument {
+  param([string]$CommandLine, [string]$Argument)
+  if ([string]::IsNullOrWhiteSpace($CommandLine) -or [string]::IsNullOrEmpty($Argument)) {
+    return $false
+  }
+  $token = [System.Text.StringBuilder]::new()
+  $inQuotes = $false
+  $tokenStarted = $false
+  $backslashes = 0
+  for ($index = 0; $index -lt $CommandLine.Length; $index++) {
+    $character = $CommandLine[$index]
+    if ($character -eq [char]92) {
+      $backslashes += 1
+      continue
+    }
+    if ($character -eq [char]34) {
+      if ($backslashes -gt 0) {
+        $pairs = [int](($backslashes - ($backslashes % 2)) / 2)
+        if ($pairs -gt 0) { [void]$token.Append([char]92, $pairs) }
+        if ($backslashes % 2 -eq 1) {
+          [void]$token.Append([char]34)
+        } else {
+          $inQuotes = -not $inQuotes
+        }
+        $backslashes = 0
+      } else {
+        $inQuotes = -not $inQuotes
+      }
+      $tokenStarted = $true
+      continue
+    }
+    if ($backslashes -gt 0) {
+      [void]$token.Append([char]92, $backslashes)
+      $backslashes = 0
+      $tokenStarted = $true
+    }
+    if (-not $inQuotes -and ($character -eq [char]32 -or $character -eq [char]9)) {
+      if ($tokenStarted) {
+        if ([string]::Equals($token.ToString(), $Argument, [System.StringComparison]::OrdinalIgnoreCase)) {
+          return $true
+        }
+        [void]$token.Clear()
+        $tokenStarted = $false
+      }
+      continue
+    }
+    [void]$token.Append($character)
+    $tokenStarted = $true
+  }
+  if ($backslashes -gt 0) {
+    [void]$token.Append([char]92, $backslashes)
+    $tokenStarted = $true
+  }
+  return ($tokenStarted -and
+    [string]::Equals($token.ToString(), $Argument, [System.StringComparison]::OrdinalIgnoreCase))
+}
+
 function Get-DreamSkinCodexDebugArgumentStatus {
   param(
     [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]]$Processes,
@@ -656,6 +713,71 @@ function Get-DreamSkinCodexDebugArgumentStatus {
   if ($sawProtocolRedirect) { return 'protocol-redirected' }
   if ($sawReadableCommandLine) { return 'not-forwarded' }
   return 'uninspectable'
+}
+
+function Get-DreamSkinUniquePortOwnerProcessId {
+  param([Parameter(Mandatory = $true)][int]$Port)
+  $listeners = @(Get-DreamSkinPortListeners -Port $Port)
+  if ($listeners.Count -eq 0) { return $null }
+  $ownerProcessId = 0
+  foreach ($listener in $listeners) {
+    if ($listener.LocalAddress -notin @('127.0.0.1', '::1')) { return $null }
+    $candidate = 0
+    if (-not [int]::TryParse("$($listener.OwningProcess)", [ref]$candidate) -or $candidate -le 0) {
+      return $null
+    }
+    if ($ownerProcessId -eq 0) {
+      $ownerProcessId = $candidate
+    } elseif ($ownerProcessId -ne $candidate) {
+      return $null
+    }
+  }
+  return $ownerProcessId
+}
+
+function Get-DreamSkinCodexSoftwareVideoDecodeArgumentStatus {
+  param(
+    [Parameter(Mandatory = $true)][int]$Port,
+    [Parameter(Mandatory = $true)][object]$Codex,
+    [Parameter(Mandatory = $true)][object]$VerifiedIdentity
+  )
+  Assert-DreamSkinPort -Port $Port
+  $portFlag = "--remote-debugging-port=$Port"
+  $flag = '--disable-accelerated-video-decode'
+  try {
+    # Bind the argument check to the one process that owns the verified port.
+    # Matching command-line text on any other Codex process is not evidence.
+    $ownerProcessId = Get-DreamSkinUniquePortOwnerProcessId -Port $Port
+    if ($null -eq $ownerProcessId) { return 'uninspectable' }
+    $expectedBrowserId = "$($VerifiedIdentity.BrowserId)"
+    $currentIdentity = Get-DreamSkinVerifiedCdpIdentity -Port $Port -Codex $Codex
+    if ([string]::IsNullOrWhiteSpace($expectedBrowserId) -or $null -eq $currentIdentity -or
+      "$($currentIdentity.BrowserId)" -cne $expectedBrowserId) {
+      return 'uninspectable'
+    }
+    $process = Get-CimInstance Win32_Process -Filter "ProcessId = $ownerProcessId" -ErrorAction SilentlyContinue
+    if ($null -eq $process -or [int]$process.ProcessId -ne $ownerProcessId) { return 'uninspectable' }
+    $processPath = Get-DreamSkinProcessExecutablePath -ProcessInfo $process
+    if ([string]::IsNullOrWhiteSpace($processPath) -or
+      -not (Test-DreamSkinPathEqual -Left $processPath -Right $Codex.Executable)) {
+      return 'uninspectable'
+    }
+    $confirmedOwnerProcessId = Get-DreamSkinUniquePortOwnerProcessId -Port $Port
+    if ($null -eq $confirmedOwnerProcessId -or [int]$confirmedOwnerProcessId -ne $ownerProcessId) {
+      return 'uninspectable'
+    }
+    $commandLine = "$($process.CommandLine)"
+    if ([string]::IsNullOrWhiteSpace($commandLine) -or
+      -not (Test-DreamSkinCommandLineStandaloneArgument -CommandLine $commandLine -Argument $portFlag)) {
+      return 'uninspectable'
+    }
+    if (Test-DreamSkinCommandLineStandaloneArgument -CommandLine $commandLine -Argument $flag) {
+      return 'forwarded'
+    }
+    return 'not-forwarded'
+  } catch {
+    return 'uninspectable'
+  }
 }
 
 function ConvertTo-DreamSkinProcessArgument {

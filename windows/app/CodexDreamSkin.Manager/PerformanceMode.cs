@@ -25,18 +25,36 @@ internal static class PerformanceModePolicy
   public static IReadOnlyList<PerformanceModeOption> Options { get; } =
   [
     new(PerformanceMode.Smooth, "smooth", "流畅", "Smooth",
-      "保留原始帧率和完整动态效果。", "Keep the original frame rate and full motion."),
+      "视频保留原始帧率；场景目标 30 fps。保留完整动态效果。", "Video keeps its original frame rate; scene target 30 fps. Full motion is retained."),
     new(PerformanceMode.Balanced, "balanced", "均衡", "Balanced",
-      "将高帧率视频限制为 30 帧，保留分辨率、播放速度、磨砂与动画。", "Cap high-frame-rate video at 30 fps while keeping resolution, playback speed, blur, and animation."),
+      "将高帧率视频限制为 30 fps；场景目标 24 fps。保留分辨率、播放速度、磨砂与动画。", "Cap high-frame-rate video at 30 fps; scene target 24 fps. Keep resolution, playback speed, blur, and animation."),
     new(PerformanceMode.Saver, "saver", "节能", "Saver",
-      "将高帧率视频限制为 24 帧，保留分辨率、播放速度、磨砂与动画。", "Cap high-frame-rate video at 24 fps while keeping resolution, playback speed, blur, and animation."),
+      "将高帧率视频限制为 24 fps；场景目标 15 fps。保留分辨率、播放速度、磨砂与动画。", "Cap high-frame-rate video at 24 fps; scene target 15 fps. Keep resolution, playback speed, blur, and animation."),
   ];
+
+  public const int MinimumSceneTargetFps = 15;
 
   public static PerformanceModeOption OptionFor(PerformanceMode mode) =>
     Options.FirstOrDefault(option => option.Mode == mode)
       ?? throw new ArgumentOutOfRangeException(nameof(mode));
 
   public static string ToValue(PerformanceMode mode) => OptionFor(mode).Value;
+
+  public static int SceneTargetFps(PerformanceMode mode) => mode switch
+  {
+    PerformanceMode.Smooth => 30,
+    PerformanceMode.Balanced => 24,
+    PerformanceMode.Saver => MinimumSceneTargetFps,
+    _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+  };
+
+  public static int? VideoTargetFps(PerformanceMode mode) => mode switch
+  {
+    PerformanceMode.Smooth => null,
+    PerformanceMode.Balanced => 30,
+    PerformanceMode.Saver => 24,
+    _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+  };
 
   public static bool TryParse(string? value, out PerformanceMode mode)
   {

@@ -53,8 +53,15 @@ try {
   # wrong expected theme and never passes.  Always verify against the staged
   # active theme, exactly like the watcher applies it.
   $themePaths = Get-DreamSkinThemePaths -StateRoot (Join-Path $env:LOCALAPPDATA 'CodexDreamSkin')
+  $softwareVideoDecodeStatus = Get-DreamSkinCodexSoftwareVideoDecodeArgumentStatus `
+    -Port $Port -Codex $codex -VerifiedIdentity $cdpIdentity
   $arguments = @($injector, '--verify', '--port', "$Port", '--browser-id', $cdpIdentity.BrowserId,
     '--theme-dir', $themePaths.Active, '--timeout-ms', '30000')
+  if ($softwareVideoDecodeStatus -ceq 'forwarded') {
+    $arguments += '--software-video-decode'
+  } elseif ($softwareVideoDecodeStatus -ceq 'uninspectable') {
+    $arguments += '--suppress-decode-compatibility-hint'
+  }
   if ($ScreenshotPath) { $arguments += @('--screenshot', $ScreenshotPath) }
   & $node.Path @arguments
   $verifyExitCode = $LASTEXITCODE
