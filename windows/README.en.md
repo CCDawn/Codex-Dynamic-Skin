@@ -258,7 +258,11 @@ Maintainer and agent constraints live in [`SKILL.md`](./SKILL.md). See [`referen
 
 ## Playback and colors in the development build
 
-The manager shows the target separately from measured playback. A missing measurement stays blank or unavailable. WebCodecs indicates software-preferred recovery after native decoding failed. Recovery supports common non-fragmented H.264 MP4 files. WebM, rotated videos and scene streams may need a fresh launch with `-SoftwareVideoDecode`. Recovery reads compressed data on demand and uses the browser’s video compositor when available. If the compositor is unavailable or stops presenting frames, playback switches to a full-resolution canvas. The manager counts presented frames and retains the recorded drop count across that switch. Recovery can still increase CPU and memory use.
+The manager shows the target separately from measured playback. A missing measurement stays blank or unavailable. WebCodecs indicates software-preferred recovery after native decoding failed. Recovery supports common non-fragmented H.264 MP4 files. Recovery may be unavailable for WebM, rotated videos and scene streams. Recovery reads compressed data on demand and uses the browser’s video compositor when available. If the compositor is unavailable or stops presenting frames, playback switches to a full-resolution canvas. The manager counts presented frames and retains the recorded drop count across that switch. Recovery can still increase CPU and memory use.
+
+**If the wallpaper goes black or freezes**, check the measured frame rate in the manager. If recovery is already presenting frames, leave Codex running. If the decoder still fails, save your work, quit Codex completely and launch it with `start-dream-skin.ps1 -SoftwareVideoDecode`. A running client cannot pick up a new launch flag. To return to automatic selection, quit and relaunch without the flag.
+
+Let the client choose the decoder by default. Software decoding can increase CPU use. Reserve it for troubleshooting. The launch flag indicates a preference. To confirm hardware decoding, check the active decoder and GPU video decode engine while the wallpaper is playing.
 
 The recovery reader accepts up to 16 MiB of MP4 `moov` data and up to 8 MiB per compressed video sample. These limits do not apply to healthy native playback.
 

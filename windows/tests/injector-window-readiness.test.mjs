@@ -235,6 +235,89 @@ test("recovery verification requires presented frames even if the stream clock a
   assert.equal((await verifySession(session, "page-main", null, null, first)).pass, true);
 });
 
+test("decode compatibility hints track unrecovered, recovered and explicit software launches", async () => {
+  const unrecovered = playbackFixture({ error: { code: 3 } });
+  const failed = await verify({ dom: unrecovered.dom });
+  assert.equal(failed.result.pass, false);
+  assert.equal(failed.result.mediaErrorCode, 3);
+  assert.equal(failed.result.decodePlaybackFailed, true);
+  assert.equal(failed.result.decodeCompatibilityHint,
+    "Video decode failed. Try a fresh launch with -SoftwareVideoDecode.");
+
+  const recovered = playbackFixture({ error: { code: 3 } });
+  recovered.state.recoveredFrame = () => 1;
+  const recoveredResult = await verifySession(
+    makeSession({ dom: recovered.dom }), "page-main", null, null, undefined,
+    { softwareVideoDecode: false },
+  );
+  assert.equal(recoveredResult.mediaReady, true);
+  assert.equal(recoveredResult.decodePlaybackFailed, false);
+  assert.equal(recoveredResult.decodeCompatibilityHint, null,
+    "Presented WebCodecs frames must clear the native decoder failure hint.");
+
+  const requested = playbackFixture({ error: { code: 3 } });
+  const requestedResult = await verifySession(
+    makeSession({ dom: requested.dom }), "page-main", null, null, undefined,
+    { softwareVideoDecode: true },
+  );
+  assert.equal(requestedResult.decodePlaybackFailed, true);
+  assert.equal(requestedResult.decodeCompatibilityHint,
+    "Video decode still failed after launching with -SoftwareVideoDecode. The video codec or file may be unsupported.");
+
+  const suppressed = playbackFixture({ error: { code: 3 } });
+  const suppressedResult = await verifySession(
+    makeSession({ dom: suppressed.dom }), "page-main", null, null, undefined,
+    { suppressDecodeCompatibilityHint: true },
+  );
+  assert.equal(suppressedResult.decodePlaybackFailed, true);
+  assert.equal(suppressedResult.decodeCompatibilityHint, null,
+    "An uninspectable launch must not suggest a flag that may already be enabled.");
+});
+
+test("decode compatibility hints exclude hidden, poster and unrelated failures", async () => {
+  const hidden = playbackFixture({ error: { code: 3 } });
+  hidden.dom.document.hidden = true;
+  hidden.dom.document.visibilityState = "hidden";
+  const hiddenResult = (await verify({ dom: hidden.dom })).result;
+  assert.equal(hiddenResult.pass, true);
+  assert.equal(hiddenResult.decodePlaybackFailed, false);
+  assert.equal(hiddenResult.decodeCompatibilityHint, null);
+
+  const poster = playbackFixture({ error: { code: 3 } });
+  poster.state.config.transport = "poster";
+  poster.state.posterArtUrl = "blob:poster";
+  const posterResult = (await verify({ dom: poster.dom })).result;
+  assert.equal(posterResult.pass, true);
+  assert.equal(posterResult.decodePlaybackFailed, false);
+  assert.equal(posterResult.decodeCompatibilityHint, null);
+
+  const shellFailure = playbackFixture({ error: { code: 3 } });
+  shellFailure.dom.document.documentElement.getAttribute = () => null;
+  const shellResult = (await verify({ dom: shellFailure.dom })).result;
+  assert.equal(shellResult.pass, false);
+  assert.equal(shellResult.decodePlaybackFailed, false);
+  assert.equal(shellResult.decodeCompatibilityHint, null);
+
+  const smallViewport = playbackFixture({ error: { code: 3 } });
+  smallViewport.dom.innerWidth = 100;
+  smallViewport.dom.innerHeight = 100;
+  const viewportResult = (await verify({ dom: smallViewport.dom })).result;
+  assert.equal(viewportResult.pass, false);
+  assert.equal(viewportResult.decodePlaybackFailed, false);
+  assert.equal(viewportResult.decodeCompatibilityHint, null);
+
+  const stillImage = playbackFixture({ error: { code: 3 } });
+  stillImage.state.config.mediaType = "image";
+  const imageResult = (await verify({ dom: stillImage.dom })).result;
+  assert.equal(imageResult.decodePlaybackFailed, false);
+  assert.equal(imageResult.decodeCompatibilityHint, null);
+
+  const pausedReveal = playbackFixture({ opacity: 0, error: { code: 3 } });
+  const pausedResult = (await verify({ dom: pausedReveal.dom })).result;
+  assert.equal(pausedResult.decodePlaybackFailed, false);
+  assert.equal(pausedResult.decodeCompatibilityHint, null);
+});
+
 test("verification waits for playback to advance and exempts deferred windows and posters", async () => {
   const { dom, video, state } = playbackFixture();
   const session = makeSession({ dom });

@@ -91,6 +91,41 @@ function Test-DreamSkinHiddenVerificationOutput {
   } catch { return $false }
 }
 
+function Get-DreamSkinDecodeCompatibilityHint {
+  param([AllowEmptyCollection()][object[]]$Output)
+  try {
+    $payload = ($Output -join [Environment]::NewLine) | ConvertFrom-Json -ErrorAction Stop
+    foreach ($target in @($payload.targets)) {
+      $result = $target.result
+      if ($null -eq $result -or $result.pass -isnot [bool] -or [bool]$result.pass -or
+        $result.decodePlaybackFailed -isnot [bool] -or -not [bool]$result.decodePlaybackFailed -or
+        $result.installed -isnot [bool] -or -not [bool]$result.installed -or
+        $result.stylePresent -isnot [bool] -or -not [bool]$result.stylePresent -or
+        $result.documentHidden -isnot [bool] -or [bool]$result.documentHidden -or
+        $result.documentVisibility -cne 'visible' -or
+        $result.mediaType -cne 'video' -or $result.transport -ceq 'poster' -or
+        $result.mediaPresent -isnot [bool] -or -not [bool]$result.mediaPresent -or
+        $result.mediaErrorCode -ne 3 -or
+        $result.mediaReady -isnot [bool] -or [bool]$result.mediaReady) { continue }
+      $readiness = $result.readiness
+      if ($null -eq $readiness -or
+        $readiness.documentPass -isnot [bool] -or -not [bool]$readiness.documentPass -or
+        $readiness.viewportPass -isnot [bool] -or -not [bool]$readiness.viewportPass -or
+        $readiness.structurePass -isnot [bool] -or -not [bool]$readiness.structurePass -or
+        $readiness.windowPass -isnot [bool] -or -not [bool]$readiness.windowPass -or
+        $readiness.visibilityDeferred -eq $true) { continue }
+      $hint = "$($result.decodeCompatibilityHint)"
+      if ($hint -ceq 'Video decode failed. Try a fresh launch with -SoftwareVideoDecode.' -or
+        $hint -ceq 'Video decode still failed after launching with -SoftwareVideoDecode. The video codec or file may be unsupported.') {
+        return $hint
+      }
+    }
+    return ''
+  } catch {
+    return $null
+  }
+}
+
 function Restore-DreamSkinStartupThemeSelection {
   param([object]$Transaction, [object]$Paths, [string]$StateRoot)
   # Caller holds the operation lock. External changes must still win.
@@ -218,6 +253,19 @@ try {
     $cdpIdentity = $null
   }
   $debugReady = $null -ne $cdpIdentity
+  if ($SoftwareVideoDecode -and $debugReady -and -not $RestartExisting) {
+    $existingDecodeStatus = Get-DreamSkinCodexSoftwareVideoDecodeArgumentStatus `
+      -Port $Port -Codex $codex -VerifiedIdentity $cdpIdentity
+    if ($existingDecodeStatus -cne 'forwarded') {
+      # Reject reuse before any mutation or stop path. The caller's application
+      # remains open so save-work and manual relaunch stay under user control.
+      if ($existingDecodeStatus -ceq 'not-forwarded') {
+        throw 'Codex is already running without -SoftwareVideoDecode. Save your work, quit Codex completely, and retry with -SoftwareVideoDecode.'
+      } else {
+        throw 'Codex is already running, but its video decode launch arguments could not be verified. Save your work, quit Codex completely, and retry with -SoftwareVideoDecode.'
+      }
+    }
+  }
   $hiddenSessionIdentity = $null
   if ($PromptRestart -and -not $RestartExisting -and $debugReady) {
     $visibility = Invoke-DreamSkinNative -FilePath $node.Path -ArgumentList @(
@@ -411,6 +459,34 @@ try {
       }
     }
     throw $launchError
+  }
+
+  # Check the actual verified port owner after launch and on reuse. The request
+  # and unrelated Codex processes are never evidence that the flag arrived.
+  $softwareVideoDecodeStatus = Get-DreamSkinCodexSoftwareVideoDecodeArgumentStatus `
+    -Port $Port -Codex $codex -VerifiedIdentity $cdpIdentity
+  $softwareVideoDecodeRequested = $softwareVideoDecodeStatus -ceq 'forwarded'
+  $suppressDecodeCompatibilityHint = $softwareVideoDecodeStatus -ceq 'uninspectable'
+  if (-not $launchedWithCdp -and $SoftwareVideoDecode -and -not $softwareVideoDecodeRequested) {
+    # The verified endpoint can be replaced between the initial lookup and
+    # launch selection. Reject that reuse without removing or stopping it.
+    if ($softwareVideoDecodeStatus -ceq 'not-forwarded') {
+      throw 'Codex is already running without -SoftwareVideoDecode. Save your work, quit Codex completely, and retry with -SoftwareVideoDecode.'
+    }
+    throw 'Codex is already running, but its video decode launch arguments could not be verified. Save your work, quit Codex completely, and retry with -SoftwareVideoDecode.'
+  }
+  if ($launchedWithCdp -and $SoftwareVideoDecode -and -not $softwareVideoDecodeRequested) {
+    # Fail before state reconciliation. The launched instance stays open so a
+    # replacement or unrelated instance is never stopped by a new path.
+    if ($null -ne $appearanceTransaction) { $appearanceRecovery = 'blocked' }
+    $appearanceNotice = if ($null -ne $appearanceTransaction) {
+      ' Startup appearance recovery is blocked until Codex is fully quit.'
+    } else { '' }
+    if ($softwareVideoDecodeStatus -ceq 'not-forwarded') {
+      throw "The newly launched Codex instance did not receive -SoftwareVideoDecode. Codex was left running.$appearanceNotice Save your work, quit Codex completely, and retry with -SoftwareVideoDecode."
+    } else {
+      throw "The newly launched Codex instance video decode launch arguments could not be verified. Codex was left running.$appearanceNotice Save your work, quit Codex completely, and retry with -SoftwareVideoDecode."
+    }
   }
 
   $startFailureCategory = 'state-reconciliation-failed'
@@ -607,13 +683,19 @@ try {
     # watcher keeps applying in the background, so retry until a deadline.
     $verifyDeadline = (Get-Date).AddSeconds(90)
     $forceInjectedAfterVerifyFailure = $false
+    $lastDecodeHint = $null
     while ($true) {
-      $verify = Invoke-DreamSkinNative -FilePath $node.Path -ArgumentList @(
+      $verifyArguments = @(
         $Injector, '--verify', '--port', "$Port",
         '--browser-id', $cdpIdentity.BrowserId, '--theme-dir', $themePaths.Active,
-        '--timeout-ms', '30000') -SeparateStderr
+        '--timeout-ms', '30000')
+      if ($softwareVideoDecodeRequested) { $verifyArguments += '--software-video-decode' }
+      elseif ($suppressDecodeCompatibilityHint) { $verifyArguments += '--suppress-decode-compatibility-hint' }
+      $verify = Invoke-DreamSkinNative -FilePath $node.Path -ArgumentList $verifyArguments -SeparateStderr
       Write-DreamSkinUtf8FileAtomically -Path $VerifyPath -Content ((($verify.Output + $verify.ErrorOutput) -join "`r`n") + "`r`n")
       if ($verify.ExitCode -eq 0) { break }
+      $verifyDecodeHint = Get-DreamSkinDecodeCompatibilityHint -Output $verify.Output
+      if ($null -ne $verifyDecodeHint) { $lastDecodeHint = $verifyDecodeHint }
       # A verify can fail while the theme is demonstrably on screen: the
       # renderer reports the document visible, the viewport sized and the shell
       # structure present, and only the native-window probe -- which some Codex
@@ -628,10 +710,13 @@ try {
       if (-not $forceInjectedAfterVerifyFailure) {
         $forceInjectedAfterVerifyFailure = $true
         try { [void](Invoke-DreamSkinCodexWindowActivation -Codex $codex) } catch {}
-        $once = Invoke-DreamSkinNative -FilePath $node.Path -ArgumentList @(
+        $onceArguments = @(
           $Injector, '--once', '--port', "$Port",
           '--browser-id', $cdpIdentity.BrowserId, '--theme-dir', $themePaths.Active,
-          '--timeout-ms', '15000') -SeparateStderr
+          '--timeout-ms', '15000')
+        if ($softwareVideoDecodeRequested) { $onceArguments += '--software-video-decode' }
+        elseif ($suppressDecodeCompatibilityHint) { $onceArguments += '--suppress-decode-compatibility-hint' }
+        $once = Invoke-DreamSkinNative -FilePath $node.Path -ArgumentList $onceArguments -SeparateStderr
         Write-DreamSkinUtf8FileAtomically -Path $VerifyPath -Content (
           (($verify.Output + $verify.ErrorOutput + $once.Output + $once.ErrorOutput) -join "`r`n") + "`r`n"
         )
@@ -639,9 +724,16 @@ try {
           $skinLooksRendered = $true
         }
         if ($once.ExitCode -eq 0) { break }
+        $onceDecodeHint = Get-DreamSkinDecodeCompatibilityHint -Output $once.Output
+        if ($null -ne $onceDecodeHint) { $lastDecodeHint = $onceDecodeHint }
       }
       if ($daemon.HasExited) { throw "The injector exited during startup. See $StderrPath" }
-      if ((Get-Date) -ge $verifyDeadline) { throw "Dream Skin verification failed. See $VerifyPath" }
+      if ((Get-Date) -ge $verifyDeadline) {
+        if ($lastDecodeHint) {
+          throw "Dream Skin verification failed. $lastDecodeHint See $VerifyPath"
+        }
+        throw "Dream Skin verification failed. See $VerifyPath"
+      }
       Start-Sleep -Seconds 3
     }
     if ($null -ne $appearanceTransaction) {

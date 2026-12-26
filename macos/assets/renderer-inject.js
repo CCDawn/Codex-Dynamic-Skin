@@ -194,21 +194,42 @@
       return layer;
     } catch { return null; }
   };
-  let outgoing = snapshot(previous);
+  let outgoing = null;
   let fadeTimer;
-  const removeOutgoing = () => {
-    clearTimeout(fadeTimer);
-    outgoing?.remove();
-    outgoing = null;
+  const releaseOutgoing = (layer) => {
+    if (!layer || layer.released) return;
+    layer.released = true;
+    layer.remove();
+    if (layer.width !== 0) layer.width = 0;
+    if (layer.height !== 0) layer.height = 0;
+    const animation = layer.fadeAnimation;
+    layer.fadeAnimation = null;
+    try { animation?.cancel?.(); } catch {}
   };
-  if (outgoing) fadeTimer = setTimeout(removeOutgoing, 8000);
+  const removeOutgoing = (layer = outgoing) => {
+    if (!layer) return;
+    if (layer === outgoing) {
+      clearTimeout(fadeTimer);
+      fadeTimer = null;
+      outgoing = null;
+    }
+    releaseOutgoing(layer);
+  };
+  const armOutgoing = (layer) => {
+    clearTimeout(fadeTimer);
+    outgoing = layer;
+    fadeTimer = layer ? setTimeout(() => removeOutgoing(layer), 8000) : null;
+  };
+  armOutgoing(snapshot(previous));
   const fade = () => {
     if (!outgoing || outgoing.fading) return;
-    outgoing.fading = true;
+    const layer = outgoing;
+    layer.fading = true;
     // Keep the outgoing frame above the new media at the same negative z-index.
-    document.body.appendChild(outgoing);
-    outgoing.animate([{opacity:outgoing.style.opacity},{opacity:0}],{duration:320,easing:"ease-out",fill:"forwards"})
-      .finished.then(removeOutgoing,removeOutgoing);
+    document.body.appendChild(layer);
+    const animation = layer.animate([{opacity:layer.style.opacity},{opacity:0}],{duration:320,easing:"ease-out",fill:"forwards"});
+    layer.fadeAnimation = animation;
+    animation.finished.then(() => removeOutgoing(layer), () => removeOutgoing(layer));
   };
 
   // Sample small regions once for stills and three times during video startup.
@@ -343,7 +364,7 @@
       const state = window[STATE_KEY];
       if (state?.installToken !== installToken || requestedArt !== desired) return;
       removeOutgoing();
-      outgoing = snapshot(state);
+      armOutgoing(snapshot(state));
       loadedArt = desired;
       state.decodedArt = img;
       glass = null;

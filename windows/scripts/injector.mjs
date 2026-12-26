@@ -212,6 +212,8 @@ function parseArgs(argv) {
     screenshot: null,
     reload: false,
     browserId: null,
+    softwareVideoDecode: false,
+    suppressDecodeCompatibilityHint: false,
     themeDir: path.join(root, "assets"),
     pauseFile: null,
     operationKind: null,
@@ -238,6 +240,8 @@ function parseArgs(argv) {
     else if (arg === "--operation-message") options.operationMessage = argv[++i];
     else if (arg === "--operation-token") options.operationToken = argv[++i];
     else if (arg === "--reload") options.reload = true;
+    else if (arg === "--software-video-decode") options.softwareVideoDecode = true;
+    else if (arg === "--suppress-decode-compatibility-hint") options.suppressDecodeCompatibilityHint = true;
     else if (arg === "--self-test") options.mode = "self-test";
     else if (arg === "--check-payload") options.mode = "check-payload";
     else throw new Error(`Unknown argument: ${arg}`);
@@ -2405,7 +2409,14 @@ export async function verifySession(
   expectedThemeId = null,
   expectedRevision = null,
   previousSample = undefined,
+  verificationOptions = {},
 ) {
+  const softwareVideoDecode = verificationOptions?.softwareVideoDecode === true;
+  const suppressDecodeCompatibilityHint =
+    verificationOptions?.suppressDecodeCompatibilityHint === true;
+  const compatibilityHint = suppressDecodeCompatibilityHint ? null : softwareVideoDecode
+    ? "Video decode still failed after launching with -SoftwareVideoDecode. The video codec or file may be unsupported."
+    : "Video decode failed. Try a fresh launch with -SoftwareVideoDecode.";
   const nativeWindow = await inspectTargetWindow(session, targetId);
   return session.evaluate(`(() => {
     const box = (node) => {
@@ -2519,8 +2530,8 @@ export async function verifySession(
       mediaPresent: Boolean(media),
       performanceMode: runtime?.config?.performanceMode ?? "smooth",
       mediaErrorCode: media?.error?.code ?? null,
-      decodeCompatibilityHint: media?.error?.code === 3
-        ? "Video decode failed. Try a fresh launch with -SoftwareVideoDecode." : null,
+      decodeCompatibilityHint: null,
+      decodePlaybackFailed: false,
       mediaReady: recoveredFrame != null ? recoveredFrame > 0 : Boolean(runtime?.mediaUrl && media && !media.error && !media.ended &&
         !media.paused && media.readyState >= 2 && Number.isFinite(media.currentTime)),
       mediaTime: recoveredFrame ?? media?.currentTime ?? null,
@@ -2633,10 +2644,18 @@ export async function verifySession(
       : result.mediaReady && advancing &&
         (!result.mediaStream || result.streamStats?.status === 'direct' ||
           (result.streamStats?.chunks > 0 && result.streamStats?.bytes > 0)));
-    result.pass = result.installed && result.version === result.expectedVersion &&
+    const renderedShellPass = result.installed && result.version === result.expectedVersion &&
       result.stylePresent && result.businessClassPollution === 0 && !result.documentOverflow.x &&
       windowPass && (documentPass || visibilityDeferred) && viewportPass && structurePass &&
-      payloadPass && homePass &&
+      payloadPass && homePass;
+    const activeVideoPlayback = result.mediaType === 'video' && result.transport !== 'poster' &&
+      documentPass && !visibilityDeferred && result.mediaPresent &&
+      Number.isFinite(reveal) && reveal > 0 && opacityMatches &&
+      media?.error?.code === 3 && !(recoveredFrame > 0);
+    result.decodePlaybackFailed = Boolean(renderedShellPass && activeVideoPlayback && !videoPass);
+    result.decodeCompatibilityHint = result.decodePlaybackFailed
+      ? ${JSON.stringify(compatibilityHint)} : null;
+    result.pass = renderedShellPass &&
       (visibilityDeferred || result.mediaType !== 'video' ||
         (result.transport === 'poster' ? result.posterReady : videoPass));
     return result;
@@ -2649,13 +2668,17 @@ async function waitForVerifiedSession(
   timeoutMs,
   expectedThemeId = null,
   expectedRevision = null,
+  verificationOptions = {},
 ) {
   const deadline = Date.now() + timeoutMs;
   let lastResult;
   let lastError;
   while (Date.now() < deadline) {
     try {
-      lastResult = await verifySession(session, targetId, expectedThemeId, expectedRevision, lastResult ?? null);
+      lastResult = await verifySession(
+        session, targetId, expectedThemeId, expectedRevision, lastResult ?? null,
+        verificationOptions,
+      );
       lastError = null;
       if (lastResult.pass) return lastResult;
     } catch (error) {
@@ -2729,6 +2752,10 @@ async function runOneShot(options) {
     )));
   }
   let loadedPayload = null;
+  const verificationOptions = {
+    softwareVideoDecode: options.softwareVideoDecode === true,
+    suppressDecodeCompatibilityHint: options.suppressDecodeCompatibilityHint === true,
+  };
   try {
     loadedPayload = (options.mode === "once" || options.mode === "verify" || options.reload)
       ? await loadPayload(options.themeDir) : null;
@@ -2787,8 +2814,9 @@ async function runOneShot(options) {
               options.timeoutMs,
               loadedPayload?.theme.id ?? null,
               loadedPayload?.revision ?? null,
+              verificationOptions,
             )
-            : await verifySession(session, target.id);
+            : await verifySession(session, target.id, null, null, undefined, verificationOptions);
         results.push({ targetId: target.id, markers: probe.markers, result: verified });
         if (operationToken) {
           const passed = options.mode === "remove" ? verified === true : verified?.pass;
