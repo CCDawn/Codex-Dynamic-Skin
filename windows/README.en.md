@@ -264,6 +264,8 @@ The manager shows the target separately from measured playback. A missing measur
 
 Let the client choose the decoder by default. Software decoding can increase CPU use. Reserve it for troubleshooting. The launch flag indicates a preference. To confirm hardware decoding, check the active decoder and GPU video decode engine while the wallpaper is playing.
 
+After checking the local video, the client reads it into a playback snapshot when supported. A theme switch freezes the previous frame and releases its decoder. Clients without the required file API can still load the video in chunks. If the file changes while loading, wait for it to finish saving and select it again.
+
 The recovery reader accepts up to 16 MiB of MP4 `moov` data and up to 8 MiB per compressed video sample. These limits do not apply to healthy native playback.
 
 The watcher pauses video and scene playback after two fully covered samples. It resumes when visible and keeps playing if multiple windows make the target ambiguous. Optional environment variables are read at startup.

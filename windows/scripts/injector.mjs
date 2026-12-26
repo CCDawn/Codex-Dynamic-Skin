@@ -930,6 +930,14 @@ function parseCdpMessage(data) {
   }
 }
 
+function checkedRendererResult(result) {
+  if (result.exceptionDetails) {
+    const detail = result.exceptionDetails.exception?.description ?? result.exceptionDetails.text;
+    throw new Error(`Renderer evaluation failed: ${detail}`);
+  }
+  return result.result;
+}
+
 function browserIdFromVersion(version, port) {
   const url = validatedDebuggerUrl(version, port);
   const parsed = new URL(url);
@@ -993,7 +1001,12 @@ class CdpSession {
     }
     if (message.id) {
       const waiter = this.pending.get(message.id);
-      if (!waiter) return;
+      if (!waiter) {
+        // Timed-out Runtime calls can resolve later with a retained object.
+        const orphan = message.result?.result?.objectId;
+        if (typeof orphan === "string" && orphan) releaseRuntimeObject(this, orphan);
+        return;
+      }
       clearTimeout(waiter.timeout);
       this.pending.delete(message.id);
       if (message.error) {
@@ -1041,11 +1054,7 @@ class CdpSession {
       returnByValue: true,
       userGesture: false,
     });
-    if (result.exceptionDetails) {
-      const detail = result.exceptionDetails.exception?.description ?? result.exceptionDetails.text;
-      throw new Error(`Renderer evaluation failed: ${detail}`);
-    }
-    return result.result?.value;
+    return checkedRendererResult(result)?.value;
   }
 
   close() {
@@ -1286,6 +1295,14 @@ async function resolvePerformanceProxy(rawMedia, themeDir) {
     throw new Error("media.proxy must be an MP4 or WebM video");
   }
   return realProxyPath;
+}
+
+function videoFileKey(stat) {
+  return JSON.stringify([stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs]);
+}
+
+function videoFileIdentity(stat) {
+  return createHash("sha256").update(videoFileKey(stat)).digest("hex");
 }
 
 async function readVideoSignature(videoPath, extension) {
@@ -1652,9 +1669,7 @@ export async function loadTheme(themeDir, preferenceOptions = {}) {
     }
     mediaMime = await readVideoSignature(realMediaPath, extension);
     theme.artMetadata = { ratio: 16 / 9 };
-    mediaHash.update(JSON.stringify([
-      mediaStat.dev, mediaStat.ino, mediaStat.size, mediaStat.mtimeMs, mediaStat.ctimeMs,
-    ]));
+    mediaHash.update(videoFileKey(mediaStat));
   }
   theme.media.mime = mediaMime;
   theme.media.size = mediaStat.size;
@@ -1956,6 +1971,157 @@ async function connectCodexTargets(port, timeoutMs, expectedBrowserId) {
   throw new Error(`No verified Codex renderer on 127.0.0.1:${port}: ${lastError?.message ?? "timed out"}`);
 }
 
+const VIDEO_TRANSFER_BEGIN = `function(mime, size) {
+  return this === window.__CODEX_DREAM_SKIN_STATE__ && this.beginMedia({ mime, size }) === true;
+}`;
+const VIDEO_TRANSFER_APPEND = `function(encoded) {
+  return this === window.__CODEX_DREAM_SKIN_STATE__ && this.appendMedia(encoded) === true;
+}`;
+const VIDEO_TRANSFER_COMMIT = `function() {
+  return this === window.__CODEX_DREAM_SKIN_STATE__ && this.commitMedia() === true;
+}`;
+
+function releaseRuntimeObject(session, objectId) {
+  // Cleanup must not add another timeout to an already failing transfer.
+  try {
+    void session.send("Runtime.releaseObject", { objectId }).catch(() => {});
+  } catch {}
+}
+
+function callRuntimeFunction(session, objectId, functionDeclaration, values = []) {
+  return session.send("Runtime.callFunctionOn", {
+    objectId,
+    functionDeclaration,
+    arguments: values.map((value) => ({ value })),
+    awaitPromise: true,
+    returnByValue: true,
+    userGesture: false,
+  });
+}
+
+async function beginRuntimeVideoTransfer(session, mediaMime, mediaSize) {
+  if (typeof session.send !== "function") return null;
+  // Anchor callFunctionOn to the same default main-world context as evaluate.
+  // The first invoke happens before any media state is written, so an old
+  // protocol can still choose one compatible transport for the whole upload.
+  const response = await session.send("Runtime.evaluate", {
+    expression: "window.__CODEX_DREAM_SKIN_STATE__",
+    awaitPromise: true,
+    returnByValue: false,
+    userGesture: false,
+  });
+  const objectId = checkedRendererResult(response)?.objectId;
+  if (typeof objectId !== "string" || !objectId) throw new Error("Renderer transfer context unavailable");
+  let start;
+  try {
+    start = await callRuntimeFunction(
+      session, objectId, VIDEO_TRANSFER_BEGIN, [mediaMime, mediaSize],
+    );
+  } catch (error) {
+    releaseRuntimeObject(session, objectId);
+    if (error?.cdpCode === -32601) return null;
+    throw error;
+  }
+  try {
+    const began = checkedRendererResult(start)?.value;
+    if (began !== true) throw new Error("Renderer rejected the video transfer");
+  } catch (error) {
+    releaseRuntimeObject(session, objectId);
+    throw error;
+  }
+  return {
+    async append(encoded) {
+      const result = await callRuntimeFunction(session, objectId, VIDEO_TRANSFER_APPEND, [encoded]);
+      return checkedRendererResult(result)?.value;
+    },
+    async commit() {
+      const result = await callRuntimeFunction(session, objectId, VIDEO_TRANSFER_COMMIT);
+      return checkedRendererResult(result)?.value;
+    },
+    release: () => releaseRuntimeObject(session, objectId),
+  };
+}
+
+// Only a validated, unchanged file selected by loadTheme may use this path.
+// The temporary input never joins the page or touches the user's composer.
+async function prepareNativeVideo(session, payload, stat) {
+  if (!payload.revision || !payload.mediaIdentity || typeof session.send !== "function") return null;
+  const { mediaPath, mediaMime, mediaSize, revision } = payload;
+  if (videoFileIdentity(stat) !== payload.mediaIdentity || !path.isAbsolute(mediaPath) ||
+      await fs.realpath(mediaPath) !== mediaPath) {
+    throw new Error("Theme video changed before transfer");
+  }
+  const input = checkedRendererResult(await session.send("Runtime.evaluate", {
+    expression: `(() => {
+      const state = window.__CODEX_DREAM_SKIN_STATE__;
+      if (location.protocol !== "app:" || window.top !== window ||
+          state?.revision !== ${JSON.stringify(revision)} ||
+          state.config?.mediaType !== "video" || state.config.streamUrl ||
+          state.config.mediaSize !== ${mediaSize} || state.config.mediaMime !== ${JSON.stringify(mediaMime)}) {
+        throw Error("Wallpaper document changed before transfer");
+      }
+      if (typeof TransformStream !== "function" || typeof File.prototype.stream !== "function") return null;
+      const input = document.createElement("input");
+      input.type = "file";
+      return input;
+    })()`,
+    returnByValue: false, userGesture: false,
+  }));
+  if (input?.subtype === "null") return null;
+  const objectId = input?.objectId;
+  if (!objectId) throw new Error("Video file input unavailable");
+  try {
+    try {
+      await session.send("DOM.setFileInputFiles", { objectId, files: [mediaPath] });
+    } catch (error) {
+      // Unsupported command or objectId parameter. No media state changed.
+      if (error?.cdpCode === -32601 || error?.cdpCode === -32602) return null;
+      throw new Error("Could not attach the validated wallpaper file");
+    }
+    // A raw File or slice can still depend on the staged path, which may be
+    // replaced during a theme change. Consume it before publishing the Blob.
+    const pending = session.send("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: `async function(size, mime) {
+        const file = this.files?.[0];
+        if (this.isConnected || this.files?.length !== 1 || file.size !== size) throw Error("Invalid video source");
+        this.value = "";
+        const bytes = file.stream().pipeThrough(new TransformStream());
+        const data = await new Response(bytes).blob();
+        if (data.size !== size) throw Error("Incomplete video snapshot");
+        return data.slice(0, size, mime);
+      }`,
+      arguments: [{ value: mediaSize }, { value: mediaMime }],
+      awaitPromise: true, returnByValue: false, userGesture: false,
+    });
+    // A missing method cannot have executed the snapshot function. Never
+    // retry timeouts, failed reads or an ambiguous install.
+    const reply = await pending.catch((error) => {
+      if (error?.cdpCode === -32601) return null;
+      throw error;
+    });
+    if (reply === null) return null;
+    const snapshot = checkedRendererResult(reply)?.objectId;
+    if (!snapshot) throw new Error("Video file snapshot unavailable");
+    try {
+      if (videoFileIdentity(await fs.stat(mediaPath)) !== payload.mediaIdentity) {
+        throw new Error("Theme video changed during transfer");
+      }
+      const result = await callRuntimeFunction(session, snapshot,
+        `function(revision) {
+          const state = window.__CODEX_DREAM_SKIN_STATE__;
+          return state?.revision === revision && state.installVideoBlob(this) === true;
+        }`, [revision]);
+      if (checkedRendererResult(result)?.value !== true) throw new Error("Renderer rejected the video snapshot");
+      return { bytes: mediaSize, chunks: 1 };
+    } finally {
+      releaseRuntimeObject(session, snapshot);
+    }
+  } finally {
+    releaseRuntimeObject(session, objectId);
+  }
+}
+
 export async function transferVideoToSession(session, loadedPayload) {
   if (!loadedPayload?.mediaPath ||
       (loadedPayload.mediaType && loadedPayload.mediaType !== "video")) {
@@ -1974,38 +2140,50 @@ export async function transferVideoToSession(session, loadedPayload) {
     throw new Error("Theme video changed before transfer completed");
   }
   const stateExpression = "window.__CODEX_DREAM_SKIN_STATE__";
-  const began = await session.evaluate(
-    `${stateExpression}?.beginMedia(${JSON.stringify({ mime: mediaMime, size: mediaSize })}) === true`,
-  );
-  if (!began) throw new Error("Renderer rejected the video transfer");
-  const handle = await fs.open(mediaPath, "r");
-  let offset = 0;
-  let chunks = 0;
+  const snapshot = await prepareNativeVideo(session, loadedPayload, stat);
+  if (snapshot) return snapshot;
+  let runtime = null;
   try {
-    const buffer = Buffer.alloc(VIDEO_CHUNK_BYTES);
-    while (offset < mediaSize) {
-      const length = Math.min(buffer.length, mediaSize - offset);
-      const { bytesRead } = await handle.read(buffer, 0, length, offset);
-      if (bytesRead < 1) throw new Error("Theme video ended during transfer");
-      const encoded = buffer.subarray(0, bytesRead).toString("base64");
-      const accepted = await session.evaluate(
-        `${stateExpression}?.appendMedia(${JSON.stringify(encoded)}) === true`,
+    runtime = await beginRuntimeVideoTransfer(session, mediaMime, mediaSize);
+    const began = runtime
+      ? true
+      : await session.evaluate(
+        `${stateExpression}?.beginMedia(${JSON.stringify({ mime: mediaMime, size: mediaSize })}) === true`,
       );
-      if (!accepted) throw new Error("Renderer rejected a video transfer chunk");
-      offset += bytesRead;
-      chunks += 1;
+    if (began !== true) throw new Error("Renderer rejected the video transfer");
+    const handle = await fs.open(mediaPath, "r");
+    let offset = 0;
+    let chunks = 0;
+    try {
+      const buffer = Buffer.alloc(VIDEO_CHUNK_BYTES);
+      while (offset < mediaSize) {
+        const length = Math.min(buffer.length, mediaSize - offset);
+        const { bytesRead } = await handle.read(buffer, 0, length, offset);
+        if (bytesRead < 1) throw new Error("Theme video ended during transfer");
+        const encoded = buffer.subarray(0, bytesRead).toString("base64");
+        const accepted = runtime
+          ? await runtime.append(encoded)
+          : await session.evaluate(`${stateExpression}?.appendMedia(${JSON.stringify(encoded)}) === true`);
+        if (accepted !== true) throw new Error("Renderer rejected a video transfer chunk");
+        offset += bytesRead;
+        chunks += 1;
+      }
+    } finally {
+      await handle.close();
     }
+    const completedStat = await fs.stat(mediaPath);
+    if (!completedStat.isFile() || completedStat.size !== stat.size ||
+        completedStat.mtimeMs !== stat.mtimeMs) {
+      throw new Error("Theme video changed during transfer");
+    }
+    const committed = runtime
+      ? await runtime.commit()
+      : await session.evaluate(`${stateExpression}?.commitMedia() === true`);
+    if (committed !== true) throw new Error("Renderer rejected the completed video transfer");
+    return { bytes: offset, chunks };
   } finally {
-    await handle.close();
+    runtime?.release();
   }
-  const completedStat = await fs.stat(mediaPath);
-  if (!completedStat.isFile() || completedStat.size !== stat.size ||
-      completedStat.mtimeMs !== stat.mtimeMs) {
-    throw new Error("Theme video changed during transfer");
-  }
-  const committed = await session.evaluate(`${stateExpression}?.commitMedia() === true`);
-  if (!committed) throw new Error("Renderer rejected the completed video transfer");
-  return { bytes: offset, chunks };
 }
 
 export async function setOpacityOnSession(session, value, previousRevision = null, nextRevision = null) {

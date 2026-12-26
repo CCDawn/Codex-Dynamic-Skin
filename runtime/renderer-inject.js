@@ -176,21 +176,30 @@
     if (!document.body || !previous || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return null;
     try {
       const video = document.getElementById(MEDIA_ID);
-      const layer = document.createElement("canvas");
-      if (!layer.animate) return null;
-      const style = getComputedStyle(video || document.body);
-      let source = video || previous.decodedArt;
+      const source = video || previous.decodedArt;
       if (!source) return null;
-      layer.width = source.videoWidth || source.naturalWidth || source.width;
-      layer.height = source.videoHeight || source.naturalHeight || source.height;
-      if (!layer.width || !layer.height || layer.width * layer.height > 16777216) return null;
-      layer.getContext("2d").drawImage(source,0,0);
+      const width = source.videoWidth || source.naturalWidth || source.width;
+      const height = source.videoHeight || source.naturalHeight || source.height;
+      if (!width || !height || width * height > 16777216) return null;
+      // Only a detached, known-still theme image can be retained safely.
+      // Freeze videos before cleanup so no decoder overlaps the next one.
+      const keepImage = !video && source.tagName === "IMG" && source.complete &&
+        !source.isConnected && previous.stillArtUrls?.has(source.src);
+      const layer = keepImage ? source : document.createElement("canvas");
+      if (!layer.animate) return null;
+      if (!keepImage) {
+        layer.width = width;
+        layer.height = height;
+        layer.getContext("2d").drawImage(source,0,0);
+      }
+      const style = getComputedStyle(video || document.body);
       layer.setAttribute("aria-hidden","true");
       Object.assign(layer.style,{position:"fixed",inset:"0",width:"100vw",height:"100vh",
         zIndex:"-1",pointerEvents:"none",objectFit:video ? style.objectFit : style.backgroundSize === "contain" ? "contain" : "cover",
         objectPosition:video ? style.objectPosition : style.backgroundPosition,
         objectViewBox:style.objectViewBox, opacity:String(previous.config?.wallpaperReveal ?? 1)});
-      document.body.appendChild(layer);
+      if (keepImage) layer.draggable = false;
+      if (layer.parentElement !== document.body) document.body.appendChild(layer);
       return layer;
     } catch { return null; }
   };
@@ -200,8 +209,12 @@
     if (!layer || layer.released) return;
     layer.released = true;
     layer.remove();
-    if (layer.width !== 0) layer.width = 0;
-    if (layer.height !== 0) layer.height = 0;
+    if (layer.tagName === "IMG") {
+      layer.removeAttribute("src");
+    } else {
+      layer.width = 0;
+      layer.height = 0;
+    }
     const animation = layer.fadeAnimation;
     layer.fadeAnimation = null;
     try { animation?.cancel?.(); } catch {}
@@ -234,21 +247,40 @@
 
   // Sample small regions once for stills and three times during video startup.
   // Freeze the result to avoid pumping brightness when a scene changes.
-  let glass = null, sampleTimer;
+  let glass = null, sampleTimer, sampleGeneration = 0;
   const readyFrame = (source) => {
     if (window[STATE_KEY]?.installToken !== installToken) return;
     fade();
     if (glass || !source || videoConfig.wallpaperReveal <= 0) return;
     clearTimeout(sampleTimer);
+    const generation = ++sampleGeneration;
+    const stale = () => generation !== sampleGeneration ||
+      window[STATE_KEY]?.installToken !== installToken || glass || fileIdle();
     const samples = [];
-    const read = () => {
-      if (window[STATE_KEY]?.installToken !== installToken || glass || fileIdle()) return;
+    let ctx;
+    const read = async () => {
+      if (stale()) return;
       try {
-        const tile = document.createElement("canvas");
-        tile.width = 24;
-        tile.height = 16;
-        const ctx = tile.getContext("2d",{willReadFrequently:true});
-        ctx.drawImage(source,0,0,24,16);
+        if (!ctx) {
+          const tile = document.createElement("canvas");
+          tile.width = 24;
+          tile.height = 16;
+          ctx = tile.getContext("2d",{willReadFrequently:true});
+        }
+        // Resize only the palette sample before CPU readback. Drawing a
+        // hardware video directly can cache a full-size RGBA conversion.
+        let bitmap;
+        if (source.tagName === "VIDEO" && typeof window.createImageBitmap === "function") {
+          try {
+            bitmap = await window.createImageBitmap(source, {resizeWidth:24, resizeHeight:16});
+          } catch { /* Older clients can still sample the video directly. */ }
+        }
+        try {
+          if (stale()) return;
+          ctx.drawImage(bitmap || source,0,0,24,16);
+        } finally {
+          bitmap?.close();
+        }
         const pixels = ctx.getImageData(0,0,24,16).data;
         const region = (x,y,w,h) => {
           const sum = [0,0,0];
@@ -340,6 +372,7 @@
   const existingStyleRegistry = window[STYLE_REGISTRY_KEY];
   const styleRegistry = existingStyleRegistry instanceof Set ? existingStyleRegistry : new Set();
   window[STYLE_REGISTRY_KEY] = styleRegistry;
+  const stillArtUrls = new Set();
   const makeArtUrl = artDataUrl => {
     if (!artDataUrl) return null;
     const comma = artDataUrl.indexOf(",");
@@ -348,7 +381,11 @@
     const binary = atob(artDataUrl.slice(comma + 1));
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-    return URL.createObjectURL(new Blob([bytes], { type: mime }));
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    // A marker in unrelated bytes may conservatively select a snapshot.
+    if (mime === "image/jpeg" || (mime === "image/png" && !binary.includes("acTL")) ||
+        (mime === "image/webp" && !binary.includes("ANIM"))) stillArtUrls.add(url);
+    return url;
   };
   const artUrl = makeArtUrl(artDataUrl);
   const darkUrl = THEME.darkCompanion ? makeArtUrl(THEME.darkCompanion) : null;
@@ -2199,15 +2236,9 @@
     return true;
   };
 
-  const commitMedia = () => {
-    if (!mediaTransfer || mediaTransfer.received !== mediaTransfer.expected) return false;
-    sourceBlob = new Blob(mediaTransfer.chunks, { type: mediaTransfer.mime });
-    const nextUrl = URL.createObjectURL(sourceBlob);
-    // The Blob owns a snapshot. Release the private base64 decode buffers
-    // now instead of waiting for another GC cycle after a large transfer.
-    try {
-      for (const chunk of mediaTransfer.chunks) chunk.buffer.transfer?.(0);
-    } catch { /* Older clients can rely on normal garbage collection. */ }
+  const publishMedia = (blob) => {
+    const nextUrl = URL.createObjectURL(blob);
+    sourceBlob = blob;
     mediaTransfer = null;
     if (mediaUrl) URL.revokeObjectURL(mediaUrl);
     mediaUrl = nextUrl;
@@ -2215,6 +2246,23 @@
     if (state?.installToken === installToken) state.mediaUrl = mediaUrl;
     syncMediaElement();
     return true;
+  };
+
+  const installVideoBlob = (blob) => {
+    if (!(blob instanceof Blob) || videoConfig.streamUrl ||
+        window[STATE_KEY]?.installToken !== installToken ||
+        !beginMedia({mime:blob.type, size:blob.size})) return false;
+    return publishMedia(blob);
+  };
+
+  const commitMedia = () => {
+    if (!mediaTransfer || mediaTransfer.received !== mediaTransfer.expected) return false;
+    const blob = new Blob(mediaTransfer.chunks, { type: mediaTransfer.mime });
+    // The Blob owns a snapshot. Release the decode buffers immediately.
+    try {
+      for (const chunk of mediaTransfer.chunks) chunk.buffer.transfer?.(0);
+    } catch { /* Older clients can rely on normal garbage collection. */ }
+    return publishMedia(blob);
   };
 
   // Codex 26.930 retains previous routes in the DOM. Their anchors must not
@@ -2573,7 +2621,9 @@
     window[DISABLED_KEY] = true;
     disposeBackup();
     sourceBlob = null;
+    mediaTransfer = null;
     removeOutgoing();
+    sampleGeneration++;
     clearTimeout(sampleTimer);
 
     window.removeEventListener?.("dream-skin-power",powerChanged);
@@ -2702,6 +2752,7 @@
     navigation: navigationApi,
     navigationHandler,
     artUrl,
+    stillArtUrls,
     posterArtUrl,
     installToken,
     styleMode,
@@ -2733,6 +2784,7 @@
     beginMedia,
     appendMedia,
     commitMedia,
+    installVideoBlob,
     setWallpaperReveal,
     stopStream,
     detectShellAppearance,

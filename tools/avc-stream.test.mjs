@@ -722,8 +722,10 @@ test("recoverVideo feeds cached samples synchronously and avoids idle pump promi
 });
 
 test("committing a Blob frees transfer buffers without changing playback bytes", async () => {
-  const start = source.indexOf("const commitMedia =");
-  const end = source.indexOf("\n  };", start);
+  const start = source.indexOf("const publishMedia =");
+  const commitStart = source.indexOf("const commitMedia =", start);
+  const end = source.indexOf("\n  };", commitStart);
+  assert.ok(start >= 0 && commitStart > start && end > commitStart);
   const commit = source.slice(start, end + 5);
   for (const mode of ["supported", "missing", "throws"]) {
     const chunks = [Uint8Array.of(1,2,3), Uint8Array.of(4,5)];
