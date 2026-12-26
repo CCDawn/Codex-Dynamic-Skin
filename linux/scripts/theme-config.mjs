@@ -20,7 +20,9 @@ if (!["auto", "light", "dark", "none"].includes(appearance)) {
   throw new Error(`Unsupported appearance "${appearanceArg}"; expected auto, light, dark, or none.`);
 }
 // "none" (the wallpaper-only default) must not leave any trace in the user's
-// config: it never pins and always restores the pre-install line.
+// config: it never pins, and only releases a fixed-appearance pin that is
+// still exactly the line this tool wrote.  A missing owner marker or a user
+// edit leaves appearanceTheme untouched.
 const pinsAppearance = appearance === "light" || appearance === "dark";
 
 function tomlStructureForLine(line) {
@@ -149,6 +151,14 @@ function validateBackup(backup) {
   ) {
     throw new Error("Theme backup identity or schema does not match this config; nothing was restored.");
   }
+  if (
+    Object.hasOwn(backup, "pinnedAppearance")
+    && backup.pinnedAppearance !== null
+    && backup.pinnedAppearance !== "light"
+    && backup.pinnedAppearance !== "dark"
+  ) {
+    throw new Error("Theme backup contains an invalid pinned appearance; nothing was changed.");
+  }
   const expectedKeys = [...settings.keys()];
   const actualKeys = Object.keys(backup.values);
   if (
@@ -181,6 +191,11 @@ function replaceSetting(body, key, line) {
   if (pattern.test(body)) return body.replace(pattern, `${line}${newline}`);
   const separator = body.length && !body.endsWith("\n") ? newline : "";
   return `${body}${separator}${line}${newline}`;
+}
+
+function currentSettingLine(body, key) {
+  const { matches } = settingLines(body, key);
+  return matches[0]?.replace(/\r$/, "") ?? null;
 }
 
 async function atomicWrite(file, value, modeBits, expectedBytes = null, expectedStat = null) {
@@ -312,6 +327,7 @@ async function main() {
         createdAt: new Date().toISOString(),
         configPath,
         values,
+        pinnedAppearance: null,
       };
       await fs.mkdir(path.dirname(backupPath), { recursive: true, mode: 0o700 });
       await assertConfigUnchanged(originalBytes, originalStat);
@@ -322,6 +338,34 @@ async function main() {
     // writes the pre-install line back so the user's own choice returns.
     const backup = JSON.parse(decodeStrictUtf8(await fs.readFile(backupPath), "Theme backup"));
     validateBackup(backup);
+    if (appearance === "none") {
+      const pinnedAppearance = backup.pinnedAppearance === "light" || backup.pinnedAppearance === "dark"
+        ? backup.pinnedAppearance
+        : null;
+      if (pinnedAppearance === null) {
+        console.log("Saved base-theme backup; left Codex appearanceTheme at the user's own value (none never pins it).");
+        return;
+      }
+      const expectedPin = `appearanceTheme = "${pinnedAppearance}"`;
+      if (currentSettingLine(section.body, "appearanceTheme") !== expectedPin) {
+        // The user changed or removed the line after the pin was written.
+        // Clear only our ownership marker so their edit stays authoritative.
+        backup.pinnedAppearance = null;
+        await atomicWrite(backupPath, `${JSON.stringify(backup, null, 2)}\n`, 0o600);
+        console.log("Left Codex appearanceTheme unchanged because it no longer matches the value Dream Skin pinned.");
+        return;
+      }
+      const body = replaceSetting(section.body, "appearanceTheme", backup.values.appearanceTheme ?? null);
+      if (body !== section.body) {
+        const updated = content.slice(0, section.bodyStart) + body + content.slice(section.bodyEnd);
+        await assertConfigUnchanged(originalBytes, originalStat);
+        await atomicWrite(configPath, updated, originalStat.mode & 0o777, originalBytes, originalStat);
+      }
+      backup.pinnedAppearance = null;
+      await atomicWrite(backupPath, `${JSON.stringify(backup, null, 2)}\n`, 0o600);
+      console.log("Released the appearanceTheme pin written for the previous fixed-appearance theme and restored the user's original value.");
+      return;
+    }
     const desired = pinsAppearance
       ? `appearanceTheme = "${appearance}"`
       : backup.values.appearanceTheme ?? null;
@@ -330,6 +374,11 @@ async function main() {
       const updated = content.slice(0, section.bodyStart) + body + content.slice(section.bodyEnd);
       await assertConfigUnchanged(originalBytes, originalStat);
       await atomicWrite(configPath, updated, originalStat.mode & 0o777, originalBytes, originalStat);
+    }
+    const nextPinnedAppearance = pinsAppearance ? appearance : null;
+    if (backup.pinnedAppearance !== nextPinnedAppearance) {
+      backup.pinnedAppearance = nextPinnedAppearance;
+      await atomicWrite(backupPath, `${JSON.stringify(backup, null, 2)}\n`, 0o600);
     }
     console.log(pinsAppearance
       ? `Saved base-theme backup; pinned Codex appearanceTheme = "${appearance}" to match the theme (Restore puts the original back).`

@@ -71,8 +71,28 @@ test("battery switch only uses an existing matching 24 fps local proxy",async t=
   const load=async onBattery=>(await loadTheme(active,{
     preferencesPath:path.join(dir,"theme-preferences.json"),onBattery})).mediaPath;
   assert.equal(await load(true),source);
+  const open = fs.open;
+  let reads = 0;
+  t.mock.method(fs, "open", async (file, ...args) => {
+    const handle = await open(file, ...args);
+    if (file === source) {
+      const stream = handle.createReadStream.bind(handle);
+      handle.createReadStream = options => { reads++; return stream(options); };
+    }
+    return handle;
+  });
+  await fs.writeFile(proxy.replace("-512-", "-513-"),bytes);
+  assert.equal(await load(true),source);
+  assert.equal(reads,0);
   await fs.writeFile(proxy,bytes);
   assert.equal(await load(true),proxy);
+  assert.equal(await load(true),proxy);
+  assert.equal(reads,1);
+  const replacement = path.join(active, "replacement");
+  await fs.writeFile(replacement,bytes);
+  await fs.rename(replacement,source);
+  assert.equal(await load(true),proxy);
+  assert.equal(reads,2);
   assert.equal(await load(false),source);
   await fs.writeFile(proxy,"not a movie");
   assert.equal(await load(true),source);
@@ -80,4 +100,34 @@ test("battery switch only uses an existing matching 24 fps local proxy",async t=
   bytes[27]=7;
   await fs.writeFile(source,bytes);
   assert.equal(await load(true),source);
+});
+
+test("stable playback skips one write but polls every tick and publishes changes immediately", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),"ds-heartbeat-"));
+  t.after(() => fs.rm(dir,{recursive:true,force:true}));
+  let polls = 0, state = "playing", now = Date.now();
+  t.mock.method(Date,"now",() => now);
+  const session = {evaluate:async () => {
+    polls++;
+    return {state,width:1920,height:1080,fps:30,updatedAt:now};
+  }};
+  const file = path.join(dir,"playback-status.json");
+  const read = async () => JSON.parse(await fs.readFile(file,"utf8"));
+  let last;
+  const sample = async () => { last = await publishPlayback([session],dir,last); };
+  await sample();
+  now += 3400;
+  await sample();
+  assert.equal((await read()).updatedAt, now-3400);
+  now += 3400;
+  await sample();
+  assert.equal((await read()).updatedAt, now);
+  state = "paused";
+  now += 100;
+  await sample();
+  assert.equal((await read()).state, "paused");
+  await fs.unlink(file);
+  await sample();
+  assert.equal((await read()).state, "paused");
+  assert.equal(polls, 5);
 });

@@ -51,6 +51,53 @@ render_menu_item() {
   printf '%s' "$key"
 }
 
+saved_themes() {
+  local action="$1" node="${NODE:-}" d id name
+  local ids=()
+  [ -n "$node" ] && [ -x "$node" ] || node="$(command -v node 2>/dev/null || true)"
+  for d in "$STATE_ROOT"/themes/*; do
+    [ -d "$d" ] && [ ! -L "$d" ] && [ -f "$d/theme.json" ] && [ ! -L "$d/theme.json" ] || continue
+    id="${d##*/}"
+    [[ "$id" =~ ^[a-zA-Z0-9._-]{1,80}$ ]] || continue
+    name=""
+    if [ -n "$node" ] && [ -x "$node" ]; then
+      name="$("$node" -e '
+        const fs = require("node:fs");
+        try {
+          const file = process.argv[1];
+          if (fs.statSync(file).size > 1024 * 1024) process.exit(0);
+          const t = JSON.parse(fs.readFileSync(file, "utf8"));
+          process.stdout.write(String(t.name || t.id || "").replace(/[\x00-\x1f\x7f]/g, " "));
+        } catch {}' "$d/theme.json")"
+    fi
+    ids+=("$id")
+    if [ "$action" = select ]; then printf ' %d ' "${#ids[@]}"; fi
+    printf ' %s  %s\n' "$id" "$name"
+  done
+  if [ "${#ids[@]}" -eq 0 ]; then
+    printf ' 还没有已保存的主题。先用菜单 4 导入一个。\n'
+    return 0
+  fi
+  [ "$action" = select ] || return 0
+  printf ' 0  返回\n 选择 > '
+  local choice=""
+  read -r choice || { printf '\n'; return 0; }
+  case "$choice" in
+    ''|0) printf '\n'; return 0 ;;
+    *[!0-9]*) printf ' 无效选择：%s\n' "$choice"; return 1 ;;
+  esac
+  if [ "${#choice}" -gt 6 ]; then
+    printf ' 无效选择：%s\n' "$choice"
+    return 1
+  fi
+  local selected_index=$((10#$choice))
+  if [ "$selected_index" -lt 1 ] || [ "$selected_index" -gt "${#ids[@]}" ]; then
+    printf ' 无效选择：%s\n' "$choice"
+    return 1
+  fi
+  dispatch theme apply "${ids[$((selected_index - 1))]}"
+}
+
 menu_loop() {
   local choice=""
   local key=""
@@ -83,7 +130,11 @@ menu_loop() {
     case "$key" in
       '') printf ' 无效选择：%s\n' "$choice"; continue ;;
     esac
-    dispatch "$key" || continue
+    if [ "$key" = "theme" ]; then
+      saved_themes select || continue
+    else
+      dispatch "$key" || continue
+    fi
   done
 }
 
@@ -117,27 +168,12 @@ dispatch() {
           # ensure_node_runtime does, and it exits on failure). Resolve it
           # quietly here and fall back to a plain id listing when Node is
           # unavailable, so the interactive menu never dies on this branch.
-          [ -n "${NODE:-}" ] && [ -x "$NODE" ] || NODE="$(command -v node 2>/dev/null || true)"
-          if [ -d "$STATE_ROOT/themes" ]; then
-            for d in "$STATE_ROOT"/themes/*/; do
-              [ -d "$d" ] || continue
-              [ -f "${d}theme.json" ] || continue
-              local id="" name=""
-              id="$(basename "$d")"
-              if [ -n "$NODE" ] && [ -x "$NODE" ]; then
-                name="$("$NODE" -e 'const fs=require("node:fs");try{const t=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));process.stdout.write(String(t.name||t.id||""))}catch{}' "${d}theme.json")"
-              fi
-              printf ' %s  %s\n' "$id" "$name"
-            done
-          else
-            printf ' 还没有已保存的主题。先用菜单 4 导入一个。\n'
-          fi
+          saved_themes list
           ;;
         apply)
           local id="${2:-}"
           [ -n "$id" ] || { printf ' 用法：dreamskin theme apply <id>\n'; return 1; }
-          "$SCRIPT_DIR/switch-theme-linux.sh" --id "$id" \
-            && "$SCRIPT_DIR/start-dream-skin-linux.sh"
+          "$SCRIPT_DIR/switch-theme-linux.sh" --id "$id"
           ;;
         *) printf ' 用法：dreamskin theme list|apply <id>\n'; return 1 ;;
       esac

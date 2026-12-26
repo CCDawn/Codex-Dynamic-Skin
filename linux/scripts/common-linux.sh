@@ -473,7 +473,7 @@ active_theme_appearance() {
 const fs = require("node:fs");
 let appearance = "auto";
 try { appearance = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).appearance; } catch {}
-process.stdout.write(appearance === "light" || appearance === "dark" ? appearance : "auto");
+process.stdout.write(["light", "dark", "none"].includes(appearance) ? appearance : "auto");
 ' "$THEME_DIR/theme.json"
 }
 

@@ -193,11 +193,14 @@
         layer.getContext("2d").drawImage(source,0,0);
       }
       const style = getComputedStyle(video || document.body);
+      // Stills use background-size, so their computed object-view-box is
+      // always "none". Carry the old crop over before cleanup clears it.
+      const crop = !video && document.documentElement.style.getPropertyValue("--dream-wallpaper-view-box");
       layer.setAttribute("aria-hidden","true");
       Object.assign(layer.style,{position:"fixed",inset:"0",width:"100vw",height:"100vh",
         zIndex:"-1",pointerEvents:"none",objectFit:video ? style.objectFit : style.backgroundSize === "contain" ? "contain" : "cover",
         objectPosition:video ? style.objectPosition : style.backgroundPosition,
-        objectViewBox:style.objectViewBox, opacity:String(previous.config?.wallpaperReveal ?? 1)});
+        objectViewBox:crop || style.objectViewBox, opacity:String(previous.config?.wallpaperReveal ?? 1)});
       if (keepImage) layer.draggable = false;
       if (layer.parentElement !== document.body) document.body.appendChild(layer);
       return layer;
@@ -248,14 +251,25 @@
   // Sample small regions once for stills and three times during video startup.
   // Freeze the result to avoid pumping brightness when a scene changes.
   let glass = null, sampleTimer, sampleGeneration = 0;
+  let pendingTint = false;
+  const interruptTint = () => {
+    sampleGeneration++;
+    clearTimeout(sampleTimer);
+    pendingTint = true;
+  };
   const readyFrame = (source) => {
     if (window[STATE_KEY]?.installToken !== installToken) return;
     fade();
-    if (glass || !source || videoConfig.wallpaperReveal <= 0) return;
+    if (glass || !source) return;
+    if (fileIdle()) return interruptTint();
+    pendingTint = false;
     clearTimeout(sampleTimer);
     const generation = ++sampleGeneration;
-    const stale = () => generation !== sampleGeneration ||
-      window[STATE_KEY]?.installToken !== installToken || glass || fileIdle();
+    const stale = () => {
+      if (generation !== sampleGeneration || window[STATE_KEY]?.installToken !== installToken || glass) return true;
+      if (fileIdle()) { interruptTint(); return true; }
+      return false;
+    };
     const samples = [];
     let ctx;
     const read = async () => {
@@ -1305,7 +1319,8 @@
       }
     });
     check(samples.length === count && samples[0].type === "key" && ticks / scale <= 7200);
-    return {samples, config:{codec, description, hardwareAcceleration:"prefer-software"}};
+    return {samples, duration:Math.max(1, Math.round(ticks * 1e6 / scale)),
+      config:{codec, description, hardwareAcceleration:"prefer-software"}};
   };
 
   const AVC_MAX_MOOV_BYTES = 16 * 1024 * 1024;
@@ -1411,14 +1426,18 @@
         return Promise.reject(error);
       }
     };
-    return {samples: track.samples, config: track.config, readSample, close};
+    return {samples: track.samples, duration: track.duration,
+      config: track.config, readSample, close};
   };
 
   let backup = null, sourceBlob = null, failed = false, generation = 0;
+  let pendingRecovery = null;
   let covered = false, battery = false;
   const recoveryKey = "dream-avc-" + THEME.artKey;
   const disposeBackup = () => {
     generation++;
+    pendingRecovery?.abort?.();
+    pendingRecovery = null;
     backup?.close();
     backup = null;
     failed = false;
@@ -1427,11 +1446,16 @@
   // remains the fallback if a client lacks the API or rejects the stream.
   const createRecoverySurface = (onReady) => {
     let track, writer, video, context;
-    let lastCheck = 0, lastProgress = 0, stopped = false;
-    let presented = 0, dropped = 0, firstFrame = null;
+    let lastCheck = 0, stopped = false;
+    let presented = 0, dropped = 0, firstFrame = null, blockedFrame = null;
+    let pendingWriteAt = null, blockedSince = null;
     const releaseFirst = () => {
       firstFrame?.close();
       firstFrame = null;
+    };
+    const releaseBlocked = () => {
+      blockedFrame?.close();
+      blockedFrame = null;
     };
     // A successful writer.write() only means that the stream accepted a
     // frame. Installation and health must observe the compositor instead.
@@ -1441,8 +1465,8 @@
         if (q) {
           const count = q.totalVideoFrames - q.droppedVideoFrames;
           if (count > presented) {
-            lastProgress = performance.now();
             presented = count;
+            pendingWriteAt = null;
             releaseFirst();
           }
           dropped = Math.max(dropped, q.droppedVideoFrames);
@@ -1457,9 +1481,12 @@
         video.onloadeddata = video.onerror = null;
         video.srcObject = null;
       }
-      writer?.abort().catch(() => {});
-      track?.stop();
+      writer?.abort?.()?.catch?.(() => {});
+      track?.stop?.();
       video = writer = track = null;
+      pendingWriteAt = null;
+      blockedSince = null;
+      releaseBlocked();
     };
     const startStream = () => {
       if (typeof MediaStreamTrackGenerator !== "function") return false;
@@ -1473,11 +1500,25 @@
         video.onerror = stopStream;
         video.srcObject = new MediaStream([track]);
         video.play().catch(stopStream);
-        lastProgress = performance.now();
+        pendingWriteAt = null;
+        blockedSince = null;
         return true;
       } catch {
         stopStream();
         return false;
+      }
+    };
+    const enqueue = (frame, now) => {
+      // WritableStream can defer the first write until after the caller
+      // releases its frame. A clone shares pixel storage, not lifetime.
+      if (!firstFrame && !presented) firstFrame = frame.clone();
+      const pending = frame.clone();
+      if (pendingWriteAt === null) pendingWriteAt = now;
+      try {
+        writer.write(pending).catch(stopStream).finally(() => pending.close());
+      } catch (error) {
+        pending.close();
+        throw error;
       }
     };
     const draw = (frame, previous) => {
@@ -1486,26 +1527,32 @@
           const now = performance.now();
           if (now - lastCheck > 1000) {
             sample();
-            // Give initial playback a shorter deadline than a mid-stream stall.
-            if (now - lastProgress > (presented ? MEDIA_STALL_MS : 2000)) stopStream();
+            // A held frame has no pending write: elapsed time before the next
+            // source frame is normal. Only an unpresented write is a stall.
+            const deadline = presented ? MEDIA_STALL_MS : 2000;
+            if (pendingWriteAt !== null && now - pendingWriteAt > deadline) stopStream();
             lastCheck = now;
           }
-          if (writer && writer.desiredSize > 0 && track.readyState === "live") {
-            // WritableStream can defer the first write until after the caller
-            // releases its frame. A clone shares pixel storage, not lifetime.
-            if (!firstFrame && !presented) firstFrame = frame.clone();
-            const pending = frame.clone();
-            try {
-              writer.write(pending).catch(stopStream).finally(() => pending.close());
-            } catch (error) {
-              pending.close();
-              throw error;
+          if (!stopped && writer && track.readyState === "live") {
+            if (writer.desiredSize > 0) {
+              blockedSince = null;
+              releaseBlocked();
+              enqueue(frame, now);
+              return video;
             }
-            return video;
+            // Backpressure can be transient. Hold one latest clone and retry
+            // when the queue drains; only a sustained block leaves the stream.
+            blockedSince ??= now;
+            if (now - blockedSince <= MEDIA_STALL_MS) {
+              releaseBlocked();
+              blockedFrame = frame.clone();
+              return video;
+            }
           }
-        } catch { /* Retry on the canvas. */ }
-        stopStream();
+          if (!stopped) stopStream();
+        } catch { stopStream(); }
       }
+      releaseBlocked();
       if (!context) {
         const canvas = document.createElement("canvas");
         canvas.setAttribute("aria-hidden","true");
@@ -1524,33 +1571,65 @@
     // A sparse video can spend longer on its first frame than the entire
     // installation timeout. Poll during active ticks, even without new frames.
     const checkStartup = (previous) => {
-      if (!firstFrame || sample().frames || (video && performance.now() - lastProgress <= 2000)) return;
+      if (blockedFrame && video) {
+        const now = performance.now();
+        const live = writer && track?.readyState === "live";
+        if (live && writer.desiredSize <= 0 &&
+            now - blockedSince <= (presented ? MEDIA_STALL_MS : 2000)) return;
+        const frame = blockedFrame;
+        blockedFrame = null;
+        if (!live || writer.desiredSize <= 0) stopStream();
+        try { return draw(frame, previous); } finally { frame.close(); }
+      }
+      if (!firstFrame || sample().frames) return;
+      if (video && pendingWriteAt !== null && performance.now() - pendingWriteAt <= 2000) return;
       stopStream();
       if (firstFrame) return draw(firstFrame, previous);
     };
     return {
       draw, sample, checkStartup,
-      resetClock() { if (video) lastProgress = performance.now(); },
-      close() { stopStream(); releaseFirst(); },
+      resetClock() {
+        if (!video) return;
+        const now = performance.now();
+        lastCheck = now;
+        if (pendingWriteAt !== null) pendingWriteAt = now;
+        if (blockedSince !== null) blockedSince = now;
+      },
+      close() { stopStream(); releaseFirst(); releaseBlocked(); },
     };
   };
 
+  const canRecoverVideo = (media) => Boolean(
+    !backup && !failed && !pendingRecovery && !videoConfig.streamUrl &&
+    videoConfig.mediaMime === "video/mp4" && typeof VideoDecoder === "function" &&
+    sourceBlob && media && media === document.getElementById(MEDIA_ID) &&
+    window[STATE_KEY]?.installToken === installToken
+  );
+
   const recoverVideo = async (media) => {
-    if (backup || failed || !sourceBlob || media !== document.getElementById(MEDIA_ID) ||
-        window[STATE_KEY]?.installToken !== installToken || videoConfig.streamUrl) return;
+    if (!canRecoverVideo(media)) return false;
     const token = ++generation;
+    const nativePosition = media.currentTime;
     const frames = [];
-    let decoder, raf, index = 0, base = null, origin = 0, lastStamp = null;
+    let decoder, raf, index = 0, decodeCycle = 0;
+    let durationUs = 0, playbackRate = videoConfig.playbackRate || 1;
     let pumping = false, samples = null, stream = null, readController = null;
+    let surface = null;
+    let anchorMs = null, timelineStartUs = 0, resumePositionUs = 0, lastNow = 0;
+    let savedPreference = false;
     const current = () => generation === token && window[STATE_KEY]?.installToken === installToken;
-    const surface = createRecoverySurface(readyFrame);
+    if (typeof AbortController === "function") readController = new AbortController();
+    const pending = {abort: () => readController?.abort?.()};
+    pendingRecovery = pending;
+    const clearPending = () => { if (pendingRecovery === pending) pendingRecovery = null; };
     const close = () => {
-      surface.close();
+      clearPending();
+      surface?.close();
       if (raf) cancelAnimationFrame(raf);
       raf = null;
       if (decoder && decoder.state !== "closed") decoder.close();
       decoder = null;
-      for (const f of frames.splice(0)) f.close();
+      for (const item of frames.splice(0)) item.frame.close();
       readController?.abort();
       readController = null;
       stream?.close();
@@ -1562,37 +1641,88 @@
       close();
       failed = true;
       try { sessionStorage.removeItem(recoveryKey); } catch {}
+      // A remembered fallback may no longer be supported in this client.
+      // Give the native pipeline a chance if it has not been started yet.
+      if (!backup && !media.src && typeof syncMediaElement === "function") syncMediaElement();
     };
-    let savedPreference = false;
     const pause = () => {
+      if (anchorMs !== null) {
+        const elapsed = Math.max(0, lastNow - anchorMs);
+        resumePositionUs = timelineStartUs + elapsed * 1000 * playbackRate;
+        anchorMs = null;
+      }
       if (raf) cancelAnimationFrame(raf);
       raf = null;
-      base = null;
     };
-    backup = {close, pause, sample:surface.sample, drops:0, resume:()=>{}, element:media};
-    media.pause?.();
     try {
-      if (typeof VideoDecoder !== "function" || videoConfig.mediaMime !== "video/mp4") return fail();
       const source = sourceBlob;
-      if (source.size !== videoConfig.mediaSize) return fail();
-      if (typeof AbortController === "function") readController = new AbortController();
+      if (!source || source.size !== videoConfig.mediaSize) throw new Error("AVC source mismatch");
       const nextStream = await openAvcStream(source, {
         signal: readController?.signal ?? null,
         isCurrent: () => current() && !failed,
       });
-      if (!current()) return nextStream.close();
+      if (!current()) { nextStream.close(); clearPending(); return false; }
       stream = nextStream;
       samples = stream.samples;
+      durationUs = Number(stream.duration);
+      if (!Number.isFinite(durationUs) || durationUs <= 0 || !samples?.length) {
+        throw new Error("Unsupported AVC timing");
+      }
       const {config} = stream;
       const supported = await VideoDecoder.isConfigSupported(config);
-      if (!current()) return;
-      if (!supported.supported) return fail();
+      if (!current()) { close(); return false; }
+      if (!supported?.supported) throw new Error("Unsupported AVC decoder config");
+      if (fileIdle() || backup || failed || media !== document.getElementById(MEDIA_ID)) {
+        close();
+        return false;
+      }
+      // A native decoder can resume while the MP4 tables are being read.
+      if (!media.error && media.src && media.currentTime !== nativePosition) {
+        close();
+        return false;
+      }
+      const seconds = parkedTime ?? nativePosition;
+      const startUs = Number.isFinite(seconds) ? Math.max(0, Math.round(seconds * 1e6)) % durationUs : 0;
+      timelineStartUs = resumePositionUs = startUs;
+      const origin = samples[0].timestamp;
+      // Decode from the preceding sync sample, but never present preroll
+      // frames or charge them as drops. Composition order can differ from DTS.
+      let target = 0, key = 0;
+      if (startUs > 0) {
+        for (let i = 1; i < samples.length; i++) {
+          const sample = samples[i];
+          if (sample.type === "key") key = i;
+          if (sample.timestamp - origin <= startUs && sample.timestamp > samples[target].timestamp) {
+            target = i;
+            index = key;
+          }
+        }
+      }
+      const prerollUntil = samples[target].timestamp;
       decoder = new VideoDecoder({error:fail, output(frame) {
-        if (!current() || failed) return frame.close();
+        if (!current() || failed || (decodeCycle === 0 && frame.timestamp < prerollUntil)) {
+          frame.close();
+          return;
+        }
         if (frames.length >= 24) { frame.close(); fail(); return; }
-        frames.push(frame);
+        frames.push({frame, cycle:decodeCycle});
       }});
       decoder.configure(config);
+      surface = createRecoverySurface(readyFrame);
+      backup = {
+        close, pause, sample:surface.sample, drops:0,
+        position() {
+          if (!durationUs) return 0;
+          const positionUs = anchorMs === null ? resumePositionUs :
+            timelineStartUs + Math.max(0, lastNow - anchorMs) * 1000 * playbackRate;
+          return (((positionUs % durationUs) + durationUs) % durationUs) / 1e6;
+        },
+        resume:()=>{}, element:media,
+      };
+      clearPending();
+      cancelRelease();
+      parkedTime = null;
+      media.pause?.();
       // Do not schedule a microtask on every display refresh. Only a new
       // compressed window and the end-of-loop flush have to wait.
       const feed = (sample, data) => {
@@ -1624,6 +1754,7 @@
           decoder.flush().then(() => {
             if (!current() || failed) return;
             index = 0;
+            decodeCycle += 1;
             pumping = false;
           }, fail);
         }
@@ -1639,34 +1770,49 @@
         }
         backup.element = output;
       };
+      const absoluteTime = item => item.cycle * durationUs + item.frame.timestamp - origin;
       const tick = now => {
         raf = null;
         if (!current() || failed) return;
-        if (fileIdle()) { base = null; return; }
+        if (fileIdle()) { pause(); return; }
+        lastNow = now;
         try {
-          if (frames.length && (base === null || frames[0].timestamp <= origin && lastStamp !== null && lastStamp > frames[0].timestamp)) {
-            base = now;
-            origin = frames[0].timestamp;
+          if (frames.length && anchorMs === null) {
+            anchorMs = now;
+            timelineStartUs = resumePositionUs;
           }
-          // rAF timestamps and MP4 timestamps round at different precision.
-          // A sub-millisecond boundary miss should not cost a whole refresh.
-          if (frames.length && frames[0].timestamp - origin <= (now - base + 0.5) * 1000 * videoConfig.playbackRate) {
-            // When a display refresh takes longer than a frame, catch up to
-            // media time instead of permanently slowing the wallpaper.
-            while (frames.length > 1 && frames[1].timestamp > frames[0].timestamp &&
-                frames[1].timestamp - origin + 35000 <= (now - base) * 1000 * videoConfig.playbackRate) {
-              frames.shift().close();
-              backup.drops++;
+          if (anchorMs !== null && frames.length) {
+            const positionUs = timelineStartUs +
+              Math.max(0, now - anchorMs) * 1000 * playbackRate;
+            const toleranceUs = 500 * playbackRate;
+            while (frames.length) {
+              const head = frames[0];
+              const headTime = absoluteTime(head);
+              if (headTime > positionUs + toleranceUs) break;
+              // When a display refresh takes longer than a frame, catch up to
+              // media time instead of permanently slowing the wallpaper.
+              if (frames.length > 1) {
+                const next = frames[1];
+                const nextTime = absoluteTime(next);
+                if (nextTime > headTime && nextTime <= positionUs + toleranceUs) {
+                  frames.shift().frame.close();
+                  backup.drops++;
+                  continue;
+                }
+              }
+              const item = frames.shift();
+              try {
+                if (item.frame.displayWidth * item.frame.displayHeight > 16777216) {
+                  fail();
+                  return;
+                }
+                attach(surface.draw(item.frame, backup.element));
+              } finally { item.frame.close(); }
+              break;
             }
-            const frame = frames.shift();
-            lastStamp = frame.timestamp;
-            try {
-              if (frame.displayWidth * frame.displayHeight > 16777216) return fail();
-              attach(surface.draw(frame, backup.element));
-            } finally { frame.close(); }
           }
+          attach(surface.checkStartup(backup.element));
           if (!savedPreference) {
-            attach(surface.checkStartup(backup.element));
             if (surface.sample().frames > 0) {
               savedPreference = true;
               try { sessionStorage.setItem(recoveryKey, String(Date.now())); } catch {}
@@ -1684,8 +1830,11 @@
         }
       };
       backup.resume();
+      return true;
     } catch {
       if (current() && !failed) fail();
+      else close();
+      return false;
     }
   };
 
@@ -1756,9 +1905,10 @@
         releaseTimer = setTimeout(() => {
           releaseTimer = null;
           if (!backup || !fileIdle() || window[STATE_KEY]?.installToken !== installToken) return;
+          const released = Number(backup.position?.());
           backup.element.remove();
           disposeBackup();
-          parkedTime = 0;
+          parkedTime = Number.isFinite(released) ? released : 0;
         }, idleReleaseMs);
       } else if (!fileIdle()) cancelRelease();
       if (fileIdle()) backup.pause();
@@ -1775,8 +1925,8 @@
       const frozen = !progressed && !firstLoad && Date.now() - mediaWatch.at > MEDIA_STALL_MS;
       if (frozen || media.ended === true) {
         if (videoConfig.streamUrl) streamReviveRequested = true;
-        else if (frozen && sourceBlob && media.error) {
-          recoverVideo(media);
+        else if (frozen && (pendingRecovery || canRecoverVideo(media))) {
+          if (!pendingRecovery) recoverVideo(media);
           return media;
         } else rebuildMedia = true;
         mediaWatch.time = null;
@@ -1806,7 +1956,9 @@
         if (document.getElementById(MEDIA_ID) === media) readyFrame(media);
       }, {once:true});
       if (!videoConfig.streamUrl) media.addEventListener?.("error", () => {
-        if (media.error && mediaUrl && media.src === mediaUrl) recoverVideo(media);
+        if (media.error && mediaUrl && media.src === mediaUrl && canRecoverVideo(media)) {
+          recoverVideo(media);
+        }
       });
       media.muted = true;
       media.playsInline = true;
@@ -1830,9 +1982,12 @@
       try {
         const saved = Number(sessionStorage.getItem(recoveryKey));
         if (saved && Date.now() - saved < 3600000) {
-          parkedTime = null;
-          recoverVideo(media);
-          return media;
+          if (canRecoverVideo(media)) {
+            recoverVideo(media);
+            return media;
+          }
+          if (pendingRecovery) return media;
+          try { sessionStorage.removeItem(recoveryKey); } catch {}
         }
       } catch {}
     }
@@ -1861,6 +2016,17 @@
     // Ignore late poster callbacks from a previous install.
     if (window[DISABLED_KEY] || window[STATE_KEY]?.installToken !== installToken) return null;
     const media = syncMediaElementNow();
+    if (!glass) {
+      // An interruption can race the asynchronous bitmap or the next sample.
+      // Resolve the source again on resume, never retain the old element.
+      if (fileIdle() && !pendingTint) interruptTint();
+      else if (pendingTint && !fileIdle()) {
+        const source = videoConfig.mediaType === "image" ? window[STATE_KEY].decodedArt : media;
+        if (source && (source.readyState >= 2 || source.naturalWidth || source.tagName === "CANVAS")) {
+          readyFrame(source);
+        }
+      }
+    }
     // The wallpaper-only cover is active only when the media node is absent.
     if (animationEnabled && UI_MODE === "wallpaper-only") refreshMotion();
     return media;
@@ -2572,6 +2738,7 @@
   };
 
   let lastFrames = 0, lastTime = 0, lastAdvance = 0, lastDrops = 0, dropRuns = 0;
+  let lastMediaTime = null, lastMediaError = null, sampledGeneration = -1;
   let report = null;
   const playbackStatus = () => {
     if (!report || Date.now() - report.updatedAt >= 950) updateHealth();
@@ -2584,21 +2751,44 @@
       report = {fps:0,state:"poster",width:0,height:0,updatedAt:Date.now()};
       return;
     }
-    if (!player || !mediaUrl) { report = null; return; }
+    if (!player || !mediaUrl) { report = null; lastMediaTime = null; lastMediaError = null; return; }
+    // A fresh decoder has independent frame counters.
+    if (sampledGeneration !== generation) {
+      sampledGeneration = generation;
+      lastFrames = lastTime = lastDrops = dropRuns = 0;
+      lastMediaTime = lastMediaError = null;
+    }
     const q = backup ? null : player.getVideoPlaybackQuality?.();
     const recovered = backup?.sample();
     const drops = recovered ? backup.drops + recovered.drops : (q?.droppedVideoFrames ?? 0);
     const frames = recovered ? recovered.frames : Math.max(0, (q?.totalVideoFrames ?? 0) - drops);
     const elapsed = performance.now();
     const fps = lastTime && elapsed > lastTime ? Math.max(0, Math.round((frames-lastFrames)*1000/(elapsed-lastTime))) : 0;
-    if (!lastTime || frames !== lastFrames || fileIdle()) lastAdvance = elapsed;
-    if (!backup && !videoConfig.streamUrl && !fileIdle() && q && elapsed-lastAdvance > MEDIA_STALL_MS) {
+    const mediaTime = backup ? null : Number(player.currentTime);
+    const finiteTime = Number.isFinite(mediaTime);
+    const mediaError = backup ? null : (player.error ? (player.error.code ?? player.error) : null);
+    const timelineChanged = finiteTime && mediaTime !== lastMediaTime;
+    const errorChanged = Boolean(mediaError) && mediaError !== lastMediaError;
+    // A long-held frame can keep the timeline advancing without producing a
+    // new decoded frame. Treat that as healthy playback; only a stopped
+    // timeline or an explicit media error can justify taking over.
+    if (!lastTime || frames !== lastFrames || fileIdle() || timelineChanged || errorChanged) {
+      lastAdvance = elapsed;
+    }
+    lastMediaTime = finiteTime ? mediaTime : null;
+    lastMediaError = mediaError;
+    const firstLoad = !backup && finiteTime && mediaTime === 0 &&
+      Number(player.readyState) < 2 && !mediaError;
+    if (firstLoad) lastAdvance = elapsed;
+    const stalled = lastTime && elapsed - lastAdvance > MEDIA_STALL_MS;
+    if (!backup && !videoConfig.streamUrl && !fileIdle() &&
+        (mediaError || (q && stalled)) && canRecoverVideo(player)) {
       recoverVideo(player);
     }
     dropRuns = !fileIdle() && drops-lastDrops > 3 && drops-lastDrops > (frames-lastFrames)*0.25 ? dropRuns+1 : 0;
     report = {fps:fileIdle()?0:fps, frames, drops, bytes:videoConfig.mediaSize, degraded:dropRuns>=3,
-      state:failed ? "failed" : fileIdle() ? "paused" : backup && !frames ? "recovering" :
-        fps > 0 ? "playing" : "loading",
+      state:failed || (!backup && mediaError) ? "failed" : fileIdle() ? "paused" : backup && !frames ? "recovering" :
+        fps > 0 || (timelineChanged && !player.paused && mediaTime > 0) || (backup && frames) ? "playing" : "loading",
       width:player.videoWidth || player.width || 0, height:player.videoHeight || player.height || 0,
       decoder:backup ? "webcodecs" : "native",updatedAt:Date.now()};
     lastFrames = frames;

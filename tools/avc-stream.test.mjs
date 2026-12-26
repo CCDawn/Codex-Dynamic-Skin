@@ -56,7 +56,9 @@ function makeMoov({sampleSizes, offsets, keyframes = [1], timescale = 30000, del
     ...sampleSizes.map(size => encodeU32(size)));
   const stsc = box("stsc", words(0, 1, 1, 1, 1));
   const stco = box("stco", words(0, offsets.length, ...offsets));
-  const stts = box("stts", words(0, 1, sampleSizes.length, delta));
+  const stts = Array.isArray(delta)
+    ? box("stts", words(0, delta.length, ...delta.flatMap(duration => [1, duration])))
+    : box("stts", words(0, 1, sampleSizes.length, delta));
   const stss = keyframes
     ? [box("stss", words(0, keyframes.length, ...keyframes))]
     : [];
@@ -72,7 +74,7 @@ function buildFixture({sampleSizes = [4, 4], keyframes = [1], moovFirst = false,
   const mdat = box("mdat", payload);
   let moov, offsets;
   if (moovFirst) {
-    const probe = makeMoov({sampleSizes, offsets: sampleSizes.map(() => 0), keyframes});
+    const probe = makeMoov({sampleSizes, offsets: sampleSizes.map(() => 0), keyframes, delta});
     let cursor = probe.length + 8;
     offsets = sampleSizes.map(size => {
       const offset = cursor;
@@ -410,7 +412,10 @@ const recoveryEnd = source.indexOf("const fileIdle = () =>", recoveryStart);
 assert.ok(recoveryStart >= 0 && recoveryEnd > recoveryStart, "renderer recovery markers must exist");
 const recoverySource = source.slice(recoveryStart, recoveryEnd).trimEnd();
 
-function createRecoveryHarness({bytes, rangeSource: inputSource, supported = true, flushHook = null}) {
+function createRecoveryHarness({
+  bytes, rangeSource: inputSource, supported = true, flushHook = null,
+  decoder = true, mediaMime = "video/mp4", initialParkedTime = null,
+}) {
   const decoded = [];
   let configured = null;
   let decoderClosed = false;
@@ -432,9 +437,9 @@ function createRecoveryHarness({bytes, rangeSource: inputSource, supported = tru
     },
     pending() { return rafs.size; },
   };
-  const dom = {currentElement: null, replaced: false, draws: 0, closed: 0};
+  const dom = {currentElement: null, replaced: false, draws: 0, closed: 0, painted: [], paused: 0};
   const media = {
-    pause() {},
+    pause() { dom.paused += 1; },
     removeAttribute() {},
     load() {},
     replaceWith(node) {
@@ -448,7 +453,10 @@ function createRecoveryHarness({bytes, rangeSource: inputSource, supported = tru
     height: 0,
     id: "",
     setAttribute() {},
-    getContext() { return {canvas:this, drawImage() { dom.draws += 1; }}; },
+    getContext() { return {canvas:this, drawImage(frame) {
+      dom.draws += 1;
+      dom.painted.push(frame.timestamp);
+    }}; },
   };
   const documentMock = {
     getElementById(id) { return id === "codex-dream-skin-media" ? dom.currentElement : null; },
@@ -503,34 +511,38 @@ function createRecoveryHarness({bytes, rangeSource: inputSource, supported = tru
     source: inputSource,
     media,
     document: documentMock,
-    VideoDecoder: MockVideoDecoder,
+    VideoDecoder: decoder ? MockVideoDecoder : undefined,
     EncodedVideoChunk: MockEncodedVideoChunk,
     scheduler,
     state,
+    initialParkedTime,
   };
   const script = [
     parserSource,
-    "let backup = null, sourceBlob = source, failed = false, generation = 0;",
+    "let backup = null, sourceBlob = source, failed = false, generation = 0, pendingRecovery = null;",
+    "let parkedTime = initialParkedTime;",
     "const installToken = state.installToken;",
     "const STATE_KEY = '__state';",
     "const window = {[STATE_KEY]: state};",
     "const MEDIA_ID = 'codex-dream-skin-media';",
     "const recoveryKey = 'dream-avc-test';",
-    "const videoConfig = {streamUrl:null,mediaMime:'video/mp4',mediaSize:" + bytes.length + ",playbackRate:1};",
+    "const videoConfig = {streamUrl:null,mediaMime:'" + mediaMime + "',mediaSize:" + bytes.length + ",playbackRate:1};",
     "const fileIdle = () => scheduler.idle === true;",
     "const sessionStorage = {removed:0,setItem(){},removeItem(){this.removed+=1;}};",
+    "const cancelRelease = () => {};",
     "const cancelAnimationFrame = id => scheduler.cancel(id);",
     "const requestAnimationFrame = callback => scheduler.request(callback);",
     "let readyFrames = 0;",
     "const readyFrame = () => { readyFrames += 1; };",
     recoverySource,
-    "({recoverVideo,snapshot:()=>({backup,failed,generation,removed:sessionStorage.removed,readyFrames}),invalidate(){generation++;backup?.close();backup=null;failed=false;}});",
+    "({recoverVideo,snapshot:()=>({backup,failed,generation,removed:sessionStorage.removed,readyFrames,pendingRecovery,parkedTime}),invalidate(){generation++;pendingRecovery?.abort?.();pendingRecovery=null;backup?.close();backup=null;failed=false;}});",
   ].join("\n");
   const recovered = vm.runInNewContext(script, sandbox);
   return {
     media, dom,
     idle(value) { scheduler.idle = value; },
     source: inputSource,
+    initialParkedTime,
     decoded,
     get flushCalls() { return flushCalls; },
     get configured() { return configured; },
@@ -660,6 +672,8 @@ test("decoded frames reach canvas, pause without chasing the old clock, and clos
   assert.equal(harness.pendingFrames(), 0);
   backup.resume();
   await harness.step(60000);
+  assert.equal(backup.sample().frames, 1);
+  await harness.step(60034);
   assert.equal(backup.sample().frames, 2);
   assert.equal(backup.drops, 0);
   harness.invalidate();
@@ -809,5 +823,57 @@ test("a rounded 30 fps deadline stays on the intended refresh without advancing 
   assert.equal(h.dom.draws, 2);
   h.frame(83.3);
   assert.equal(h.dom.draws, 3);
+  h.invalidate();
+});
+
+for (const count of [1,2]) {
+  test("sparse loop holds the last frame for its full interval, count=" + count, async () => {
+    const {bytes} = buildFixture({sampleSizes:Array(count).fill(8),delta:30000});
+    const h = createRecoveryHarness({bytes,rangeSource:bufferSource(bytes)});
+    await h.recoverVideo();
+    for (const ms of [0,17,34,51,1015,1017,1034,2015,2017]) {
+      await h.step(ms);
+      assert.equal(h.dom.draws,ms < 17 ? 0 : 1 + Math.floor((ms-17)/1000));
+    }
+    assert.deepEqual(h.dom.painted,[0,count === 1 ? 0 : 1000000,0]);
+    h.invalidate();
+  });
+}
+
+test("parked compatibility playback resumes at the matching GOP and keeps its clock", async () => {
+  const {bytes} = buildFixture({sampleSizes:Array(10).fill(8),keyframes:[1,5,9],delta:30000});
+  const h = createRecoveryHarness({bytes,rangeSource:bufferSource(bytes),initialParkedTime:5.25});
+  await h.recoverVideo();
+  await h.step(0);
+  await h.step(17);
+  assert.equal(h.decoded[0].timestamp,4000000);
+  assert.deepEqual(h.dom.painted,[5000000]);
+  assert.equal(h.snapshot().backup.position(),5.25);
+  assert.equal(h.snapshot().backup.drops,0);
+  await h.step(767);
+  assert.deepEqual(h.dom.painted,[5000000,6000000]);
+  h.invalidate();
+});
+
+test("unavailable compatibility paths never pause the native player", async () => {
+  const {bytes} = buildFixture();
+  for (const options of [{mediaMime:"video/webm"},{decoder:false},{supported:false}]) {
+    const h = createRecoveryHarness({bytes,rangeSource:bufferSource(bytes),...options});
+    assert.equal(await h.recoverVideo(),false);
+    assert.equal(h.dom.paused,0);
+    assert.equal(h.pendingFrames(),0);
+    assert.equal(h.snapshot().pendingRecovery,null);
+    h.invalidate();
+  }
+});
+
+test("variable-duration samples hold the final pose through the loop boundary", async () => {
+  const {bytes} = buildFixture({sampleSizes:[8,8,8],delta:[3000,6000,21000]});
+  const h = createRecoveryHarness({bytes,rangeSource:bufferSource(bytes)});
+  await h.recoverVideo();
+  for (const ms of [0,17,117,317,350,1015]) await h.step(ms);
+  assert.deepEqual(h.dom.painted,[0,100000,300000]);
+  await h.step(1017);
+  assert.deepEqual(h.dom.painted,[0,100000,300000,0]);
   h.invalidate();
 });

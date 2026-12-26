@@ -18,7 +18,7 @@ internal sealed class MainForm : Form
   private readonly WallpaperCatalog _catalog = new();
   private readonly AppSettings _settings;
   private readonly CancellationTokenSource _lifetime = new();
-  private readonly System.Windows.Forms.Timer _statusTimer = new() { Interval = 4000 };
+  private readonly System.Windows.Forms.Timer _statusTimer = new() { Interval = StatusRefreshPolicy.ForegroundIntervalMilliseconds };
   private readonly System.Windows.Forms.Timer _searchTimer = new() { Interval = 350 };
   private readonly NotifyIcon _trayIcon;
   private readonly Icon _appIcon;
@@ -74,6 +74,7 @@ internal sealed class MainForm : Form
   private WallpaperItem? _selectedWallpaper;
   private Control? _selectedCard;
   private CancellationTokenSource? _libraryLoad;
+  private readonly Dictionary<string, Panel> _libraryCards = new(StringComparer.OrdinalIgnoreCase);
   private CancellationTokenSource? _selectionLoad;
   private CancellationTokenSource? _scenePreviewLoad;
   private BitmapSource? _sceneCover;
@@ -90,6 +91,8 @@ internal sealed class MainForm : Form
   private bool _languageReady;
   private bool _pauseRequested;
   private bool _sceneRestoreInProgress;
+  private bool _statusRefreshBackground;
+  private string? _displayedSearch;
   private readonly SceneExitCoordinator _sceneExit;
 
   public LanguagePreference? RequestedLanguage { get; private set; }
@@ -190,7 +193,7 @@ internal sealed class MainForm : Form
         }
       }
       RefreshStatus();
-      await ReloadLibraryAsync();
+      await ReloadLibraryAsync(forceRefresh: true);
       if (IsDisposed)
       {
         return;
@@ -201,6 +204,10 @@ internal sealed class MainForm : Form
         SelectWallpaper(selected, card, showPreview: false);
       }
       _statusTimer.Start();
+      _statusRefreshBackground = StatusRefreshPolicy.IsBackground(
+        Visible, WindowState == FormWindowState.Minimized);
+      _statusTimer.Interval = StatusRefreshPolicy.IntervalMilliseconds(
+        Visible, WindowState == FormWindowState.Minimized);
       _languageReady = true;
       _languageButton.Enabled = !_busy && !_editingCrop;
       if (minimized)
@@ -231,6 +238,24 @@ internal sealed class MainForm : Form
       _libraryLoad?.Dispose();
     }
     base.Dispose(disposing);
+  }
+
+  protected override void OnVisibleChanged(EventArgs e)
+  {
+    base.OnVisibleChanged(e);
+    UpdateStatusRefreshMode();
+  }
+
+  protected override void OnResize(EventArgs e)
+  {
+    base.OnResize(e);
+    UpdateStatusRefreshMode();
+  }
+
+  protected override void OnActivated(EventArgs e)
+  {
+    base.OnActivated(e);
+    UpdateStatusRefreshMode();
   }
 
   protected override bool ProcessCmdKey(ref Message message, Keys keyData)
@@ -918,7 +943,7 @@ internal sealed class MainForm : Form
       (_previewActionsSlot.ClientSize.Width - actionsWidth) / 2, 0, actionsWidth, actionsHeight);
   }
 
-  private async Task ReloadLibraryAsync()
+  private async Task ReloadLibraryAsync(bool forceRefresh = false)
   {
     _libraryLoad?.Cancel();
     _libraryLoad?.Dispose();
@@ -927,46 +952,33 @@ internal sealed class MainForm : Form
     _librarySummary.Text = Copy("正在读取壁纸库…", "Loading wallpaper library…");
     try
     {
-      var libraryItems = await _catalog.LoadAsync(_settings.LibraryPath, _searchBox.Text, token);
+      var libraryItems = await _catalog.LoadIndexAsync(_settings.LibraryPath, forceRefresh, token);
       token.ThrowIfCancellationRequested();
       var importedItems = WallpaperEngineReferenceCatalog.ResolveAndPrune(
         _settings.WallpaperEngineImports,
-        _searchBox.Text,
+        search: null,
         out var importsChanged);
       if (importsChanged)
       {
         _settingsStore.Save(_settings);
       }
-      var items = libraryItems
-        .Concat(importedItems)
-        .GroupBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
-        .Select(group => group.First())
-        .OrderByDescending(item => item.LastWriteTime)
-        .ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
-        .Take(500)
-        .ToArray();
-      _librarySummary.Text = items.Length == 0
+      var search = _searchBox.Text;
+      var results = await Task.Run(
+        () => WallpaperLibraryQuery.BuildResults(libraryItems, importedItems, search, token), token);
+      token.ThrowIfCancellationRequested();
+      _librarySummary.Text = results.TotalCount == 0
         ? Copy("暂无壁纸 · 点击左侧「添加壁纸」导入", "No wallpapers yet. Select Add wallpaper to import one.")
-        : Copy($"共 {items.Length} 个可直接使用的壁纸", $"{items.Length} available wallpapers");
-
-      _libraryGrid.SuspendLayout();
-      try
+        : results.TotalCount > results.Items.Count
+          ? Copy($"共 {results.TotalCount} 张，显示前 {results.Items.Count} 张", $"Showing {results.Items.Count} of {results.TotalCount} wallpapers")
+          : Copy($"共 {results.TotalCount} 张壁纸", $"{results.TotalCount} available wallpapers");
+      if (_displayedSearch != search || forceRefresh)
       {
-        ClearLibraryCards();
         _libraryGrid.AutoScrollPosition = Point.Empty;
-        foreach (var item in items)
-        {
-          token.ThrowIfCancellationRequested();
-          _libraryGrid.Controls.Add(CreateWallpaperCard(item));
-        }
-        LayoutLibraryCards();
+        _displayedSearch = search;
       }
-      finally
-      {
-        _libraryGrid.ResumeLayout(true);
-      }
-
-      _ = LoadCardThumbnailsAsync(items, token);
+      await UpdateLibraryCardsAsync(results.Items, token);
+      token.ThrowIfCancellationRequested();
+      _ = LoadCardThumbnailsAsync(results.Items, token);
     }
     catch (OperationCanceledException)
     {
@@ -979,45 +991,137 @@ internal sealed class MainForm : Form
     }
   }
 
+  private async Task UpdateLibraryCardsAsync(
+    IReadOnlyList<WallpaperItem> items,
+    CancellationToken token)
+  {
+    var selectedPath = _selectedWallpaper?.Path;
+    var existing = _libraryCards.ToDictionary(
+      pair => pair.Key,
+      pair => (WallpaperItem)pair.Value.Tag!,
+      StringComparer.OrdinalIgnoreCase);
+    var plan = WallpaperLibraryQuery.PlanCards(existing, items);
+
+    _libraryGrid.SuspendLayout();
+    try
+    {
+      token.ThrowIfCancellationRequested();
+      foreach (var path in plan.RemovedPaths)
+      {
+        if (!_libraryCards.Remove(path, out var card))
+        {
+          continue;
+        }
+        if (ReferenceEquals(_selectedCard, card))
+        {
+          _selectedCard = null;
+        }
+        DisposeLibraryCard(card);
+      }
+      if (selectedPath is not null &&
+          !items.Any(item => string.Equals(item.Path, selectedPath, StringComparison.OrdinalIgnoreCase)))
+      {
+        ClearLibrarySelection();
+      }
+      ApplyLibraryCardOrder(items);
+      LayoutLibraryCards();
+    }
+    finally
+    {
+      _libraryGrid.ResumeLayout(true);
+    }
+
+    for (var offset = 0; offset < plan.AddedItems.Count; offset += WallpaperLibraryQuery.CardBatchSize)
+    {
+      token.ThrowIfCancellationRequested();
+      var end = Math.Min(offset + WallpaperLibraryQuery.CardBatchSize, plan.AddedItems.Count);
+      _libraryGrid.SuspendLayout();
+      try
+      {
+        for (var index = offset; index < end; index++)
+        {
+          var item = plan.AddedItems[index];
+          if (_libraryCards.ContainsKey(item.Path))
+          {
+            continue;
+          }
+          var card = CreateWallpaperCard(item);
+          _libraryCards.Add(item.Path, card);
+          _libraryGrid.Controls.Add(card);
+        }
+        ApplyLibraryCardOrder(items);
+        LayoutLibraryCards();
+      }
+      finally
+      {
+        _libraryGrid.ResumeLayout(true);
+      }
+      if (end < plan.AddedItems.Count)
+      {
+        await Task.Yield();
+      }
+    }
+
+    token.ThrowIfCancellationRequested();
+    if (selectedPath is null || _selectedWallpaper?.Path != selectedPath)
+    {
+      return;
+    }
+    var selected = items.FirstOrDefault(
+      item => string.Equals(item.Path, selectedPath, StringComparison.OrdinalIgnoreCase));
+    if (selected is null || !_libraryCards.TryGetValue(selected.Path, out var selectedCard))
+    {
+      return;
+    }
+    if (!ReferenceEquals(_selectedCard, selectedCard))
+    {
+      SelectWallpaper(selected, selectedCard, showPreview: false);
+    }
+    else
+    {
+      _selectedWallpaper = selected;
+    }
+  }
+
   private async Task LoadCardThumbnailsAsync(
     IReadOnlyList<WallpaperItem> items,
     CancellationToken token)
   {
-    var cardMap = _libraryGrid.Controls
-      .OfType<Panel>()
-      .Where(control => control.Tag is WallpaperItem)
-      .ToDictionary(control => ((WallpaperItem)control.Tag!).Path, StringComparer.OrdinalIgnoreCase);
-
-    foreach (var item in items)
+    try
     {
-      token.ThrowIfCancellationRequested();
-      var scale = _libraryGrid.DeviceDpi / 96f;
-      var thumbnail = await Task.Run(
-        () => ShellThumbnail.GetCardThumbnail(item, ScalePx(280, scale), ScalePx(170, scale)),
-        token);
-      if (thumbnail is null)
+      foreach (var item in items)
       {
-        continue;
-      }
-      if (token.IsCancellationRequested || !cardMap.TryGetValue(item.Path, out var card) || card.IsDisposed)
-      {
-        thumbnail.Dispose();
-        continue;
-      }
-      BeginInvoke(() =>
-      {
-        if (card.IsDisposed)
+        token.ThrowIfCancellationRequested();
+        if (!_libraryCards.TryGetValue(item.Path, out var card) ||
+            card.IsDisposed ||
+            card.Controls.OfType<PictureBox>().FirstOrDefault()?.Image is not null)
+        {
+          continue;
+        }
+        var scale = _libraryGrid.DeviceDpi / 96f;
+        var thumbnail = await Task.Run(
+          () => ShellThumbnail.GetCardThumbnail(item, ScalePx(280, scale), ScalePx(170, scale)),
+          token);
+        if (thumbnail is null)
+        {
+          continue;
+        }
+        // Await resumes on the WinForms UI thread. Do not enqueue a second
+        // callback that could outlive this card or the entire form.
+        if (token.IsCancellationRequested || IsDisposed || !IsHandleCreated ||
+            card.IsDisposed || !_libraryCards.TryGetValue(item.Path, out var current) ||
+            !ReferenceEquals(card, current) ||
+            card.Controls.OfType<PictureBox>().FirstOrDefault() is not { Image: null } image)
         {
           thumbnail.Dispose();
-          return;
+          continue;
         }
-        var image = card.Controls.OfType<PictureBox>().FirstOrDefault();
-        if (image is not null)
-        {
-          image.Image?.Dispose();
-          image.Image = thumbnail;
-        }
-      });
+        image.Image = thumbnail;
+      }
+    }
+    catch (OperationCanceledException) when (token.IsCancellationRequested)
+    {
+      // A newer search or folder selection owns the next render.
     }
   }
 
@@ -1576,7 +1680,8 @@ internal sealed class MainForm : Form
         added++;
       }
 
-      await ReloadLibraryAsync();
+      _catalog.InvalidateIndex();
+      await ReloadLibraryAsync(forceRefresh: true);
       ShowMessage(
         added == 0 ? Copy("所选壁纸已在当前壁纸库中。", "The selected wallpapers are already in this library.") : Copy($"已添加 {added} 个壁纸。", $"Added {added} wallpapers."),
         false);
@@ -1587,7 +1692,8 @@ internal sealed class MainForm : Form
     }
     catch (Exception exception)
     {
-      await ReloadLibraryAsync();
+      _catalog.InvalidateIndex();
+      await ReloadLibraryAsync(forceRefresh: true);
       ShowError(exception);
     }
     finally
@@ -1613,7 +1719,8 @@ internal sealed class MainForm : Form
     _settingsStore.Save(_settings);
     _libraryPathLabel.Text = CompactPath(_settings.LibraryPath);
     _toolTip.SetToolTip(_libraryPathLabel, _settings.LibraryPath);
-    await ReloadLibraryAsync();
+    _catalog.InvalidateIndex();
+    await ReloadLibraryAsync(forceRefresh: true);
   }
 
   private void OpenLibraryFolder()
@@ -1646,7 +1753,8 @@ internal sealed class MainForm : Form
       RefreshStatus();
       if (refreshLibrary)
       {
-        await ReloadLibraryAsync();
+        _catalog.InvalidateIndex();
+        await ReloadLibraryAsync(forceRefresh: true);
       }
     }
     catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
@@ -1987,6 +2095,28 @@ internal sealed class MainForm : Form
     Activate();
     BringToFront();
     _preview.ResumeVideo();
+    UpdateStatusRefreshMode();
+  }
+
+  private void UpdateStatusRefreshMode()
+  {
+    if (IsDisposed || Disposing || _statusTimer?.Enabled != true)
+    {
+      return;
+    }
+    var minimized = WindowState == FormWindowState.Minimized;
+    var background = StatusRefreshPolicy.IsBackground(Visible, minimized);
+    var interval = StatusRefreshPolicy.IntervalMilliseconds(Visible, minimized);
+    if (_statusTimer.Interval != interval)
+    {
+      _statusTimer.Interval = interval;
+    }
+    var refreshImmediately = StatusRefreshPolicy.ShouldRefreshImmediately(_statusRefreshBackground, background);
+    _statusRefreshBackground = background;
+    if (refreshImmediately)
+    {
+      RefreshStatus();
+    }
   }
 
   private void OnFormClosing(object? sender, FormClosingEventArgs args)
@@ -2005,13 +2135,17 @@ internal sealed class MainForm : Form
       ToolTipIcon.Info);
   }
 
-  private void ClearLibraryCards()
+  private void ClearLibrarySelection()
   {
     CancelSelectionPreview();
     SetCropEditing(false);
     _framingReady = false;
     _savedFraming = WallpaperFraming.Default;
     _draftFraming = _savedFraming;
+    if (_selectedCard is { IsDisposed: false } selectedCard)
+    {
+      selectedCard.BackColor = Surface;
+    }
     _selectedWallpaper = null;
     _selectedCard = null;
     _selectionTitle.Text = Copy("请选择一张壁纸", "Select a wallpaper");
@@ -2019,14 +2153,33 @@ internal sealed class MainForm : Form
     _toolTip.SetToolTip(_selectionTitle, null);
     _toolTip.SetToolTip(_selectionMeta, null);
     _preview.ShowStatus(Copy("请选择壁纸", "Select a wallpaper"));
-    for (var index = _libraryGrid.Controls.Count - 1; index >= 0; index--)
+    UpdateCropTools();
+  }
+
+  private static void DisposeLibraryCard(Panel card)
+  {
+    foreach (var image in card.Controls.OfType<PictureBox>())
     {
-      var control = _libraryGrid.Controls[index];
-      foreach (var image in control.Controls.OfType<PictureBox>())
+      image.Image?.Dispose();
+    }
+    card.Dispose();
+  }
+
+  private void ApplyLibraryCardOrder(IReadOnlyList<WallpaperItem> items)
+  {
+    var position = 0;
+    foreach (var item in items)
+    {
+      if (!_libraryCards.TryGetValue(item.Path, out var card) ||
+          !_libraryGrid.Controls.Contains(card))
       {
-        image.Image?.Dispose();
+        continue;
       }
-      control.Dispose();
+      if (_libraryGrid.Controls.GetChildIndex(card) != position)
+      {
+        _libraryGrid.Controls.SetChildIndex(card, position);
+      }
+      position++;
     }
   }
 

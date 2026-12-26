@@ -8,6 +8,7 @@ PORT="$SKIN_DEFAULT_PORT"
 CREATE_LAUNCHERS="true"
 LAUNCH_AFTER_INSTALL="true"
 IN_PLACE="false"
+LAUNCHER_CONFLICT="false"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --port) PORT="${2:-}"; shift 2 ;;
@@ -112,7 +113,8 @@ sync_appearance_pin
 if [ "$CREATE_LAUNCHERS" = "true" ]; then
   /bin/mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
   if [ -e "$HOME/.local/bin/dreamskin" ] && [ ! -L "$HOME/.local/bin/dreamskin" ]; then
-    printf 'Skipping launcher link: %s exists and is not a symbolic link.\n' \
+    LAUNCHER_CONFLICT="true"
+    printf 'Skipping launcher link: %s exists and is not a symbolic link; left the existing file unchanged.\n' \
       "$HOME/.local/bin/dreamskin" >&2
   else
     /bin/ln -sf "$SCRIPT_DIR/dreamskin.sh" "$HOME/.local/bin/dreamskin"
@@ -149,7 +151,12 @@ fi
 
 printf 'Codex Dream Skin Studio %s installed at %s for Codex %s using its signed Node.js %s.\n' \
   "$SKIN_VERSION" "$PROJECT_ROOT" "$CODEX_VERSION" "$NODE_VERSION"
-printf 'Run "dreamskin" from a terminal (or the Dream Skin desktop entry) to open the menu.\n'
+if [ "$LAUNCHER_CONFLICT" = "true" ]; then
+  printf 'Run "%s" from a terminal (or the Dream Skin desktop entry) to open the menu; the existing "%s" was not overwritten.\n' \
+    "$SCRIPT_DIR/dreamskin.sh" "$HOME/.local/bin/dreamskin"
+else
+  printf 'Run "dreamskin" from a terminal (or the Dream Skin desktop entry) to open the menu.\n'
+fi
 printf 'Bundled presets are ready in your theme library — pick one from the saved-themes list or switch-theme.\n'
 
 if [ "$LAUNCH_AFTER_INSTALL" = "true" ]; then
