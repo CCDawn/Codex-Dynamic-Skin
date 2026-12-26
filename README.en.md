@@ -78,7 +78,7 @@ Use **Performance mode** in the Windows manager or press `P` in the Linux menu. 
 | Balanced | Target 30 fps | About 30 steps/s |
 | Saver | Target 24 fps | About 24 steps/s |
 
-- **Windows video** · For local and Workshop videos above the target frame rate, the manager tries to create a lower-frame-rate copy locally. This can take time on first use. If frame rate detection or conversion fails, playback may keep the original frame rate. The development build targets 30, 24, and 15 fps for scenes. The v1.11.0 release uses 15 fps.
+- **Windows video** · For local and Workshop videos above the target frame rate, the manager tries to create a lower-frame-rate copy locally. This can take time on first use. If frame rate detection or conversion fails, playback may keep the original frame rate. Starting with v1.12.0, scenes target 30, 24, and 15 fps in Smooth, Balanced, and Saver modes. The v1.11.0 release stayed at 15 fps.
 - **Release delay** · File playback pauses as soon as Codex reports the page as hidden or wallpaper visibility reaches 0%. The player releases the decoder after 30 seconds in Smooth, 15 in Balanced, or 8 in Saver. Reloading at the saved position may briefly delay playback.
 
 ## Use Wallpaper Engine wallpapers
@@ -106,7 +106,7 @@ You can also set `CODEX_DREAM_SKIN_SCENE_VIEWER` to the full executable path. Th
 
 The theme engine connects over CDP on the loopback address `127.0.0.1` and adds a background layer inside the Codex window. Official app files stay intact. Wallpapers and themes stay on your device. Other local processes may be able to access the debugging port while it is open. Avoid running untrusted software alongside the engine.
 
-Codex updates can change the page structure. We checked Rose Whisper in light and dark modes on the new chat screen in Linux client 26.1215.22330. See the [release notes](./docs/releases/v1.11.0-en.md) and [platform details](./docs/platforms.md).
+Codex updates can change the page structure. We checked Rose Whisper in light and dark modes on the new chat screen in Linux client 26.1215.22330. See the [release notes](./docs/releases/v1.12.0-en.md) and [platform details](./docs/platforms.md).
 
 ## FAQ
 

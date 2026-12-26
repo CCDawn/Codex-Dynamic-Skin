@@ -256,7 +256,7 @@ Open the repository's [new issue page](https://github.com/CCDawn/Codex-Dynamic-S
 
 Maintainer and agent constraints live in [`SKILL.md`](./SKILL.md). See [`references/runtime-notes.md`](./references/runtime-notes.md) for deeper runtime troubleshooting.
 
-## Playback and colors in the development build
+## Playback and colors in v1.12.0
 
 The manager shows the target separately from measured playback. A missing measurement stays blank or unavailable. WebCodecs indicates software-preferred recovery after native decoding failed. Recovery supports common non-fragmented H.264 MP4 files. Recovery may be unavailable for WebM, rotated videos and scene streams. Recovery reads compressed data on demand and uses the browser’s video compositor when available. If the compositor is unavailable or stops presenting frames, playback switches to a full-resolution canvas. The manager counts presented frames and retains the recorded drop count across that switch. Recovery can still increase CPU and memory use.
 
