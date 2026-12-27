@@ -345,7 +345,7 @@ function makeFixture({ cancelRejects = true } = {}) {
   };
 }
 
-function compileRuntime(source, theme, selectors = []) {
+function compileRuntime(source, theme, selectors = [], art = BASE_ART) {
   const replacements = {
     __DREAM_SKIN_SELECTORS_JSON__: JSON.stringify({ schema: "codex-dream-skin-selectors/1", selectors, stableTestids: [] }),
     __DREAM_SKIN_COMPAT_OVERRIDES_JSON__: "{}",
@@ -354,7 +354,7 @@ function compileRuntime(source, theme, selectors = []) {
     __DREAM_SKIN_STYLE_REVISION_JSON__: JSON.stringify("test-style"),
     __DREAM_SKIN_PAYLOAD_REVISION_JSON__: JSON.stringify("test-payload"),
     __DREAM_SKIN_CSS_JSON__: JSON.stringify(""),
-    __DREAM_SKIN_ART_JSON__: JSON.stringify(BASE_ART),
+    __DREAM_SKIN_ART_JSON__: JSON.stringify(art),
     __DREAM_SKIN_THEME_JSON__: JSON.stringify(theme),
   };
   let compiled = source;
@@ -687,4 +687,107 @@ test("a video snapshot must match the active install, media size and MIME", () =
   assert.ok(state.mediaUrl.startsWith("blob:"));
   state.cleanup();
   assert.equal(state.installVideoBlob(valid), false);
+});
+
+test("a still fading into another theme keeps its zoomed crop and original focal point", () => {
+  const view = makeFixture();
+  const crop = "inset(37.5% 37.5% 12.5% 12.5%)";
+  view.root.style.setProperty("--dream-wallpaper-view-box",crop);
+  view.context.getComputedStyle = () => ({
+    backgroundSize: "1920px auto", backgroundPosition: "25% 75%", objectViewBox: "none",
+  });
+  vm.runInNewContext(compileRuntime(runtimeSource, THEME), view.context);
+  const [layer] = view.snapshotCanvases();
+  assert.equal(layer.style.objectViewBox, crop);
+  assert.equal(layer.style.objectPosition, "25% 75%");
+  assert.equal(layer.style.objectFit, "cover");
+  assert.equal(layer.style.opacity, "0.72");
+});
+
+test("interrupted tint restarts once on reveal, then stays frozen", async () => {
+  let reads = 0;
+  const view = videoFixture(async () => { reads++; return { close() {} }; });
+  const state = view.window.__CODEX_DREAM_SKIN_STATE__;
+  await flushMicrotasks();
+  assert.equal(view.activeTimers(780).length, 1);
+  state.setWallpaperReveal(0);
+  assert.equal(view.activeTimers(780).length, 0);
+  state.setWallpaperReveal(0.72);
+  state.setWallpaperReveal(0.74);
+  for (let i = 0; i < 2; i++) {
+    await flushMicrotasks();
+    const [timer] = view.activeTimers(780);
+    assert.ok(timer);
+    view.timers.delete(timer.id);
+    timer.callback();
+  }
+  await flushMicrotasks();
+  assert.equal(view.root.getAttribute("data-dream-glass"), "ready");
+  state.setWallpaperReveal(0);
+  state.setWallpaperReveal(1);
+  assert.equal(reads,4);
+  assert.equal(view.activeTimers(780).length, 0);
+});
+
+for (const mime of ["video/mp4","video/webm"]) {
+  test("status polls leave a healthy 20-second held frame playing: " + mime, async () => {
+    const view = makeFixture();
+    let clock = 1, reads = 0;
+    view.context.Date = class extends Date { static now() { return clock; } };
+    view.context.performance.now = () => clock;
+    view.context.VideoDecoder = class {};
+    view.document.querySelector = s => s === "main" ? view.body : null;
+    const theme = {...THEME, darkCompanion:null, media:{type:"video", mime, size:4}};
+    vm.runInNewContext(compileRuntime(runtimeSource, theme, [
+      {key:"shell-main", selector:"main"},
+    ]), view.context);
+    const state = view.window.__CODEX_DREAM_SKIN_STATE__;
+    const blob = new Blob(["data"],{type:mime});
+    blob.slice = () => { reads++; throw Error("unexpected recovery"); };
+    assert.ok(state.installVideoBlob(blob));
+    const video = view.document.getElementById("codex-dream-skin-media");
+    video.readyState = 4;
+    video.getVideoPlaybackQuality = () => ({totalVideoFrames:1, droppedVideoFrames:0});
+    for (let i = 1; i < 6; i++) {
+      clock = 3500*i;
+      video.currentTime = clock/1000;
+      state.ensure();
+      assert.equal(state.playbackStatus().state, "playing");
+      await flushMicrotasks();
+      assert.equal(video.paused, false);
+      assert.equal(state.recoveredFrame(), null);
+      assert.equal(reads, 0);
+    }
+    assert.equal(view.document.getElementById(video.id), video);
+    state.cleanup();
+  });
+}
+
+test("file video with no artwork does not launch an image request or analysis timeout", () => {
+  const view = makeFixture();
+  const theme = {...THEME, artKey: "video-no-art", darkCompanion: null, media: {type: "video", opacity: 0.58}};
+  vm.runInNewContext(compileRuntime(runtimeSource, theme, [], ""), view.context);
+  const state = view.window.__CODEX_DREAM_SKIN_STATE__;
+  assert.equal(view.images.length, 0);
+  assert.equal(state.metrics.analysisRuns, 0);
+  assert.equal(view.activeTimers(6000).length, 0);
+  state.cleanup();
+});
+
+test("only mutations confined to the outgoing layer skip a route scan", () => {
+  const view = makeFixture();
+  view.context.MutationObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  vm.runInNewContext(compileRuntime(runtimeSource, THEME), view.context);
+  const state = view.window.__CODEX_DREAM_SKIN_STATE__;
+  const [outgoing] = view.snapshotCanvases();
+  const record = {type: "childList", target: view.body, addedNodes: [], removedNodes: [outgoing]};
+  state.partObserver.callback([record]);
+  assert.equal(view.activeTimers(80).length, 0);
+  state.partObserver.callback([{...record, addedNodes: [makeNode("main")]}]);
+  assert.equal(view.activeTimers(80).length, 1);
+  state.cleanup();
 });

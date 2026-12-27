@@ -154,6 +154,8 @@ LayoutTests.Run();
 SceneExitTests.Run();
 PerformanceModeTests.Run();
 PlaybackStatusTests.Run();
+WallpaperCatalogTests.Run();
+StatusRefreshTests.Run();
 ManagerUiTests.Run();
 SceneStreamResolutionTests.Run();
 SceneStreamHostTests.Run();

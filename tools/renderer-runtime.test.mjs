@@ -688,6 +688,13 @@ function assertAnimationLifecycle(css) {
   assertMotion(userLow, "low-power");
   userLow.window.__CODEX_DREAM_SKIN_STATE__.cleanup();
 
+  const customStyle = install({}, { enabled: false });
+  const originalSheet = customStyle.document.adoptedStyleSheets[0];
+  vm.runInNewContext(customStyle.payloadFor({}, ".fixture { color: cyan; }"), customStyle.context);
+  assert.notEqual(customStyle.document.adoptedStyleSheets[0], originalSheet);
+  assert.match(customStyle.document.adoptedStyleSheets[0].text, /cyan/);
+  customStyle.window.__CODEX_DREAM_SKIN_STATE__.cleanup();
+
   const repeated = install({}, { enabled: true, preset: "aurora", power: "auto" });
   const oldState = repeated.window.__CODEX_DREAM_SKIN_STATE__;
   vm.runInNewContext(repeated.payloadFor({
@@ -711,6 +718,10 @@ function assertAnimationLifecycle(css) {
   }), repeated.context);
   const replacement = repeated.window.__CODEX_DREAM_SKIN_STATE__;
   assert.equal(repeated.document.adoptedStyleSheets.length, 1);
+  assert.equal(repeated.document.adoptedStyleSheets[0], oldState.styleSheet,
+    "Identical CSS should reuse one parsed sheet through rapid theme changes");
+  assert.equal(repeated.window.__CODEX_DREAM_SKIN_HEARTBEAT__.state, replacement);
+
   assert.equal(replacement.cleanup(), true);
   assert.equal(repeated.listenerCount(), 0, "Pause/restore must remove all animation and renderer listeners");
   const remainingIntervals = [...repeated.intervals.values()].filter((entry) => entry.delay !== 10000);
@@ -2606,6 +2617,22 @@ export async function runRendererRuntimeTest(assetRoot) {
   // 2. resurrection of the last known state when a successor dies mid-install.
   const heartbeatIntervalsOf = (fixture) =>
     [...fixture.intervals.values()].filter((entry) => entry.delay === 10000);
+
+  const upgrade = makeFixture({ nativeAppearance: "dark" });
+  const oldTimer = upgrade.context.setInterval(() => {}, 10000);
+  upgrade.window.__CODEX_DREAM_SKIN_HEARTBEAT__ = { tick() {}, timer: oldTimer, state: null };
+  vm.runInNewContext(upgrade.payloadFor(), upgrade.context);
+  assert.equal(upgrade.intervals.has(oldTimer), false, "Release the legacy timer on hot upgrade");
+  assert.equal(heartbeatIntervalsOf(upgrade).length, 1);
+  const driver = upgrade.window.__CODEX_DREAM_SKIN_HEARTBEAT__;
+  assert.equal(driver.state, upgrade.window.__CODEX_DREAM_SKIN_STATE__);
+  vm.runInNewContext(upgrade.payloadFor(), upgrade.context);
+  assert.equal(upgrade.window.__CODEX_DREAM_SKIN_HEARTBEAT__, driver);
+  assert.equal(driver.state, upgrade.window.__CODEX_DREAM_SKIN_STATE__);
+  driver.state.cleanup();
+  assert.equal(driver.state, null, "Pause does not wait for a background heartbeat to release the old state");
+  driver.tick();
+  assert.equal(upgrade.window.__CODEX_DREAM_SKIN_STATE__, undefined);
 
   // Guard 1: mid-air kill while visible — one heartbeat tick (one sync
   // cycle) must restore the direct source and playback without anyone

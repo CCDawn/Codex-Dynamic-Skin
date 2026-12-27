@@ -49,7 +49,7 @@ const stableTestidLiteral = (testid) => {
   }
   return JSON.stringify(`[data-testid="${testid}"]`);
 };
-const SKIN_VERSION = "1.12.0";
+const SKIN_VERSION = "1.13.0";
 // .github/workflows/ci.yml's version-consistency check greps this file for a
 // literal `const SKIN_VERSION = "...";` line, so the export stays a separate
 // statement rather than an inline `export const`.
@@ -1330,7 +1330,9 @@ function sameFileStat(left, right) {
     && left.ino === right.ino
     && left.size === right.size
     && left.mtimeMs === right.mtimeMs
-    && left.ctimeMs === right.ctimeMs;
+    && left.ctimeMs === right.ctimeMs
+    && left.mtimeNs === right.mtimeNs
+    && left.ctimeNs === right.ctimeNs;
 }
 
 function isContainedRelativePath(relativePath) {
@@ -1390,37 +1392,57 @@ export async function darkCompanion(root, identity) {
 }
 
 
+// Keep just the last active movie. Recheck identity on the open handle and
+// the path so a replacement during a read cannot populate the new file's key.
+let lastBatterySource;
+async function batterySourceKey(source, expected) {
+  const handle = await fs.open(source, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
+  try {
+    const stat = await handle.stat({bigint:true});
+    if (!sameFileStat(expected, stat)) return null;
+    const cached = lastBatterySource;
+    if (cached?.source === source && sameFileStat(cached.stat, stat)) return cached.key;
+    const hash = createHash("sha256");
+    let length = 0;
+    for await (const chunk of handle.createReadStream({autoClose:false,end:Number(stat.size)-1})) {
+      length += chunk.length;
+      hash.update(chunk);
+    }
+    if (length !== Number(stat.size) || !sameFileStat(stat, await handle.stat({bigint:true}))) return null;
+    const key = hash.digest("hex").slice(0,16);
+    lastBatterySource = {source,stat,key};
+    return key;
+  } finally { await handle.close(); }
+}
+
 // Battery mode is opt-in and never transcodes while unplugged. Only reuse
 // a local 24 fps copy whose content key matches the active source.
 async function batteryProxy(dir, source) {
   try {
     const cache = path.join(path.dirname(dir), "media-cache");
     if (!(await fs.lstat(cache)).isDirectory()) return null;
-    const stat = await fs.stat(source);
-    if (!stat.isFile() || stat.size > MAX_VIDEO_BYTES) return null;
+    const stat = await fs.lstat(source,{bigint:true});
+    if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_VIDEO_BYTES) return null;
     const entries = await fs.opendir(cache);
     const candidates = [];
     for await (const entry of entries) {
-      if (entry.isFile() && /^local-[a-f0-9]{16}-\d+-\d+-\d+x\d+-24fps\.mp4$/.test(entry.name)) {
+      if (!entry.isFile()) continue;
+      const match = /^local-[a-f0-9]{16}-(\d+)-\d+-\d+x\d+-24fps\.mp4$/.exec(entry.name);
+      if (match && match[1] === String(stat.size)) {
         candidates.push(entry.name);
         if (candidates.length > 512) return null;
       }
     }
     if (!candidates.length) return null;
-    const hash = createHash("sha256");
-    const handle = await fs.open(source,"r");
-    try {
-      for await (const chunk of handle.createReadStream({autoClose:false,end:stat.size-1})) hash.update(chunk);
-      const current = await handle.stat();
-      if (current.ino !== stat.ino || current.size !== stat.size || current.ctimeMs !== stat.ctimeMs) return null;
-    } finally { await handle.close(); }
-    const prefix = "local-"+hash.digest("hex").slice(0,16)+"-"+stat.size+"-";
+    const key = await batterySourceKey(source, stat);
+    if (!key) return null;
+    const prefix = "local-"+key+"-"+stat.size+"-";
     const name = candidates.find(item=>item.startsWith(prefix));
     if (!name) return null;
     const result = await resolvePerformanceProxy({proxy:"media-cache/"+name},dir);
     const proxyStat = await fs.stat(result);
     if (!proxyStat.isFile() || proxyStat.size > MAX_VIDEO_BYTES || !await readVideoSignature(result,".mp4")) return null;
-    return result;
+    return sameFileStat(stat, await fs.lstat(source,{bigint:true})) ? result : null;
   } catch { return null; }
 }
 
@@ -3073,7 +3095,7 @@ function decoderLabel(session,sample) {
 
 // Project only known primitives from the renderer. A page cannot choose the
 // output location or inject text into the manager. Prefer a playing window.
-export async function publishPlayback(sessions, root = path.dirname(themePreferencesPath("win32"))) {
+export async function publishPlayback(sessions, root = path.dirname(themePreferencesPath("win32")), previous) {
   let best = null;
   for (const session of sessions.values()) {
     const sample = await session.evaluate("window.__CODEX_DREAM_SKIN_STATE__?.playbackStatus?.()").catch(() => null);
@@ -3087,11 +3109,20 @@ export async function publishPlayback(sessions, root = path.dirname(themePrefere
     if (state === "playing") break;
   }
   if (!best || !(await fs.lstat(root)).isDirectory()) return;
+  // Still poll the renderer on every tick for recovery. Coalesce identical
+  // samples for one tick, well within the manager's 10 s freshness window.
+  const age = Date.now() - previous?.updatedAt;
+  if (age >= 0 && age < 5000 && best.updatedAt >= previous.updatedAt &&
+      Object.keys(best).every(k => k === "updatedAt" || best[k] === previous[k]) &&
+      (await fs.lstat(path.join(root,"playback-status.json")).catch(() => null))?.isFile()) {
+    return previous;
+  }
   const temp = await fs.mkdtemp(path.join(root, ".playback-"));
   const file = path.join(temp,"status");
   try {
     await fs.writeFile(file,JSON.stringify(best),{flag:"wx",mode:0o600});
     await fs.rename(file,path.join(root,"playback-status.json"));
+    return best;
   } finally {
     await fs.unlink(file).catch(() => {});
     await fs.rmdir(temp).catch(() => {});
@@ -3102,6 +3133,7 @@ export async function publishPlayback(sessions, root = path.dirname(themePrefere
 async function runWatch(options) {
   let lastSample = 0;
   let publishing = false;
+  let published;
   const identityAnchor = await connectBrowserIdentityAnchor(options.port, options.browserId);
   const sessions = new Map();
   const earlyScripts = new Map();
@@ -3221,7 +3253,10 @@ async function runWatch(options) {
           sessions.size && Date.now() - lastSample >= 3400) {
         lastSample = Date.now();
         publishing = true;
-        void publishPlayback(sessions).catch(() => {}).finally(() => { publishing = false; });
+        void publishPlayback(sessions, undefined, published)
+          .then(sample => { published = sample; })
+          .catch(() => { published = undefined; })
+          .finally(() => { publishing = false; });
       }
       let nextPayload = loadedPayload;
       if (!nextPaused) {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 // "none" (the fork's wallpaper-only default) must never pin Codex
@@ -52,11 +52,13 @@ try {
     appearanceTheme: 'appearanceTheme = "system"',
     appearanceDarkCodeThemeId: null,
   });
+  assert.equal(saved.pinnedAppearance, "light");
 
   // Installing a "none" theme must not write the config at all (the pinned
   // line from the earlier skin run is restored instead).
   await runThemeConfig("install", config, backup, "none");
   assert.equal(await fs.readFile(config, "utf8"), original);
+  assert.equal(JSON.parse(await fs.readFile(backup, "utf8")).pinnedAppearance, null);
 
   // A fresh "none" install on a config without appearanceTheme must not add
   // one, and must still record a linux-labeled backup.
@@ -68,6 +70,66 @@ try {
   assert.equal(await fs.readFile(freshConfig, "utf8"), freshOriginal);
   const freshSaved = JSON.parse(await fs.readFile(freshBackup, "utf8"));
   assert.equal(freshSaved.platform, "linux");
+  assert.equal(freshSaved.pinnedAppearance, null);
+
+  // A user edit made after our pin must stay authoritative when the active
+  // theme no longer pins a fixed appearance.
+  const editedConfig = path.join(tempRoot, "edited.toml");
+  const editedBackup = path.join(tempRoot, "edited-backup.json");
+  await fs.writeFile(editedConfig, original);
+  await runThemeConfig("install", editedConfig, editedBackup, "light");
+  const userEdited = original.replace('appearanceTheme = "system"', 'appearanceTheme = "dark"');
+  await fs.writeFile(editedConfig, userEdited);
+  await fs.writeFile(path.join(tempRoot, "theme.json"), '{"appearance":"none"}');
+  execFileSync("bash", ["-c", `
+    source "$1/common-linux.sh"
+    NODE="$2"; THEME_DIR="$3"; CONFIG_PATH="$4"; THEME_BACKUP_PATH="$5"
+    sync_appearance_pin
+  `, "_", path.dirname(script), process.execPath, tempRoot, editedConfig, editedBackup],
+  { env: { ...process.env, HOME: tempRoot, CODEX_HOME: tempRoot } });
+  assert.equal(await fs.readFile(editedConfig, "utf8"), userEdited);
+  assert.equal(JSON.parse(await fs.readFile(editedBackup, "utf8")).pinnedAppearance, null);
+  await runThemeConfig("install", editedConfig, editedBackup, "none");
+  assert.equal(await fs.readFile(editedConfig, "utf8"), userEdited);
+
+  // Even a formatting change to our pinned line means the user touched it;
+  // the release path must leave the edited line intact.
+  const spacingConfig = path.join(tempRoot, "spacing.toml");
+  const spacingBackup = path.join(tempRoot, "spacing-backup.json");
+  await fs.writeFile(spacingConfig, original);
+  await runThemeConfig("install", spacingConfig, spacingBackup, "dark");
+  const userSpaced = original.replace('appearanceTheme = "system"', 'appearanceTheme="dark"');
+  await fs.writeFile(spacingConfig, userSpaced);
+  await runThemeConfig("install", spacingConfig, spacingBackup, "none");
+  assert.equal(await fs.readFile(spacingConfig, "utf8"), userSpaced);
+
+  // A pre-owner-marker backup cannot prove who wrote a fixed value, so none
+  // must fail closed and leave the current config alone.
+  const legacyConfig = path.join(tempRoot, "legacy.toml");
+  const legacyBackup = path.join(tempRoot, "legacy-backup.json");
+  const legacyCurrent = '[desktop]\nappearanceTheme = "light"\nkeepMe = true\n';
+  await fs.writeFile(legacyConfig, legacyCurrent);
+  await fs.writeFile(legacyBackup, JSON.stringify({
+    schemaVersion: 1,
+    platform: "linux",
+    createdAt: new Date().toISOString(),
+    configPath: legacyConfig,
+    values: { appearanceTheme: 'appearanceTheme = "system"', appearanceDarkCodeThemeId: null },
+  }));
+  await runThemeConfig("install", legacyConfig, legacyBackup, "none");
+  assert.equal(await fs.readFile(legacyConfig, "utf8"), legacyCurrent);
+
+  // Backup owner metadata is schema-validated before any config write.
+  const badPinBackup = path.join(tempRoot, "bad-pin-backup.json");
+  await fs.writeFile(badPinBackup, JSON.stringify({
+    ...saved,
+    platform: "linux",
+    configPath: legacyConfig,
+    pinnedAppearance: "sepia",
+  }));
+  await assert.rejects(runThemeConfig("install", legacyConfig, badPinBackup, "none"),
+    /invalid pinned appearance/);
+  assert.equal(await fs.readFile(legacyConfig, "utf8"), legacyCurrent);
 
   // A macOS backup must be rejected on Linux; restore must round-trip the
   // user's own lines.

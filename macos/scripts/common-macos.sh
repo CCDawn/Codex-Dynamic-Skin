@@ -30,7 +30,7 @@ CODEX_APP_JOB_LABEL="com.openai.codex-dream-skin-studio.app"
 INJECTOR_JOB_LABEL="com.openai.codex-dream-skin-studio.injector"
 EXPECTED_CODEX_TEAM_ID="2DC432GLL2"
 EXPECTED_CODEX_REQUIREMENT="anchor apple generic and certificate leaf[subject.OU] = \"$EXPECTED_CODEX_TEAM_ID\""
-SKIN_VERSION="1.12.0"
+SKIN_VERSION="1.13.0"
 DREAM_SKIN_VALIDATED_RUNTIME_PID=""
 DREAM_SKIN_VALIDATED_RUNTIME_BUNDLE=""
 DREAM_SKIN_VALIDATED_RUNTIME_EXE=""
@@ -362,13 +362,14 @@ process.stdout.write(["light", "dark", "none"].includes(appearance) ? appearance
 
 # Pin Codex appearanceTheme to the staged theme's declared appearance (or put
 # the user's original line back for auto themes). A "none" theme is the new
-# default: wallpaper-only skins never read or write Codex config.toml at all.
-# Callers must only run this while Codex is closed; config writes race the
-# app's own saves otherwise.
+# default: with no prior backup it must not touch config files at all. When a
+# backup exists, theme-config.mjs releases only a pin it still owns and leaves
+# user-edited values alone. Callers must only run this while Codex is closed;
+# config writes race the app's own saves otherwise.
 sync_appearance_pin() {
   local appearance
   appearance="$(active_theme_appearance)"
-  if [ "$appearance" = "none" ]; then
+  if [ "$appearance" = "none" ] && [ ! -e "$THEME_BACKUP_PATH" ]; then
     return 0
   fi
   "$NODE" "$SCRIPT_DIR/theme-config.mjs" install "$CONFIG_PATH" "$THEME_BACKUP_PATH" "$appearance"

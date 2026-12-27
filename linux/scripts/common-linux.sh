@@ -37,7 +37,7 @@ INJECTOR_ERROR_LOG="$STATE_ROOT/injector-error.log"
 APP_LOG="$STATE_ROOT/codex-launch.log"
 APP_ERROR_LOG="$STATE_ROOT/codex-launch-error.log"
 START_ERROR_LOG="$STATE_ROOT/start-error.log"
-SKIN_VERSION="1.12.0"
+SKIN_VERSION="1.13.0"
 
 fail() {
   local message="$*"
@@ -473,7 +473,7 @@ active_theme_appearance() {
 const fs = require("node:fs");
 let appearance = "auto";
 try { appearance = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).appearance; } catch {}
-process.stdout.write(appearance === "light" || appearance === "dark" ? appearance : "auto");
+process.stdout.write(["light", "dark", "none"].includes(appearance) ? appearance : "auto");
 ' "$THEME_DIR/theme.json"
 }
 

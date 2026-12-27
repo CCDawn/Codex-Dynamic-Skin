@@ -87,7 +87,9 @@ test("queued frames are not presentations and canvas handover keeps counters", (
   video.getVideoPlaybackQuality = () => ({totalVideoFrames:10, droppedVideoFrames:2});
   assert.equal(h.sample().frames, 8);
   h.writer.desiredSize = 0;
-  const canvas = h.draw(video);
+  assert.equal(h.draw(video), video);
+  assert.equal(h.sample().frames, 8);
+  const canvas = h.draw(video, 10001);
   assert.equal(canvas.tag, "canvas");
   assert.equal(h.sample().frames, 9);
   assert.equal(h.sample().drops, 2);
@@ -125,4 +127,21 @@ test("startup rescues the first frame without waiting for the next timestamp", (
   assert.equal(h.painted.length, 1);
   h.close();
   assert.equal(retainedClosed, 1);
+});
+
+test("transient writer pressure recovers even when the next source frame is far away", () => {
+  const h = setup();
+  const video = h.draw();
+  video.getVideoPlaybackQuality = () => ({totalVideoFrames:1, droppedVideoFrames:0});
+  assert.equal(h.sample().frames,1);
+  h.writer.desiredSize = 0;
+  assert.equal(h.draw(video,16),video);
+  assert.equal(h.written.length,1);
+  h.writer.desiredSize = 1;
+  h.advance(16);
+  assert.equal(h.checkStartup(video),video);
+  assert.equal(h.written.length,2);
+  assert.equal(h.state().stopped,0);
+  assert.equal(h.painted.length,0);
+  h.close();
 });

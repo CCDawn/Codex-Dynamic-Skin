@@ -408,6 +408,10 @@ jobs:
         shell: cmd
         run: dotnet run --configuration Release --project windows/theme-manager/Tests/DreamSkin.ThemeManager.Tests.csproj
 
+      - name: Test wallpaper manager, saved scenes and per-wallpaper framing
+        shell: cmd
+        run: node windows/tests/manager-regressions.mjs
+
       - name: Test Windows mutex and Recycle Bin integration
         shell: cmd
         run: dotnet run --configuration Release --project windows/theme-manager/NativeTests/DreamSkin.ThemeManager.NativeTests.csproj
