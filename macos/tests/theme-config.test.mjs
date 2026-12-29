@@ -195,7 +195,7 @@ args = [
   assert.equal(result.code, 0, result.stderr);
   const userEdited = syncOriginal.replace('appearanceTheme = "system"', 'appearanceTheme = "dark"');
   await fs.writeFile(path.join(editedNone, "config.toml"), userEdited);
-  await setSyncTheme(editedNone, "none");
+  await setSyncTheme(editedNone, undefined);
   result = await runSyncAppearance(editedNone);
   assert.equal(result.code, 0, result.stderr);
   assert.equal(await fs.readFile(path.join(editedNone, "config.toml"), "utf8"), userEdited);
@@ -203,6 +203,28 @@ args = [
   result = await runSyncAppearance(editedNone);
   assert.equal(result.code, 0, result.stderr);
   assert.equal(await fs.readFile(path.join(editedNone, "config.toml"), "utf8"), userEdited);
+
+  const editedConfig = path.join(editedNone, "config.toml");
+  const editedBackup = path.join(editedNone, "theme-backup.json");
+  await runThemeConfig("restore", editedConfig, editedBackup);
+  assert.equal(await fs.readFile(editedConfig, "utf8"), userEdited);
+
+  const deleted = syncOriginal.replace('appearanceTheme = "system"\n', "");
+  await fs.writeFile(editedConfig, syncOriginal);
+  await setSyncTheme(editedNone, "light");
+  assert.equal((await runSyncAppearance(editedNone)).code, 0);
+  await fs.writeFile(editedConfig, deleted);
+  assert.equal((await runSyncAppearance(editedNone)).code, 0);
+  assert.equal(await fs.readFile(editedConfig, "utf8"), deleted);
+  await runThemeConfig("restore", editedConfig, editedBackup);
+  assert.equal(await fs.readFile(editedConfig, "utf8"), deleted);
+
+  await fs.writeFile(editedConfig, syncOriginal);
+  assert.equal((await runSyncAppearance(editedNone)).code, 0);
+  await fs.writeFile(editedConfig, userEdited);
+  await setSyncTheme(editedNone, "auto");
+  assert.equal((await runSyncAppearance(editedNone)).code, 0);
+  assert.equal(await fs.readFile(editedConfig, "utf8"), syncOriginal);
 
   // A legacy backup without an owner marker cannot prove the pin is ours.
   const legacyPinned = '[desktop]\nappearanceTheme = "light"\nkeepMe = true\n';

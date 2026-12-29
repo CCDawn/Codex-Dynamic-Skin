@@ -471,9 +471,9 @@ first_codex_pid() {
 active_theme_appearance() {
   "$NODE" -e '
 const fs = require("node:fs");
-let appearance = "auto";
+let appearance;
 try { appearance = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).appearance; } catch {}
-process.stdout.write(["light", "dark", "none"].includes(appearance) ? appearance : "auto");
+process.stdout.write(["auto", "light", "dark"].includes(appearance) ? appearance : "none");
 ' "$THEME_DIR/theme.json"
 }
 

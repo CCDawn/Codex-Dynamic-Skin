@@ -51,28 +51,123 @@ render_menu_item() {
   printf '%s' "$key"
 }
 
+check_saved_themes_root() {
+  local dir
+  for dir in "$STATE_ROOT" "$STATE_ROOT/themes"; do
+    if [ -L "$dir" ] || { [ -e "$dir" ] && [ ! -d "$dir" ]; }; then
+      printf ' 主题库路径必须是普通目录。\n' >&2
+      return 1
+    fi
+  done
+}
+
+publish_bundled_theme() (
+  local id="$1" stage entry
+  shift
+  local themes_root="$STATE_ROOT/themes" dest="$STATE_ROOT/themes/$id"
+  # Reserve existing names, including incomplete packs and dangling links.
+  [ ! -e "$dest" ] && [ ! -L "$dest" ] || return 0
+  check_saved_themes_root || return 1
+  umask 077
+  /bin/mkdir -p -- "$themes_root" || return 1
+  stage="$(/usr/bin/mktemp -d -- "$themes_root/.bundled.XXXXXX")" || return 1
+  trap '/bin/rm -rf -- "$stage"' EXIT
+  for entry in "$@"; do
+    [ -f "$entry" ] && [ ! -L "$entry" ] || return 1
+    /usr/bin/install -m 600 -- "$entry" "$stage/" || return 1
+  done
+  # Publish complete directories atomically without replacing a concurrent writer.
+  if /bin/mv -nT -- "$stage" "$dest" 2>/dev/null; then
+    return 0
+  fi
+  # Some coreutils versions signal a no-clobber collision as a failure.
+  [ -e "$dest" ] || [ -L "$dest" ]
+)
+
+seed_saved_themes() {
+  local assets="$PROJECT_ROOT/assets" default_id image src id
+  local files=()
+  [ -f "$assets/theme.json" ] && [ ! -L "$assets/theme.json" ] || return 0
+  default_id="$(builtin_default_theme_id 2>/dev/null)" || return 1
+  for src in "$PROJECT_ROOT"/presets/preset-*; do
+    [ -d "$src" ] && [ ! -L "$src" ] && [ -f "$src/theme.json" ] || continue
+    id="${src##*/}"
+    [[ "$id" =~ ^preset-[a-zA-Z0-9._-]{1,73}$ ]] && [ "$id" != "$default_id" ] || continue
+    publish_bundled_theme "$id" "$src"/* || return 1
+  done
+
+  # The no-wallpaper theme owns the default id. Save it without staging an
+  # active theme or invoking its apply path just to display the library.
+  local dest="$STATE_ROOT/themes/$default_id"
+  [ ! -e "$dest" ] && [ ! -L "$dest" ] || return 0
+  image="$(LC_ALL=C /usr/bin/sed -n 's/.*"image"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$assets/theme.json" | /usr/bin/head -n 1)" || return 1
+  case "$image" in ''|.*|*[!A-Za-z0-9._-]*) return 1 ;; esac
+  files=("$assets/theme.json" "$assets/$image")
+  if [ -e "$assets/theme.css" ] || [ -L "$assets/theme.css" ]; then
+    files+=("$assets/theme.css")
+  fi
+  publish_bundled_theme "$default_id" "${files[@]}"
+}
+
+read_saved_theme_names() {
+  local node="$1"
+  shift
+  printf '%s\0' "$@" | "$node" -e '
+    const fs = require("node:fs");
+    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    const limit = 1024 * 1024;
+    const bytes = Buffer.alloc(limit + 1);
+    const root = process.argv[1];
+
+    function readName(id) {
+      const dir = `${root}/${id}`;
+      if (!fs.lstatSync(dir).isDirectory()) return "";
+      const fd = fs.openSync(`${dir}/theme.json`, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+      try {
+        const stat = fs.fstatSync(fd);
+        if (!stat.isFile() || stat.size > limit) return "";
+        let length = 0;
+        while (length < bytes.length) {
+          const count = fs.readSync(fd, bytes, length, bytes.length - length, null);
+          if (count === 0) break;
+          length += count;
+        }
+        if (length > limit) return "";
+        const theme = JSON.parse(bytes.toString("utf8", 0, length));
+        return String(theme.name || theme.id || "").replace(/[\x00-\x1f\x7f]/g, " ");
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+
+    for (const id of fs.readFileSync(0, "utf8").split("\0")) {
+      if (!id) continue;
+      let name = "";
+      try { name = readName(id); } catch {}
+      process.stdout.write(name + "\n");
+    }
+  ' "$STATE_ROOT/themes"
+}
+
 saved_themes() {
-  local action="$1" node="${NODE:-}" d id name
-  local ids=()
-  [ -n "$node" ] && [ -x "$node" ] || node="$(command -v node 2>/dev/null || true)"
+  local action="$1" node="${NODE:-}" d id index
+  local ids=() names=()
+  check_saved_themes_root || return 1
+  seed_saved_themes || printf ' 无法准备内置主题。\n' >&2
   for d in "$STATE_ROOT"/themes/*; do
     [ -d "$d" ] && [ ! -L "$d" ] && [ -f "$d/theme.json" ] && [ ! -L "$d/theme.json" ] || continue
     id="${d##*/}"
     [[ "$id" =~ ^[a-zA-Z0-9._-]{1,80}$ ]] || continue
-    name=""
-    if [ -n "$node" ] && [ -x "$node" ]; then
-      name="$("$node" -e '
-        const fs = require("node:fs");
-        try {
-          const file = process.argv[1];
-          if (fs.statSync(file).size > 1024 * 1024) process.exit(0);
-          const t = JSON.parse(fs.readFileSync(file, "utf8"));
-          process.stdout.write(String(t.name || t.id || "").replace(/[\x00-\x1f\x7f]/g, " "));
-        } catch {}' "$d/theme.json")"
-    fi
     ids+=("$id")
-    if [ "$action" = select ]; then printf ' %d ' "${#ids[@]}"; fi
-    printf ' %s  %s\n' "$id" "$name"
+  done
+  # Keep the shell's glob order and id-only fallback when Node is unavailable.
+  [ -n "$node" ] && [ -x "$node" ] || node="$(command -v node 2>/dev/null || true)"
+  if [ "${#ids[@]}" -gt 0 ] && [ -n "$node" ] && [ -x "$node" ]; then
+    mapfile -t names < <(read_saved_theme_names "$node" "${ids[@]}" 2>/dev/null)
+  fi
+  for index in "${!ids[@]}"; do
+    if [ "$action" = select ]; then printf ' %d ' "$((index + 1))"; fi
+    printf ' %s  %s\n' "${ids[index]}" "${names[index]:-}"
   done
   if [ "${#ids[@]}" -eq 0 ]; then
     printf ' 还没有已保存的主题。先用菜单 4 导入一个。\n'
@@ -149,9 +244,8 @@ dispatch() {
       printf ' 背景图路径 > '
       read -r image || return 0
       [ -n "$image" ] || { printf ' 未提供路径，已取消。\n'; return 0; }
-      # load-image-theme-linux.sh takes --file <image> (not --image).
-      "$SCRIPT_DIR/load-image-theme-linux.sh" --file "$image" \
-        && "$SCRIPT_DIR/start-dream-skin-linux.sh"
+      # The loader hot-applies the image or starts Codex if needed.
+      "$SCRIPT_DIR/load-image-theme-linux.sh" --file "$image"
       ;;
     import)
       local zipfile=""
@@ -163,16 +257,14 @@ dispatch() {
     theme)
       local sub="${1:-list}"
       case "$sub" in
-        list)
-          # common-linux.sh does not resolve NODE at source time (only
-          # ensure_node_runtime does, and it exits on failure). Resolve it
-          # quietly here and fall back to a plain id listing when Node is
-          # unavailable, so the interactive menu never dies on this branch.
-          saved_themes list
-          ;;
+        list) saved_themes list ;;
         apply)
           local id="${2:-}"
           [ -n "$id" ] || { printf ' 用法：dreamskin theme apply <id>\n'; return 1; }
+          check_saved_themes_root || return 1
+          if [[ "$id" =~ ^preset-[a-zA-Z0-9._-]{1,73}$ ]] && [ ! -e "$STATE_ROOT/themes/$id" ]; then
+            seed_saved_themes || return 1
+          fi
           "$SCRIPT_DIR/switch-theme-linux.sh" --id "$id"
           ;;
         *) printf ' 用法：dreamskin theme list|apply <id>\n'; return 1 ;;

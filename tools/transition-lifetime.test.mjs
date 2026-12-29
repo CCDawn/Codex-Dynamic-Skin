@@ -572,6 +572,64 @@ test("the 8s timeout releases the canvas and a duplicate callback is inert", asy
   assert.equal(outgoing.removeCalls, 1);
 });
 
+test("the glass sample follows the visible crop and resamples once after resize", () => {
+  const view = makeFixture();
+  const listeners = new Map();
+  Object.assign(view.window, {
+    innerWidth: 1600, innerHeight: 900,
+    addEventListener(type, listener) { listeners.set(type, listener); },
+    removeEventListener(type, listener) {
+      if (listeners.get(type) === listener) listeners.delete(type);
+    },
+  });
+  const theme = { ...THEME, darkCompanion: null, wallpaperFraming: {mode:"cover", zoom:2, x:1, y:0} };
+  vm.runInNewContext(compileRuntime(runtimeSource, theme), view.context);
+  const image = view.completeImage("blob:transition-1");
+  const samples = () => view.canvases.filter(c => c.width === 24).flatMap(c => c.draws);
+  assert.deepEqual(samples(), [[image, 1920, 0, 1920, 1080, 0, 0, 24, 16]]);
+  view.window.innerWidth = 900;
+  listeners.get("resize")();
+  listeners.get("resize")();
+  assert.equal(view.activeTimers(200).length, 1);
+  view.activeTimers(200)[0].callback();
+  assert.deepEqual(samples()[1], [image, 2760, 0, 1080, 1080, 0, 0, 24, 16]);
+  listeners.get("resize")();
+  view.window.__CODEX_DREAM_SKIN_STATE__.cleanup();
+  assert.equal(listeners.has("resize"), false);
+  assert.equal(view.activeTimers(200).length, 0);
+});
+
+test("a decoded poster retires the prior still through the normal crossfade", async () => {
+  const view = makeFixture();
+  view.document.querySelector = s => s === "main" ? view.body : null;
+  const create = view.document.createElement;
+  const art = "data:image/jpeg;base64,AA==";
+  view.document.createElement = tag => {
+    const node = create(tag);
+    if (tag === "canvas") node.toDataURL = () => art;
+    return node;
+  };
+  const media = { type:"video", transport:"poster", mime:"video/mp4", size:4 };
+  vm.runInNewContext(compileRuntime(runtimeSource, { ...THEME, media, darkCompanion:null }, [
+    { key:"shell-main", selector:"main" },
+  ], null), view.context);
+  const state = view.window.__CODEX_DREAM_SKIN_STATE__;
+  const [outgoing] = view.snapshotCanvases();
+  assert.equal(state.installVideoBlob(new Blob(["data"], {type:media.mime})), true);
+  const player = view.document.getElementById("codex-dream-skin-media");
+  Object.assign(player, { isConnected:true, readyState:4, videoWidth:320, videoHeight:180 });
+  player.onseeked();
+  assert.equal(state.posterArtUrl, art);
+  assert.equal(outgoing.animations.length, 0);
+  view.completeImage(art);
+  assert.equal(outgoing.animations.length, 1);
+  outgoing.animations[0].finish();
+  await flushMicrotasks();
+  assert.equal(view.activeTimers(8000).length, 0);
+  assert.equal(outgoing.parentElement, null);
+  state.cleanup();
+});
+
 function videoFixture(createImageBitmap) {
   const view = makeFixture();
   view.window.createImageBitmap = createImageBitmap;

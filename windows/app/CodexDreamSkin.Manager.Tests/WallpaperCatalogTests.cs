@@ -9,6 +9,7 @@ internal static class WallpaperCatalogTests
     VerifyCanceledAndInvalidatedScansAreNotCached();
     VerifyCombinedResultsAndCardReuse();
     VerifyFilesystemIndex();
+    VerifyWorkshopImportIndex();
     Console.WriteLine("Wallpaper catalog checks passed.");
   }
 
@@ -197,6 +198,8 @@ internal static class WallpaperCatalogTests
       !all.Items.Any(item => item.Name == "Duplicate Left"),
       "library and imports sort together while duplicate paths count once");
     var needle = WallpaperLibraryQuery.BuildResults(library, imported, "needle");
+    Check(WallpaperLibraryQuery.BuildResults(library, imported, "Duplicate Left").TotalCount == 0,
+      "a rejected duplicate cannot reappear through a search for its Workshop alias");
     Check(needle.TotalCount == 1 && needle.Items.Single().Source == WallpaperSource.Library,
       "search still finds older matches outside the unfiltered 500 newest cards");
     var byPath = WallpaperLibraryQuery.BuildResults(library, imported, "studio");
@@ -253,6 +256,66 @@ internal static class WallpaperCatalogTests
       var refreshed = catalog.SearchAsync(fixture.FullName, "blue").GetAwaiter().GetResult();
       Check(refreshed.TotalCount == 1 && refreshed.Items.Single().Name == "blue",
         "explicit invalidation discovers newly added library files");
+    }
+    finally
+    {
+      fixture.Delete(recursive: true);
+    }
+  }
+
+  private static void VerifyWorkshopImportIndex()
+  {
+    var fixture = Directory.CreateTempSubdirectory("dreamskin-workshop-index-");
+    try
+    {
+      var root = Path.Combine(fixture.FullName, "steamapps", "workshop", "content", "431960");
+      var project = Directory.CreateDirectory(Path.Combine(root, "1001"));
+      var media = Path.Combine(project.FullName, "wallpaper.mp4");
+      File.WriteAllText(media, "fixture");
+      var valid = new WallpaperEngineReference
+      {
+        WorkshopId = "1001", WorkshopRoot = root, RelativePath = "wallpaper.mp4", Name = "Workshop Needle",
+      };
+      var invalid = new WallpaperEngineReference
+      {
+        WorkshopId = "invalid", WorkshopRoot = root, RelativePath = "wallpaper.mp4",
+      };
+      var imports = new List<WallpaperEngineReference> { valid, invalid };
+      var now = new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero);
+      var index = new WallpaperEngineImportIndex(() => now);
+      var firstLoad = index.LoadAsync(imports, refresh: false, CancellationToken.None);
+      Check(index.LoadAsync(imports, refresh: false, CancellationToken.None) == firstLoad,
+        "successive searches can share the same Workshop scan");
+      var first = firstLoad.GetAwaiter().GetResult();
+      Check(first.Items.Single().WallpaperEngineReference == valid &&
+        first.PrunedImports!.SequenceEqual([valid]) && imports.SequenceEqual([valid, invalid]),
+        "Workshop resolution prunes a snapshot and leaves settings owned by the UI");
+
+      imports.Remove(invalid);
+      File.Delete(media);
+      var cached = index.LoadAsync(imports, refresh: false, CancellationToken.None);
+      var matches = WallpaperLibraryQuery.BuildResults([], cached.Result.Items, "needle");
+      Check(cached == firstLoad && matches.Items.Single().Path == media,
+        "search filters the Workshop snapshot without checking the disk again");
+      var refreshed = index.LoadAsync(imports, refresh: true, CancellationToken.None).GetAwaiter().GetResult();
+      Check(refreshed.Items.Count == 0 && refreshed.PrunedImports is null && imports.SequenceEqual([valid]),
+        "refresh hides offline imports without removing them from settings");
+
+      File.WriteAllText(media, "redownloaded");
+      now += WallpaperCatalog.DefaultIndexLifetime;
+      var recovered = index.LoadAsync(imports, refresh: false, CancellationToken.None).GetAwaiter().GetResult();
+      Check(recovered.Items.Single().Path == media, "an expired Workshop snapshot sees the redownload");
+
+      var newlyImported = new WallpaperEngineReference
+      {
+        WorkshopId = "1001", WorkshopRoot = root, RelativePath = "second.webm", Name = "New Workshop Clip",
+      };
+      File.WriteAllText(Path.Combine(project.FullName, newlyImported.RelativePath), "fixture");
+      imports.Add(newlyImported);
+      var afterImport = index.LoadAsync(imports, refresh: true, CancellationToken.None).GetAwaiter().GetResult();
+      Check(recovered.Items.Count == 1 && afterImport.Items.Count == 2 &&
+        afterImport.Items.Any(item => item.WallpaperEngineReference == newlyImported),
+        "refresh after importing shows the new item without changing the previous snapshot");
     }
     finally
     {

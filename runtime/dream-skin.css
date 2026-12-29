@@ -29,6 +29,9 @@
   --ds-focus-x: var(--dream-skin-focus-x, var(--dream-art-focus-x, 50%));
   --ds-focus-y: var(--dream-skin-focus-y, var(--dream-art-focus-y, 50%));
   --ds-art-position: var(--dream-art-position, var(--dream-skin-art-position, var(--ds-focus-x) var(--ds-focus-y)));
+  --ds-full-art: var(--dream-skin-art);
+  --ds-full-position: var(--ds-art-position);
+  --ds-full-size: var(--dream-wallpaper-image-size, cover);
   --ds-safe-side: left;
   --ds-hero-scrim: linear-gradient(90deg,
     rgb(var(--ds-bg-rgb) / var(--ds-upload-bg-alpha, .90)) 0%,
@@ -128,6 +131,16 @@ html[data-dream-skin="active"][data-dream-ui="full"] [class~="bg-token-dropdown-
   --color-token-list-hover-background: rgb(var(--ds-panel-2-rgb) / .9);
   --color-token-border: var(--ds-line);
   --color-token-border-default: var(--ds-line);
+}
+
+/* Full themes can paint on the body, a home card or a task banner.
+   Blend only the art, below the existing veils and above the image. Keep
+   each position/size list aligned, including on zoomed or contained art. */
+html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-dim="true"] {
+  --ds-art-cover: rgb(from var(--codex-base-surface, var(--color-surface, var(--ds-bg))) r g b / var(--dream-wallpaper-cover));
+  --ds-full-art: linear-gradient(var(--ds-art-cover), var(--ds-art-cover)), var(--dream-skin-art);
+  --ds-full-position: center, var(--ds-art-position);
+  --ds-full-size: 100% 100%, var(--dream-wallpaper-image-size, cover);
 }
 
 html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-art-safe="left"], [data-dream-art-safe-area="left"]) {
@@ -317,10 +330,10 @@ html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_SHELL_MAIN
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-image: var(--ds-task-fade), var(--ds-task-shade), var(--dream-skin-art);
+  background-image: var(--ds-task-fade), var(--ds-task-shade), var(--ds-full-art);
   background-repeat: no-repeat;
-  background-position: center, center, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, var(--dream-wallpaper-image-size, cover);
+  background-position: center, center, var(--ds-full-position);
+  background-size: 100% 100%, 100% 100%, var(--ds-full-size);
   opacity: .78;
 }
 
@@ -330,8 +343,8 @@ html[data-dream-skin="active"][data-dream-ui="full"][data-dream-shell="light"] _
 
 html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-art-wide="true"], [data-dream-art-aspect="wide"], [data-dream-art-aspect="ultrawide"])
   __DREAM_SELECTOR_SHELL_MAIN__:not(:has(__DREAM_SELECTOR_HOME_ROUTE_CSS__))::before {
-  background-position: center, center, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, var(--dream-wallpaper-image-size, cover);
+  background-position: center, center, var(--ds-full-position);
+  background-size: 100% 100%, 100% 100%, var(--ds-full-size);
 }
 
 /* Studio's full mode keeps the task artwork at normal strength with only the
@@ -341,9 +354,9 @@ html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="f
   __DREAM_SELECTOR_SHELL_MAIN__:not(:has(__DREAM_SELECTOR_HOME_ROUTE_CSS__))::before {
   inset: 0;
   height: auto;
-  background-image: var(--ds-task-full-veil), var(--dream-skin-art);
-  background-position: center, var(--ds-art-position);
-  background-size: 100% 100%, var(--dream-wallpaper-image-size, cover);
+  background-image: var(--ds-task-full-veil), var(--ds-full-art);
+  background-position: center, var(--ds-full-position);
+  background-size: 100% 100%, var(--ds-full-size);
   opacity: 1;
 }
 
@@ -354,17 +367,17 @@ html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="a
 }
 
 html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])[data-dream-art-wide="true"]:has(__DREAM_SELECTOR_SHELL_MAIN__):not(:has(__DREAM_SELECTOR_SHELL_MAIN__:not([data-app-shell-active-page="false"], [data-app-shell-active-page="false"] *) __DREAM_SELECTOR_HOME_ROUTE_CSS__)) body {
-  background-image: var(--dream-skin-art) !important;
-  background-position: var(--ds-art-position) !important;
-  background-size: var(--dream-wallpaper-image-size, cover) !important;
+  background-image: var(--ds-full-art) !important;
+  background-position: var(--ds-full-position) !important;
+  background-size: var(--ds-full-size) !important;
   background-repeat: no-repeat !important;
   background-attachment: fixed !important;
 }
 
 html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="full"], [data-dream-art-task-mode="full"])[data-dream-art-wide="true"]:has(__DREAM_SELECTOR_SHELL_MAIN__):not(:has(__DREAM_SELECTOR_SHELL_MAIN__:not([data-app-shell-active-page="false"], [data-app-shell-active-page="false"] *) __DREAM_SELECTOR_HOME_ROUTE_CSS__)) body {
-  background-image: var(--dream-skin-art) !important;
-  background-position: var(--ds-art-position) !important;
-  background-size: var(--dream-wallpaper-image-size, cover) !important;
+  background-image: var(--ds-full-art) !important;
+  background-position: var(--ds-full-position) !important;
+  background-size: var(--ds-full-size) !important;
   background-repeat: no-repeat !important;
   background-attachment: fixed !important;
 }
@@ -473,16 +486,16 @@ html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="b
   __DREAM_SELECTOR_SHELL_MAIN__:not(:has(__DREAM_SELECTOR_HOME_ROUTE_CSS__))::before {
   inset: 0 0 auto;
   height: clamp(280px, 46vh, 520px);
-  background-position: center top, center top, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, var(--dream-wallpaper-image-size, cover);
+  background-position: center top, center top, var(--ds-full-position);
+  background-size: 100% 100%, 100% 100%, var(--ds-full-size);
 }
 
 html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"]):is([data-dream-art-wide="true"], [data-dream-art-aspect="wide"], [data-dream-art-aspect="ultrawide"])
   __DREAM_SELECTOR_SHELL_MAIN__:not(:has(__DREAM_SELECTOR_HOME_ROUTE_CSS__))::before {
   inset: 0;
   height: auto;
-  background-position: center, center, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, var(--dream-wallpaper-image-size, cover);
+  background-position: center, center, var(--ds-full-position);
+  background-size: 100% 100%, 100% 100%, var(--ds-full-size);
 }
 
 html[data-dream-skin="active"][data-dream-ui="full"]:is([data-dream-task-mode="off"], [data-dream-art-task-mode="off"])
@@ -716,10 +729,10 @@ html[data-dream-skin="active"][data-dream-ui="full"] __DREAM_SELECTOR_HOME_ROUTE
   border: 1px solid rgb(var(--ds-accent-rgb) / .30) !important;
   border-radius: 22px !important;
   background-color: var(--ds-panel) !important;
-  background-image: var(--dream-skin-art) !important;
+  background-image: var(--ds-full-art) !important;
   background-repeat: no-repeat !important;
-  background-position: var(--ds-art-position) !important;
-  background-size: var(--dream-wallpaper-image-size, cover) !important;
+  background-position: var(--ds-full-position) !important;
+  background-size: var(--ds-full-size) !important;
   box-shadow: 0 16px 38px rgb(var(--ds-bg-rgb) / .30) !important;
 }
 
@@ -1060,10 +1073,10 @@ html[data-dream-skin="active"][data-dream-ui="full"]:not(:has(__DREAM_SELECTOR_S
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-image: var(--ds-task-fade), var(--ds-task-shade), var(--dream-skin-art);
+  background-image: var(--ds-task-fade), var(--ds-task-shade), var(--ds-full-art);
   background-repeat: no-repeat;
-  background-position: center, center, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, var(--dream-wallpaper-image-size, cover);
+  background-position: center, center, var(--ds-full-position);
+  background-size: 100% 100%, 100% 100%, var(--ds-full-size);
   opacity: .78;
 }
 
@@ -1091,9 +1104,9 @@ html[data-dream-skin="active"][data-dream-ui="full"]:not(:has(__DREAM_SELECTOR_S
 
 html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]:not(:has(__DREAM_SELECTOR_SHELL_MAIN__))
   body:has([data-ds-part="main"], [data-ds-part="home"]) {
-  background-image: var(--dream-skin-art) !important;
-  background-position: var(--ds-art-position) !important;
-  background-size: var(--dream-wallpaper-image-size, cover) !important;
+  background-image: var(--ds-full-art) !important;
+  background-position: var(--ds-full-position) !important;
+  background-size: var(--ds-full-size) !important;
   background-repeat: no-repeat !important;
   background-attachment: fixed !important;
 }
@@ -1157,9 +1170,9 @@ html[data-dream-skin="active"][data-dream-ui="full"][data-dream-shell="light"][d
 /* A wide image can carry the home screen too. The native hero remains live,
    but the artwork is painted once on the window instead of repeated in a card. */
 html[data-dream-skin="active"][data-dream-ui="full"][data-dream-art-wide="true"]:has(__DREAM_SELECTOR_SHELL_MAIN__:not([data-app-shell-active-page="false"], [data-app-shell-active-page="false"] *) __DREAM_SELECTOR_HOME_ROUTE_CSS__) body {
-  background-image: var(--dream-skin-art) !important;
-  background-position: var(--ds-art-position) !important;
-  background-size: var(--dream-wallpaper-image-size, cover) !important;
+  background-image: var(--ds-full-art) !important;
+  background-position: var(--ds-full-position) !important;
+  background-size: var(--ds-full-size) !important;
   background-repeat: no-repeat !important;
   background-attachment: fixed !important;
 }

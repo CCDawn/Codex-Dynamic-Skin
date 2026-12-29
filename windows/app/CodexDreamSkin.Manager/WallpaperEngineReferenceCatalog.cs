@@ -42,13 +42,15 @@ internal static class WallpaperEngineReferenceCatalog
   public static IReadOnlyList<WallpaperItem> ResolveAndPrune(
     IList<WallpaperEngineReference> imports,
     string? search,
-    out bool changed)
+    out bool changed,
+    CancellationToken cancellationToken = default)
   {
     changed = false;
     var normalizedSearch = search?.Trim();
     var resolved = new List<WallpaperItem>();
     for (var index = imports.Count - 1; index >= 0; index--)
     {
+      cancellationToken.ThrowIfCancellationRequested();
       if (Resolve(imports[index], out var item) == Resolution.Invalid)
       {
         imports.RemoveAt(index);
@@ -218,10 +220,11 @@ internal static class WallpaperEngineReferenceCatalog
     return true;
   }
 
-  private static bool SameReference(WallpaperEngineReference import, WallpaperEngineItem item) =>
-    import.WorkshopId.Equals(item.WorkshopId, StringComparison.Ordinal) &&
-    import.WorkshopRoot.Equals(item.WorkshopRoot, StringComparison.OrdinalIgnoreCase) &&
-    import.RelativePath.Equals(item.RelativePath, StringComparison.OrdinalIgnoreCase);
+  private static bool SameReference(WallpaperEngineReference? import, WallpaperEngineItem item) =>
+    import is not null &&
+    string.Equals(import.WorkshopId, item.WorkshopId, StringComparison.Ordinal) &&
+    string.Equals(import.WorkshopRoot, item.WorkshopRoot, StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(import.RelativePath, item.RelativePath, StringComparison.OrdinalIgnoreCase);
 
   private static Resolution Resolve(
     WallpaperEngineReference? import,

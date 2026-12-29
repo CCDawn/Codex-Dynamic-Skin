@@ -38,6 +38,15 @@ appearanceTheme = "system"
 keepMe = true
 `;
 
+function syncAppearance(configPath, backupPath) {
+  execFileSync("bash", ["-c", `
+    source "$1/common-linux.sh"
+    NODE="$2"; THEME_DIR="$3"; CONFIG_PATH="$4"; THEME_BACKUP_PATH="$5"
+    sync_appearance_pin
+  `, "_", path.dirname(script), process.execPath, tempRoot, configPath, backupPath],
+  { env: { ...process.env, HOME: tempRoot, CODEX_HOME: tempRoot } });
+}
+
 try {
   await fs.writeFile(config, original);
 
@@ -80,17 +89,32 @@ try {
   await runThemeConfig("install", editedConfig, editedBackup, "light");
   const userEdited = original.replace('appearanceTheme = "system"', 'appearanceTheme = "dark"');
   await fs.writeFile(editedConfig, userEdited);
-  await fs.writeFile(path.join(tempRoot, "theme.json"), '{"appearance":"none"}');
-  execFileSync("bash", ["-c", `
-    source "$1/common-linux.sh"
-    NODE="$2"; THEME_DIR="$3"; CONFIG_PATH="$4"; THEME_BACKUP_PATH="$5"
-    sync_appearance_pin
-  `, "_", path.dirname(script), process.execPath, tempRoot, editedConfig, editedBackup],
-  { env: { ...process.env, HOME: tempRoot, CODEX_HOME: tempRoot } });
+  await fs.writeFile(path.join(tempRoot, "theme.json"), '{"ui":"wallpaper-only"}');
+  syncAppearance(editedConfig, editedBackup);
   assert.equal(await fs.readFile(editedConfig, "utf8"), userEdited);
   assert.equal(JSON.parse(await fs.readFile(editedBackup, "utf8")).pinnedAppearance, null);
   await runThemeConfig("install", editedConfig, editedBackup, "none");
   assert.equal(await fs.readFile(editedConfig, "utf8"), userEdited);
+
+  await runThemeConfig("restore", editedConfig, editedBackup);
+  assert.equal(await fs.readFile(editedConfig, "utf8"), userEdited);
+
+  const deleted = original.replace('appearanceTheme = "system"\n', "");
+  await fs.writeFile(editedConfig, original);
+  await runThemeConfig("install", editedConfig, editedBackup, "light");
+  await fs.writeFile(editedConfig, deleted);
+  await fs.writeFile(path.join(tempRoot, "theme.json"), '{"appearance":"light"}');
+  syncAppearance(editedConfig, editedBackup);
+  assert.equal(await fs.readFile(editedConfig, "utf8"), deleted);
+  await fs.writeFile(path.join(tempRoot, "theme.json"), '{"appearance":"dark"}');
+  syncAppearance(editedConfig, editedBackup);
+  assert.match(await fs.readFile(editedConfig, "utf8"), /appearanceTheme = "dark"/);
+  await fs.writeFile(path.join(tempRoot, "theme.json"), '{"ui":"wallpaper-only"}');
+  syncAppearance(editedConfig, editedBackup);
+  assert.equal(await fs.readFile(editedConfig, "utf8"), deleted);
+  await fs.writeFile(path.join(tempRoot, "theme.json"), '{"appearance":"auto"}');
+  syncAppearance(editedConfig, editedBackup);
+  assert.equal(await fs.readFile(editedConfig, "utf8"), `${deleted}appearanceTheme = "system"\n`);
 
   // Even a formatting change to our pinned line means the user touched it;
   // the release path must leave the edited line intact.

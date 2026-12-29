@@ -40,17 +40,21 @@ internal static class ShellThumbnail
   [return: MarshalAs(UnmanagedType.Bool)]
   private static extern bool DeleteObject(IntPtr handle);
 
-  public static Image? GetCardThumbnail(WallpaperItem item, int width, int height)
+  public static Image? GetCardThumbnail(
+    WallpaperItem item, int width, int height, CancellationToken cancellationToken = default)
   {
-    var thumbnail = Get(WallpaperEngineReferenceCatalog.GetPreviewPath(item), width, height);
+    cancellationToken.ThrowIfCancellationRequested();
+    var path = WallpaperEngineReferenceCatalog.GetPreviewPath(item);
+    var thumbnail = Get(path, width, height, cancellationToken);
     if (thumbnail is not null)
     {
       return thumbnail;
     }
 
+    cancellationToken.ThrowIfCancellationRequested();
     foreach (var coverPath in WallpaperEngineReferenceCatalog.GetVideoCoverPaths(item))
     {
-      thumbnail = Get(coverPath, width, height);
+      thumbnail = Get(coverPath, width, height, cancellationToken);
       if (thumbnail is not null)
       {
         return thumbnail;
@@ -59,8 +63,9 @@ internal static class ShellThumbnail
     return null;
   }
 
-  public static Image? Get(string path, int width, int height)
+  private static Image? Get(string path, int width, int height, CancellationToken cancellationToken)
   {
+    cancellationToken.ThrowIfCancellationRequested();
     try
     {
       var id = typeof(IShellItemImageFactory).GUID;
@@ -88,6 +93,7 @@ internal static class ShellThumbnail
     }
     catch
     {
+      cancellationToken.ThrowIfCancellationRequested();
       if (WallpaperCatalog.GetKind(path) == WallpaperKind.Video)
       {
         return null;

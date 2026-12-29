@@ -27,6 +27,7 @@
     <Compile Include="../CodexDreamSkin.Manager/StatusRefreshPolicy.cs" Link="StatusRefreshPolicy.cs" />
     <Compile Include="../CodexDreamSkin.Manager/WallpaperCatalog.cs" Link="WallpaperCatalog.cs" />
     <Compile Include="../CodexDreamSkin.Manager/WallpaperLibraryQuery.cs" Link="WallpaperLibraryQuery.cs" />
+    <Compile Include="../CodexDreamSkin.Manager/WallpaperEngineImportIndex.cs" Link="WallpaperEngineImportIndex.cs" />
     <Compile Include="../CodexDreamSkin.Manager/WallpaperEngineReferenceCatalog.cs" Link="WallpaperEngineReferenceCatalog.cs" />
   </ItemGroup>
 </Project>

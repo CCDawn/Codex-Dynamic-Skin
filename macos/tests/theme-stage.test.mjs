@@ -10,9 +10,9 @@ const stageScript = path.join(macosRoot, "scripts", "stage-theme.mjs");
 const fixtureAsset = path.join(macosRoot, "assets", "portal-hero.png");
 const tempRoot = await fs.mkdtemp(path.join("/tmp", "codex-dream-skin-stage-"));
 
-function runStage(source, stage) {
+function runStage(...args) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [stageScript, source, stage], {
+    const child = spawn(process.execPath, [stageScript, ...args], {
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -69,6 +69,30 @@ try {
   await fs.mkdir(cssStage);
   const cssIdentity = JSON.parse(await runStage(stage, cssStage));
   assert.notEqual(cssIdentity.contentFingerprint, stagedIdentity.contentFingerprint);
+
+  const active = path.join(tempRoot, "active");
+  await runStage("--publish", cssStage, active, "background-a.png");
+  await fs.writeFile(path.join(active, "keep.txt"), "unrelated");
+  const activeInode = (await fs.stat(active)).ino;
+  const oldConfig = await fs.readFile(path.join(active, "theme.json"));
+  const oldCss = await fs.readFile(path.join(active, "theme.css"));
+
+  // Force the final metadata rename to fail after replacing the image and
+  // retiring CSS, then check that both old files were restored.
+  const incomplete = path.join(tempRoot, "incomplete");
+  await fs.mkdir(incomplete);
+  await fs.writeFile(path.join(incomplete, "background-a.png"), "replacement image");
+  await assert.rejects(runStage("--publish", incomplete, active, "background-a.png"), /ENOENT/);
+  assert.deepEqual(await fs.readFile(path.join(active, "theme.json")), oldConfig);
+  assert.deepEqual(await fs.readFile(path.join(active, "theme.css")), oldCss);
+  assert.deepEqual(await fs.readFile(path.join(active, "background-a.png")), stagedBeforeMutation);
+
+  await runStage("--publish", secondStage, active, "background-a.png");
+  await assert.rejects(fs.access(path.join(active, "theme.css")), { code: "ENOENT" });
+  assert.equal((await fs.stat(active)).ino, activeInode, "publisher must preserve the watched directory");
+  assert.deepEqual(await fs.readFile(path.join(active, "background-a.png")), stagedBeforeMutation);
+
+  assert.equal(await fs.readFile(path.join(active, "keep.txt"), "utf8"), "unrelated");
 
   const outside = path.join(tempRoot, "outside.png");
   await fs.copyFile(fixtureAsset, outside);

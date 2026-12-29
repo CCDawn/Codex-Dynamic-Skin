@@ -262,8 +262,8 @@
       const crop = !video && document.documentElement.style.getPropertyValue("--dream-wallpaper-view-box");
       layer.setAttribute("aria-hidden","true");
       Object.assign(layer.style,{position:"fixed",inset:"0",width:"100vw",height:"100vh",
-        zIndex:"-1",pointerEvents:"none",objectFit:video ? style.objectFit : style.backgroundSize === "contain" ? "contain" : "cover",
-        objectPosition:video ? style.objectPosition : style.backgroundPosition,
+        zIndex:"-1",pointerEvents:"none",objectFit:video ? style.objectFit : style.backgroundSize.split(",").pop().trim() === "contain" ? "contain" : "cover",
+        objectPosition:video ? style.objectPosition : style.backgroundPosition.split(",").pop().trim(),
         objectViewBox:crop || style.objectViewBox, opacity:String(previous.config?.wallpaperReveal ?? 1)});
       if (keepImage) layer.draggable = false;
       if (layer.parentElement !== document.body) document.body.appendChild(layer);
@@ -315,7 +315,21 @@
 
   // Sample small regions once for stills and three times during video startup.
   // Freeze the result to avoid pumping brightness when a scene changes.
-  let glass = null, sampleTimer, sampleGeneration = 0;
+  let glass = null, sampleTimer, resizeTimer, sampleGeneration = 0;
+  // Map the viewport back to the source. With cover, both the zoom inset
+  // and the remaining object-fit overflow use the same alignment point.
+  // Contain keeps the whole image. Leave unframed theme palettes intact.
+  const tintCrop = (source) => {
+    const frame = THEME.wallpaperFraming;
+    if (frame?.mode !== "cover" || !window.innerWidth || !window.innerHeight) return [];
+    const w = source.videoWidth || source.naturalWidth || source.width;
+    const h = source.videoHeight || source.naturalHeight || source.height;
+    if (!w || !h) return [];
+    const scale = Math.max(window.innerWidth / w, window.innerHeight / h) * frame.zoom;
+    const width = clamp(Math.round(window.innerWidth / scale), 1, w);
+    const height = clamp(Math.round(window.innerHeight / scale), 1, h);
+    return [Math.round((w - width) * frame.x), Math.round((h - height) * frame.y), width, height];
+  };
   let pendingTint = false;
   const interruptTint = () => {
     sampleGeneration++;
@@ -348,15 +362,17 @@
         }
         // Resize only the palette sample before CPU readback. Drawing a
         // hardware video directly can cache a full-size RGBA conversion.
+        const crop = tintCrop(source);
         let bitmap;
         if (source.tagName === "VIDEO" && typeof window.createImageBitmap === "function") {
           try {
-            bitmap = await window.createImageBitmap(source, {resizeWidth:24, resizeHeight:16});
+            bitmap = await window.createImageBitmap(source, ...crop, {resizeWidth:24, resizeHeight:16});
           } catch { /* Older clients can still sample the video directly. */ }
         }
         try {
           if (stale()) return;
-          ctx.drawImage(bitmap || source,0,0,24,16);
+          if (bitmap) ctx.drawImage(bitmap,0,0,24,16);
+          else ctx.drawImage(source,...crop,0,0,24,16);
         } finally {
           bitmap?.close();
         }
@@ -388,6 +404,17 @@
   const glassColor = (rgb, light) => {
     const tint = rgb.map(channel=>Math.round((light ? 252 : 25)*0.89+channel*0.11));
     return "#" + tint.map(c=>c.toString(16).padStart(2,"0")).join("");
+  };
+  const resizeTint = () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const state = window[STATE_KEY];
+      if (state?.installToken !== installToken) return;
+      const source = state.decodedArt || document.getElementById(MEDIA_ID);
+      if (!source) return;
+      glass = null;
+      readyFrame(source);
+    }, 200);
   };
   // Keep only the sheet across the synchronous handoff. A custom theme
   // can change CSS without changing the base renderer or its revision.
@@ -1099,6 +1126,7 @@
     switchArt(shell);
     const effectiveArtUrl = posterArtUrl || loadedArt;
     setStyleProperty(root, "--dream-skin-art", effectiveArtUrl ? `url("${effectiveArtUrl}")` : "none");
+    syncArtCover(root);
     // Apply the persisted wallpaper reveal on initial mount too, not only when
     // setWallpaperReveal() is called live, so saved media.opacity < 1 survives
     // restarts for both video and static image wallpapers.
@@ -1126,6 +1154,13 @@
     return true;
   };
 
+  const syncArtCover = root => {
+    if (UI_MODE !== "full") return;
+    if ((posterArtUrl || loadedArt) && videoConfig.wallpaperReveal < 1)
+      setAttribute(root, "data-dream-art-dim", "true");
+    else if (root.hasAttribute("data-dream-art-dim")) root.removeAttribute("data-dream-art-dim");
+  };
+
   const setWallpaperReveal = (value) => {
     const numeric = Number(value);
     if (!Number.isFinite(numeric) || numeric < 0 || numeric > 1) return null;
@@ -1137,6 +1172,7 @@
     setStylePropertyIfChanged(root?.style, "--dream-wallpaper-reveal", numeric.toFixed(2));
     setStylePropertyIfChanged(root?.style, "--dream-wallpaper-cover",
       `${Math.round((1 - numeric) * 100)}%`);
+    syncArtCover(root);
     syncMediaElement();
     syncStreamState();
     return numeric;
@@ -1191,6 +1227,15 @@
       state.mediaUrl = null;
       document.getElementById(MEDIA_ID)?.remove();
       applyRootState(document.documentElement);
+      // There will be no video "playing" event for a captured poster.
+      // Fade only after the very image used by the CSS background is ready.
+      if (outgoing && typeof window.Image === "function") {
+        const poster = new window.Image();
+        poster.onload = () => {
+          if (window[STATE_KEY]?.installToken === installToken && posterArtUrl === poster.src) fade();
+        };
+        poster.src = posterArtUrl;
+      }
     };
     const seek = () => {
       if (settled) return;
@@ -1968,7 +2013,9 @@
       media = document.createElement("video");
       media.id = MEDIA_ID;
       media.setAttribute("aria-hidden", "true");
-      media.autoplay = true;
+      // Only the visibility/reveal gate below may start playback. An
+      // autoplay request can outlive a pause made before metadata loads.
+      media.autoplay = false;
       media.controls = false;
       media.disablePictureInPicture = true;
       media.loop = true;
@@ -1993,7 +2040,8 @@
     if (mediaUrl && !videoConfig.streamUrl && fileIdle()) {
       if (!media.paused) media.pause?.();
       mediaWatch.time = null;
-      if (parkedTime !== null) return media;
+      // Keep the blob, but don't even attach an idle file to the decoder.
+      if (parkedTime !== null || !media.src) return media;
       scheduleRelease(media);
     } else {
       cancelRelease();
@@ -2035,7 +2083,9 @@
   const syncMediaElement = () => {
     // Ignore late poster callbacks from a previous install.
     if (window[DISABLED_KEY] || window[STATE_KEY]?.installToken !== installToken) return null;
+    if (videoConfig.wallpaperReveal <= 0) fade();
     const media = syncMediaElementNow();
+    if (report && (report.state === "paused") !== fileIdle()) report = null;
     if (!glass) {
       // An interruption can race the asynchronous bitmap or the next sample.
       // Resolve the source again on resume, never retain the old element.
@@ -2824,6 +2874,7 @@
     ensure({root:true});
   };
   window.addEventListener?.("dream-skin-power",powerChanged);
+  if (THEME.wallpaperFraming?.mode === "cover") window.addEventListener?.("resize",resizeTint);
 
   const cleanup = () => {
     const state = window[STATE_KEY];
@@ -2835,6 +2886,8 @@
     removeOutgoing();
     sampleGeneration++;
     clearTimeout(sampleTimer);
+    clearTimeout(resizeTimer);
+    window.removeEventListener?.("resize",resizeTint);
 
     window.removeEventListener?.("dream-skin-power",powerChanged);
     const root = document.documentElement;

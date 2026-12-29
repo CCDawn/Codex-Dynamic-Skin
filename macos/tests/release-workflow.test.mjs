@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -63,11 +65,65 @@ assert.doesNotMatch(
   /if \[\[ "\$EVENT_NAME" == "workflow_dispatch" \]\]; then\s+release_sha="\$tag_commit"/,
   "A manual dispatch must not resume an existing unpublished tag commit; an unchanged version must fail instead.",
 );
-assert.match(
-  workflow,
-  /elif \[\[ -n "\$tag_sha" \]\]; then\s+if \[\[ "\$version_unchanged" == "true" \]\]; then\s+release_sha="\$tag_commit"/,
-  "Only an unchanged push may resume an incomplete release tag.",
-);
+// Run the actual guard without a remote. A same-version push must stop
+// before either querying GitHub or selecting a release candidate.
+const guard = workflow.split("      - name: Match main versions and release state")[1]
+  .split("        run: |\n")[1].split("\n  regressions:")[0].replace(/^ {10}/gm, "");
+const doubles = `
+git() {
+  case "$1:$2" in
+    rev-parse:HEAD) echo "$EVENT_COMMIT" ;;
+    rev-parse:*) echo "$TAG_COMMIT" ;;
+    show:before:macos/VERSION) echo "$BEFORE_VERSION" ;;
+    show:*) cat "\${2#*:}" ;;
+    ls-remote:*) if [[ -n "$TAG_COMMIT" ]]; then echo "$TAG_COMMIT refs/tags/v$version"; fi ;;
+    tag:*) echo v0.0.1 ;;
+    *) exit 91 ;;
+  esac
+}
+gh() {
+  if [[ "$BEFORE_VERSION" == "$version" && "$EVENT_NAME" == push ]]; then exit 92; fi
+  case "$RELEASE" in
+    published) echo '{"isDraft":false}' ;;
+    draft) echo '{"isDraft":true}' ;;
+    *) return 1 ;;
+  esac
+}
+jq() { node -pe 'JSON.parse(require("node:fs").readFileSync(0,"utf8")).isDraft ? "draft" : "published"'; }
+`;
+const scenarios = [
+  // event, previous version, event commit, tag target, release, expected
+  ["push", "0.0.1", "A", "", "", true],
+  ["push", "9999.0.0", "A", "", "", "reject"],
+  ["push", macosVersion, "B", "", "", false],
+  ["push", macosVersion, "B", "A", "draft", false],
+  ["push", macosVersion, "B", "A", "published", false],
+  ["push", "0.0.1", "A", "B", "", "reject"],
+  ["workflow_dispatch", "", "A", "", "", "reject"],
+  ["workflow_dispatch", "", "B", "A", "draft", "reject"],
+  ["workflow_dispatch", "", "A", "A", "draft", true],
+  ["workflow_dispatch", "", "A", "A", "published", false],
+];
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), "dream-guard-"));
+try {
+  for (const [event, before, commit, tag, release, expected] of scenarios) {
+    const output = path.join(dir, "outputs");
+    await fs.writeFile(output, "");
+    const result = spawnSync("bash", ["-c", doubles + guard], {
+      cwd: path.resolve(here, "../.."), encoding: "utf8",
+      env: { PATH: process.env.PATH, EVENT_NAME: event, BEFORE_SHA: "before", BEFORE_VERSION: before,
+        GITHUB_OUTPUT: output, RELEASE: release, EVENT_COMMIT: commit, TAG_COMMIT: tag },
+    });
+    const vars = Object.fromEntries((await fs.readFile(output, "utf8")).trim().split("\n").map(row => row.split("=")));
+    const message = [event, before, commit, tag, release, result.stderr].join(" ");
+    assert.equal(result.status, expected === "reject" ? 1 : 0, message);
+    if (expected === "reject") assert.equal(vars.should_release, undefined, message);
+    else assert.equal(vars.should_release, String(expected), message);
+    if (expected === true) assert.equal(vars.release_sha, commit, message);
+  }
+} finally {
+  await fs.rm(dir, { recursive: true, force: true });
+}
 assert.match(
   workflow,
   /Public \$tag predates the current release payload; skipping legacy tag parity checks\./,

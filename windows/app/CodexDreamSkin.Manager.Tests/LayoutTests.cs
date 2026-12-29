@@ -62,6 +62,8 @@ internal static class LayoutTests
         $"the expanded design canvas gives the same target ratio more space at {dpi} DPI");
     }
 
+    VerifyThumbnailWindow();
+
     var compactScreen = new Size(1366, 720);
     var (compactMinimum, compactInitial) = ManagerLayout.WindowSizes(compactScreen, 168);
     Check(compactInitial == compactScreen && compactMinimum.Height <= compactScreen.Height &&
@@ -84,6 +86,40 @@ internal static class LayoutTests
       ManagerLayout.DragPreviewPosition(0.5, 150, 0) == 0.5,
       "dragging tracks the visible image, clamps both limits and preserves a fitted axis");
     Console.WriteLine("Manager layout checks passed.");
+  }
+
+  private static void VerifyThumbnailWindow()
+  {
+    const int count = 500;
+    foreach (var dpi in new[] { 96, 144, 168, 192 })
+    {
+      int Px(int value) => (int)Math.Round(value * dpi / 96d);
+      var viewport = new Rectangle(0, 0, Px(619), Px(450));
+      var grid = ManagerLayout.ArrangeWallpapers(viewport.Width, viewport.Height, count, dpi, Px(17));
+      var prefetch = ManagerLayout.CardThumbnailWindow(viewport, dpi, 1);
+      var retention = ManagerLayout.CardThumbnailWindow(viewport, dpi, 2);
+      var initial = CardsIn(prefetch, 0);
+      Check(initial.SequenceEqual(Enumerable.Range(0, 4 * grid.Columns)),
+        $"the first viewport loads only the first three rows and one nearby row at {dpi} DPI");
+
+      var row = 100;
+      var offset = grid.CardBounds(row * grid.Columns).Top;
+      var scrolled = CardsIn(prefetch, offset);
+      Check(scrolled.SequenceEqual(Enumerable.Range((row - 1) * grid.Columns, 5 * grid.Columns)),
+        $"a scroll jump loads the visible rows and one row on either side at {dpi} DPI");
+      var retained = CardsIn(retention, offset);
+      Check(retained.Length == 7 * grid.Columns && !initial.Intersect(retained).Any(),
+        $"far thumbnails can be released after scrolling at {dpi} DPI");
+
+      int[] CardsIn(Rectangle window, int scrollTop) => Enumerable.Range(0, count)
+        .Where(index =>
+        {
+          var bounds = grid.CardBounds(index);
+          bounds.Offset(0, -scrollTop);
+          return window.IntersectsWith(bounds);
+        })
+        .ToArray();
+    }
   }
 
   private static void Check(bool condition, string assertion)

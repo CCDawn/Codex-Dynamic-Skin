@@ -5,12 +5,13 @@
 
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd -P)/common-macos.sh"
+. "$SCRIPT_DIR/theme-switch-lock-macos.sh"
 
 IMAGE=""
 THEME_NAME=""
 FROM_LIBRARY=""
 APPLY_NOW="true"
-APPEARANCE="auto"
+APPEARANCE="none"
 SAFE_AREA="auto"
 TASK_MODE="auto"
 FOCUS_X=""
@@ -38,7 +39,8 @@ case "$TASK_MODE" in auto|ambient|banner|off) ;; *) fail "Invalid task mode: $TA
 ensure_state_root
 IMAGES_DIR="$STATE_ROOT/images"
 THEMES_ROOT="$STATE_ROOT/themes"
-/bin/mkdir -p "$IMAGES_DIR" "$THEMES_ROOT" "$THEME_DIR"
+/bin/mkdir -p "$IMAGES_DIR" "$THEMES_ROOT"
+[ ! -L "$IMAGES_DIR" ] && [ ! -L "$THEMES_ROOT" ] || fail "Theme library directories must not be symbolic links."
 
 if [ -n "$FROM_LIBRARY" ]; then
   [ "$(/usr/bin/basename "$FROM_LIBRARY")" = "$FROM_LIBRARY" ] \
@@ -83,10 +85,17 @@ ensure_node_runtime
   || fail "Image dimensions are invalid or exceed the safe pixel budget (max 16384 px per side / 50 megapixels)."
 
 image_name="background.jpg"
-temporary="$THEME_DIR/.background.$$.tmp.jpg"
-prepared="$THEME_DIR/$image_name"
-cleanup_temporary() { /bin/rm -f "$temporary"; }
-trap cleanup_temporary EXIT
+stage=""
+pending_library=""
+cleanup_image_load() {
+  [ -z "$stage" ] || /bin/rm -rf "$stage"
+  [ -z "$pending_library" ] || /bin/rm -rf "$pending_library"
+  release_theme_switch_lock
+}
+trap cleanup_image_load EXIT
+acquire_theme_switch_lock "$(new_operation_token)"
+stage="$(/usr/bin/mktemp -d "$STATE_ROOT/.theme-image.XXXXXX")"
+temporary="$stage/$image_name"
 
 # Prefer copying already-JPEG; sips only when needed (large PNG conversion is the slow part)
 ext="$(printf '%s' "$IMAGE" | /usr/bin/tr '[:upper:]' '[:lower:]')"
@@ -104,11 +113,10 @@ esac
 PREPARED_BYTES="$(/usr/bin/stat -f '%z' "$temporary")"
 [ "$PREPARED_BYTES" -le 10485760 ] || fail "Prepared image larger than 10 MB."
 /bin/chmod 600 "$temporary"
-/bin/mv -f "$temporary" "$prepared"
 
 theme_args=(
   custom
-  --output-dir "$THEME_DIR"
+  --output-dir "$stage"
   --image "$image_name"
   --name "$THEME_NAME"
   --tagline "Make something wonderful."
@@ -120,19 +128,28 @@ theme_args=(
 [ -n "$FOCUS_X" ] && theme_args+=(--focus-x "$FOCUS_X")
 [ -n "$FOCUS_Y" ] && theme_args+=(--focus-y "$FOCUS_Y")
 "$NODE" "$SCRIPT_DIR/write-theme.mjs" "${theme_args[@]}" >/dev/null
-/usr/bin/find "$THEME_DIR" -maxdepth 1 -type f -name 'background.*' ! -name "$image_name" -delete
-trap - EXIT
+"$NODE" "$INJECTOR" --check-payload --theme-dir "$stage" >/dev/null \
+  || fail "Prepared image theme failed validation."
 
 lib_dir="$THEMES_ROOT/$theme_id"
-/bin/mkdir -p "$lib_dir"
-/bin/cp -f "$THEME_DIR/$image_name" "$THEME_DIR/theme.json" "$lib_dir/"
-/bin/chmod 600 "$lib_dir/"* 2>/dev/null || true
+/bin/mkdir -m 700 "$lib_dir"
+pending_library="$lib_dir"
+/bin/cp "$stage/$image_name" "$stage/theme.json" "$lib_dir/"
+/bin/chmod 600 "$lib_dir/"*
+"$NODE" "$SCRIPT_DIR/stage-theme.mjs" --publish "$stage" "$THEME_DIR" "$image_name" \
+  || fail "Could not publish the prepared image theme."
+pending_library=""
 
 dest_lib_img="$IMAGES_DIR/$(/usr/bin/basename "$IMAGE")"
 src_dir="$(cd "$(dirname "$IMAGE")" && pwd -P)"
 img_dir="$(cd "$IMAGES_DIR" && pwd -P)"
 if [ "$src_dir/$(/usr/bin/basename "$IMAGE")" != "$img_dir/$(/usr/bin/basename "$IMAGE")" ]; then
-  /bin/cp -f "$IMAGE" "$dest_lib_img" 2>/dev/null || true
+  # Keep the original for the image picker. Rename over an existing filename
+  # without following links, and leave the saved theme usable if this copy fails.
+  if /bin/cp "$IMAGE" "$stage/original-image" && /bin/chmod 600 "$stage/original-image"; then
+    "$NODE" -e 'require("node:fs").renameSync(process.argv[1], process.argv[2])' \
+      "$stage/original-image" "$dest_lib_img" 2>/dev/null || true
+  fi
 fi
 
 if [ "$APPLY_NOW" != "true" ]; then
