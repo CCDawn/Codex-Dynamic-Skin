@@ -2,6 +2,9 @@ namespace CodexDreamSkin.Manager;
 
 internal static class ManagerLayout
 {
+  private const int CardHeight = 190;
+  private const int CardGap = 14;
+
   internal static (Size Minimum, Size Initial) WindowSizes(Size workArea, int dpi) => (
     new Size(Math.Min(workArea.Width, Scale(500, dpi)), Math.Min(workArea.Height, Scale(420, dpi))),
     new Size(Math.Min(workArea.Width, Scale(1280, dpi)), Math.Min(workArea.Height, Scale(800, dpi))));
@@ -50,12 +53,19 @@ internal static class ManagerLayout
   internal static double DragPreviewPosition(double origin, double offset, double overflow) =>
     overflow > 0.001 ? Math.Clamp(origin - offset / overflow, 0, 1) : origin;
 
+  internal static Rectangle CardThumbnailWindow(Rectangle viewport, int dpi, int extraRows)
+  {
+    var rowHeight = Scale(CardHeight, dpi) + Scale(CardGap, dpi);
+    viewport.Inflate(0, extraRows * rowHeight);
+    return viewport;
+  }
+
   internal static WallpaperGrid ArrangeWallpapers(int width, int height, int count, int dpi, int scrollbarWidth)
   {
-    var gap = Scale(14, dpi);
+    var gap = Scale(CardGap, dpi);
     var top = Scale(6, dpi);
     var bottom = Scale(12, dpi);
-    var cardHeight = Scale(190, dpi);
+    var cardHeight = Scale(CardHeight, dpi);
     var minimumWidth = Scale(210, dpi);
     var innerWidth = Math.Max(0, width - Scale(4, dpi));
     var columns = ColumnsFor(innerWidth);

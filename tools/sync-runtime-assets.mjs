@@ -155,7 +155,16 @@ const sourceImageMetadata = await fs.readFile(
   path.join(projectRoot, "runtime", "image-metadata.mjs"),
   "utf8",
 );
+const themeConfig = await fs.readFile(path.join(projectRoot, "runtime", "theme-config.mjs"), "utf8");
 const outputs = [
+  {
+    content: await fs.readFile(path.join(projectRoot, "runtime", "stage-theme.mjs"), "utf8"),
+    paths: ["linux/scripts/stage-theme.mjs", "macos/scripts/stage-theme.mjs"],
+  },
+  ...[["linux", "linux"], ["macos", "darwin"]].map(([folder, platform]) => ({
+    content: themeConfig.replaceAll("__DREAM_BACKUP_PLATFORM__", platform),
+    paths: [`${folder}/scripts/theme-config.mjs`],
+  })),
   {
     content: await fs.readFile(path.join(projectRoot, "runtime", "theme-preferences.mjs"), "utf8"),
     paths: [

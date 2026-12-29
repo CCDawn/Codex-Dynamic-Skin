@@ -84,7 +84,6 @@ jobs:
           tag="v$version"
           release_sha="$event_sha"
           should_release="true"
-          version_unchanged="false"
           if [[ "$EVENT_NAME" == "push" ]]; then
             [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]] || {
               echo "A main push without a predecessor cannot publish." >&2
@@ -92,7 +91,11 @@ jobs:
             }
             previous_version="$(git show "$BEFORE_SHA:macos/VERSION" 2>/dev/null | tr -d '[:space:]' || true)"
             if [[ "$previous_version" == "$version" ]]; then
-              version_unchanged="true"
+              # An interrupted release belongs to its original run. Never
+              # promote a later, unrelated main commit into its place.
+              echo "Version unchanged; skipping release."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
             else
               [[ "$previous_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
                 echo "Previous main version is invalid: $previous_version" >&2
@@ -121,11 +124,8 @@ jobs:
               echo "Existing $tag is not a commit-backed tag." >&2
               exit 1
             }
-            if [[ "$release_state" == "published" &&
-                  ( "$EVENT_NAME" == "workflow_dispatch" || "$version_unchanged" == "true" ) ]]; then
-              # v1.5.18 predates Linux packaging and is already public. A
-              # normal unchanged push is a no-op; do not require files that
-              # did not exist in that historical tag.
+            if [[ "$release_state" == "published" && "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              # Manual checks of older public tags need no rebuild.
               echo "Public $tag predates the current release payload; skipping legacy tag parity checks."
             else
             tagged_macos="$(git show "$tag_commit:macos/VERSION" | tr -d '[:space:]')"
@@ -147,32 +147,19 @@ jobs:
             }
             fi
           fi
-          if [[ "$release_state" == "published" ]]; then
-            if [[ "$EVENT_NAME" == "workflow_dispatch" || "$version_unchanged" == "true" ]]; then
-              [[ -n "$tag_sha" ]] || {
-                echo "Published $tag has no corresponding remote tag." >&2
-                exit 1
-              }
+          if [[ -n "$tag_sha" ]]; then
+            [[ "$tag_commit" == "$release_sha" ]] || {
+              echo "Existing $tag points at $tag_sha, not $release_sha." >&2
+              exit 1
+            }
+            if [[ "$release_state" == "published" ]]; then
               should_release="false"
               echo "Public $tag already exists; skipping duplicate publication."
-            else
-              [[ "$tag_commit" == "$release_sha" ]] || {
-                echo "Published $tag does not point at $release_sha." >&2
-                exit 1
-              }
             fi
-            should_release="false"
-          elif [[ -n "$tag_sha" ]]; then
-            if [[ "$version_unchanged" == "true" ]]; then
-              release_sha="$tag_commit"
-              echo "Resuming incomplete $tag from its existing tagged commit."
-            else
-              [[ "$tag_commit" == "$release_sha" ]] || {
-                echo "Existing $tag points at $tag_sha, not $release_sha." >&2
-                exit 1
-              }
-            fi
-          elif [[ "$should_release" == "true" ]]; then
+          elif [[ "$EVENT_NAME" != "push" || -n "$release_state" ]]; then
+            echo "Missing remote $tag. Only the original version bump can create it." >&2
+            exit 1
+          else
             previous_tag="$(git tag --list 'v[0-9]*' --sort=-version:refname | head -n 1 || true)"
             if [[ -n "$previous_tag" ]]; then
               previous_version="${previous_tag#v}"

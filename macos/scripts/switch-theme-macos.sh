@@ -108,7 +108,6 @@ progress() {
 progress "$(dreamskin_text validating_theme_content)"
 
 stage="$(/usr/bin/mktemp -d "$STATE_ROOT/.theme-switch.XXXXXX")"
-/bin/mkdir -p "$THEME_DIR"
 /bin/chmod 700 "$stage"
 # Snapshot theme.json and its referenced image from stable, no-follow file
 # descriptors. This closes the validation/copy TOCTOU window: after this
@@ -136,28 +135,9 @@ process.stdout.write(value.contentFingerprint);
 THEME_BYTES="$(/usr/bin/stat -f '%z' "$stage/$THEME_IMAGE")"
 [ "$THEME_BYTES" -gt 0 ] && [ "$THEME_BYTES" -le 10485760 ] \
   || fail "Theme image must be non-empty and no larger than 10 MiB."
-SAFE_CSS_NAME=""
-[ ! -f "$stage/theme.css" ] || SAFE_CSS_NAME="theme.css"
-/bin/chmod 600 "$stage/"*
 progress "$(dreamskin_text publishing_validated_theme)"
-for entry in "$stage/"*; do
-  [ -f "$entry" ] || continue
-  [ "$(/usr/bin/basename "$entry")" = "theme.json" ] && continue
-  /bin/mv -f "$entry" "$THEME_DIR/"
-done
-# A legacy theme has no Safe CSS. Remove the previous theme's CSS before the
-# config commit marker so a failed cleanup cannot pair new metadata with old CSS.
-[ -n "$SAFE_CSS_NAME" ] || /bin/rm -f "$THEME_DIR/theme.css"
-# theme.json is the commit marker: the watcher never observes a config that
-# references a partially copied image.
-/bin/mv -f "$stage/theme.json" "$THEME_DIR/theme.json"
-if [ -n "$SAFE_CSS_NAME" ]; then
-  /usr/bin/find "$THEME_DIR" -maxdepth 1 -type f \
-    ! -name 'theme.json' ! -name "$THEME_IMAGE" ! -name 'theme.css' -delete
-else
-  /usr/bin/find "$THEME_DIR" -maxdepth 1 -type f \
-    ! -name 'theme.json' ! -name "$THEME_IMAGE" -delete
-fi
+"$NODE" "$SCRIPT_DIR/stage-theme.mjs" --publish "$stage" "$THEME_DIR" "$THEME_IMAGE" \
+  || fail "Could not publish the staged theme."
 /bin/rm -rf "$stage"
 stage=""
 

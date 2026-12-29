@@ -21,13 +21,18 @@ internal static class WallpaperLibraryQuery
   {
     token.ThrowIfCancellationRequested();
     var normalizedSearch = WallpaperCatalog.NormalizeSearch(search);
-    // The local index is already sorted and unique. Only merge and sort
-    // when Workshop imports are present, and never allocate every match.
+    // Keep the local path authoritative even if only the Workshop alias
+    // matches. Filter before sorting so a narrow search sorts only its hits.
     IEnumerable<WallpaperItem> ordered = libraryItems;
     if (importedItems.Count > 0)
     {
       ordered = libraryItems.Concat(importedItems)
         .DistinctBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
+        .Where(item =>
+        {
+          token.ThrowIfCancellationRequested();
+          return WallpaperCatalog.MatchesSearch(item, normalizedSearch);
+        })
         .OrderByDescending(item => item.LastWriteTime)
         .ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase);
     }
@@ -36,7 +41,7 @@ internal static class WallpaperLibraryQuery
     foreach (var item in ordered)
     {
       token.ThrowIfCancellationRequested();
-      if (!WallpaperCatalog.MatchesSearch(item, normalizedSearch)) continue;
+      if (importedItems.Count == 0 && !WallpaperCatalog.MatchesSearch(item, normalizedSearch)) continue;
       count++;
       if (visible.Count < limit) visible.Add(item);
     }

@@ -30,7 +30,7 @@ CODEX_APP_JOB_LABEL="com.openai.codex-dream-skin-studio.app"
 INJECTOR_JOB_LABEL="com.openai.codex-dream-skin-studio.injector"
 EXPECTED_CODEX_TEAM_ID="2DC432GLL2"
 EXPECTED_CODEX_REQUIREMENT="anchor apple generic and certificate leaf[subject.OU] = \"$EXPECTED_CODEX_TEAM_ID\""
-SKIN_VERSION="1.13.0"
+SKIN_VERSION="1.13.1"
 DREAM_SKIN_VALIDATED_RUNTIME_PID=""
 DREAM_SKIN_VALIDATED_RUNTIME_BUNDLE=""
 DREAM_SKIN_VALIDATED_RUNTIME_EXE=""
@@ -354,9 +354,9 @@ codex_is_running() {
 active_theme_appearance() {
   "$NODE" -e '
 const fs = require("node:fs");
-let appearance = "auto";
+let appearance;
 try { appearance = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).appearance; } catch {}
-process.stdout.write(["light", "dark", "none"].includes(appearance) ? appearance : "auto");
+process.stdout.write(["auto", "light", "dark"].includes(appearance) ? appearance : "none");
 ' "$THEME_DIR/theme.json"
 }
 

@@ -1691,7 +1691,14 @@ try {
 
   $css = Read-DreamSkinUtf8File -Path (Join-Path $Root 'assets\dream-skin.css')
   foreach ($requiredCss in @(
-    'background-image: var(--dream-skin-art)',
+    '--ds-full-art: var(--dream-skin-art);',
+    '--ds-full-position: var(--ds-art-position);',
+    '--ds-full-size: var(--dream-wallpaper-image-size, cover);',
+    '[data-dream-ui="full"][data-dream-art-dim="true"]',
+    '--ds-full-art: linear-gradient(var(--ds-art-cover), var(--ds-art-cover)), var(--dream-skin-art);',
+    '--ds-full-position: center, var(--ds-art-position);',
+    '--ds-full-size: 100% 100%, var(--dream-wallpaper-image-size, cover);',
+    'background-image: var(--ds-full-art) !important;',
     'main:is(.main-surface, [data-app-shell-main-surface], [class*="MainContentSurface"]) > header:is(.app-header-tint, [data-app-shell-header-edge-scroll], [class*="_Header_"], .h-toolbar, .draggable)',
     '[class~="group/application-menu-top-bar"]',
     '.app-shell-main-content-top-fade',
@@ -1699,7 +1706,8 @@ try {
     'MainContentTopFade',
     '.thread-scroll-container .bg-gradient-to-t.from-token-main-surface-primary',
     '--ds-immersive-composer',
-    'background-position: var(--ds-art-position)',
+    'background-position: var(--ds-full-position) !important;',
+    'background-size: var(--ds-full-size) !important;',
     'html[data-dream-skin="active"]',
     'main:is(.main-surface, [data-app-shell-main-surface], [class*="MainContentSurface"]):has([role="main"])',
     'main:is(.main-surface, [data-app-shell-main-surface], [class*="MainContentSurface"]):not(:has([role="main"]))',

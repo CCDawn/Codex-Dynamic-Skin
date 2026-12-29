@@ -52,22 +52,34 @@ if /usr/bin/grep -q 'Fei-Away' "$ROOT/scripts/check-update-linux.sh"; then
   exit 1
 fi
 
-# The "current" side of the comparison must track linux/VERSION so this test
-# survives version bumps; the fixture releases stay just above/below it.
+# Derive the next patch so a release bump cannot turn the upgrade case
+# into a comparison of two identical versions.
 CURRENT_VERSION="$(/usr/bin/tr -d '[:space:]' < "$ROOT/VERSION")"
+NEXT_VERSION="${CURRENT_VERSION%.*}.$((10#${CURRENT_VERSION##*.} + 1))"
+
+release_with_asset() {
+  printf '{"tag_name":"v%s","assets":[{"name":"%s"}]}' "$1" "$2"
+}
 
 # Newer release with a Linux asset: normal output.
-OUT="$(run_update '{"tag_name":"v1.13.1","assets":[{"name":"CodexDreamSkin-v1.13.1-linux-amd64.tar.gz"}]}')"
+OUT="$(run_update "$(release_with_asset "$NEXT_VERSION" "CodexDreamSkin-v${NEXT_VERSION}-linux-amd64.tar.gz")")"
 case "$OUT" in
-  *"v$CURRENT_VERSION -> v1.13.1; update=true"*) ;;
+  *"v$CURRENT_VERSION -> v$NEXT_VERSION; update=true"*) ;;
   *) printf 'newer linux release should report update=true, got: %s\n' "$OUT" >&2; exit 1 ;;
 esac
 
 # .deb assets also count as Linux assets.
-OUT="$(run_update '{"tag_name":"v1.13.1","assets":[{"name":"codex-dream-skin_1.13.1_amd64.deb"}]}')"
+OUT="$(run_update "$(release_with_asset "$NEXT_VERSION" "codex-dream-skin_${NEXT_VERSION}_amd64.deb")")"
 case "$OUT" in
-  *"v$CURRENT_VERSION -> v1.13.1; update=true"*) ;;
+  *"v$CURRENT_VERSION -> v$NEXT_VERSION; update=true"*) ;;
   *) printf 'deb asset should count as a linux asset, got: %s\n' "$OUT" >&2; exit 1 ;;
+esac
+
+# Reinstalling the current release must not trigger an update.
+OUT="$(run_update "$(release_with_asset "$CURRENT_VERSION" "codex-dream-skin_${CURRENT_VERSION}_amd64.deb")")"
+case "$OUT" in
+  *"v$CURRENT_VERSION -> v$CURRENT_VERSION; update=false"*) ;;
+  *) printf 'current release should report update=false, got: %s\n' "$OUT" >&2; exit 1 ;;
 esac
 
 # Older release: no update, normal output.
@@ -79,12 +91,12 @@ esac
 
 # Degraded conditions: silent, non-fatal.
 expect_quiet_success "release without linux assets (macos-only hotfix)" \
-  '{"tag_name":"v1.13.1","assets":[{"name":"CodexDreamSkin-v1.13.1-macOS.zip"}]}'
+  "$(release_with_asset "$NEXT_VERSION" "CodexDreamSkin-v${NEXT_VERSION}-macOS.zip")"
 expect_quiet_success "release with empty assets" \
-  '{"tag_name":"v1.13.1","assets":[]}'
+  "$(printf '{"tag_name":"v%s","assets":[]}' "$NEXT_VERSION")"
 expect_quiet_success "response without a tag" '{"error":"Not Found"}'
 expect_quiet_success "unparsable response" 'not-json-at-all'
 expect_quiet_success "json mode, no linux assets" \
-  '{"tag_name":"v1.13.1","assets":[{"name":"CodexDreamSkin-v1.13.1-macOS.zip"}]}' '--json'
+  "$(release_with_asset "$NEXT_VERSION" "CodexDreamSkin-v${NEXT_VERSION}-macOS.zip")" '--json'
 
 printf 'check-update tests passed\n'

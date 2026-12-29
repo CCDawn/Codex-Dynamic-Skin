@@ -1,3 +1,4 @@
+// Shared source in runtime/theme-config.mjs. Regenerate platform copies with tools/sync-runtime-assets.mjs.
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -128,7 +129,7 @@ function desktopSection(content) {
 
 function settingLines(body, key) {
   const token = key.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&");
-  const matches = body.match(new RegExp(`^${token}[\\t ]*=.*$`, "gm")) ?? [];
+  const matches = body.match(new RegExp(`^[\\t ]*${token}[\\t ]*=.*$`, "gm")) ?? [];
   if (matches.length > 1) throw new Error(`Refusing to rewrite duplicate ${key} settings.`);
   if (matches.some((line) => {
     const structure = tomlStructureForLine(line);
@@ -168,27 +169,30 @@ function validateBackup(backup) {
   ) {
     throw new Error("Theme backup contains unexpected or missing settings; nothing was restored.");
   }
-  for (const key of expectedKeys) {
-    const line = backup.values[key];
-    if (line === null) continue;
-    const token = key.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&");
-    const assignment = new RegExp(`^${token}[\\t ]*=[\\t ]*[^\\r\\n\\u2028\\u2029]*$`, "u");
-    if (
-      typeof line !== "string"
-      || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/u.test(line)
-      || !assignment.test(line)
-    ) {
-      throw new Error(`Theme backup contains an invalid ${key} assignment; nothing was restored.`);
-    }
+  for (const key of expectedKeys) validateSavedSetting(key, backup.values[key]);
+  if (Object.hasOwn(backup, "appearanceBeforePin")) {
+    validateSavedSetting("appearanceTheme", backup.appearanceBeforePin);
+  }
+}
+
+function validateSavedSetting(key, line) {
+  if (line === null) return;
+  const assignment = new RegExp(`^[\\t ]*${key}[\\t ]*=[\\t ]*[^\\r\\n\\u2028\\u2029]*$`, "u");
+  if (
+    typeof line !== "string"
+    || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/u.test(line)
+    || !assignment.test(line)
+  ) {
+    throw new Error(`Theme backup contains an invalid ${key} assignment; nothing was restored.`);
   }
 }
 
 function replaceSetting(body, key, line) {
   const { token } = settingLines(body, key);
-  const pattern = new RegExp(`^${token}[\\t ]*=.*(?:\\r?\\n)?`, "m");
+  const pattern = new RegExp(`^[\\t ]*${token}[\\t ]*=.*(?:\\r?\\n)?`, "m");
   const newline = body.includes("\r\n") ? "\r\n" : "\n";
   if (line === null) return body.replace(pattern, "");
-  if (pattern.test(body)) return body.replace(pattern, `${line}${newline}`);
+  if (pattern.test(body)) return body.replace(pattern, () => `${line}${newline}`);
   const separator = body.length && !body.endsWith("\n") ? newline : "";
   return `${body}${separator}${line}${newline}`;
 }
@@ -334,55 +338,46 @@ async function main() {
       await atomicWrite(backupPath, `${JSON.stringify(backup, null, 2)}\n`, 0o600);
     }
 
-    // Pin appearanceTheme while a fixed-appearance theme is active; "auto"
-    // writes the pre-install line back so the user's own choice returns.
     const backup = JSON.parse(decodeStrictUtf8(await fs.readFile(backupPath), "Theme backup"));
     validateBackup(backup);
-    if (appearance === "none") {
-      const pinnedAppearance = backup.pinnedAppearance === "light" || backup.pinnedAppearance === "dark"
-        ? backup.pinnedAppearance
-        : null;
-      if (pinnedAppearance === null) {
-        console.log("Saved base-theme backup; left Codex appearanceTheme at the user's own value (none never pins it).");
-        return;
-      }
-      const expectedPin = `appearanceTheme = "${pinnedAppearance}"`;
-      if (currentSettingLine(section.body, "appearanceTheme") !== expectedPin) {
-        // The user changed or removed the line after the pin was written.
-        // Clear only our ownership marker so their edit stays authoritative.
-        backup.pinnedAppearance = null;
-        await atomicWrite(backupPath, `${JSON.stringify(backup, null, 2)}\n`, 0o600);
-        console.log("Left Codex appearanceTheme unchanged because it no longer matches the value Dream Skin pinned.");
-        return;
-      }
-      const body = replaceSetting(section.body, "appearanceTheme", backup.values.appearanceTheme ?? null);
-      if (body !== section.body) {
-        const updated = content.slice(0, section.bodyStart) + body + content.slice(section.bodyEnd);
-        await assertConfigUnchanged(originalBytes, originalStat);
-        await atomicWrite(configPath, updated, originalStat.mode & 0o777, originalBytes, originalStat);
-      }
-      backup.pinnedAppearance = null;
-      await atomicWrite(backupPath, `${JSON.stringify(backup, null, 2)}\n`, 0o600);
-      console.log("Released the appearanceTheme pin written for the previous fixed-appearance theme and restored the user's original value.");
+    const current = currentSettingLine(section.body, "appearanceTheme");
+    const previousPin = backup.pinnedAppearance ?? null;
+    const ownsPin = previousPin !== null && current === `appearanceTheme = "${previousPin}"`;
+    if (pinsAppearance && previousPin === appearance) {
+      // A restart of the same fixed theme must leave a later user edit or
+      // deletion in place. The old marker still identifies the exact pin.
       return;
     }
-    const desired = pinsAppearance
-      ? `appearanceTheme = "${appearance}"`
-      : backup.values.appearanceTheme ?? null;
-    const body = replaceSetting(section.body, "appearanceTheme", desired);
-    if (body !== section.body) {
+
+    const beforePin = Object.hasOwn(backup, "appearanceBeforePin")
+      ? backup.appearanceBeforePin
+      : backup.values.appearanceTheme;
+    let desired = current;
+    if (pinsAppearance) {
+      backup.appearanceBeforePin = ownsPin ? beforePin : current;
+      validateSavedSetting("appearanceTheme", backup.appearanceBeforePin);
+      desired = `appearanceTheme = "${appearance}"`;
+    } else if (appearance === "auto") {
+      // Explicit auto restores the pre-install setting by contract.
+      desired = backup.values.appearanceTheme;
+    } else if (ownsPin) {
+      desired = beforePin;
+    }
+    if (desired !== current) {
+      const body = replaceSetting(section.body, "appearanceTheme", desired);
       const updated = content.slice(0, section.bodyStart) + body + content.slice(section.bodyEnd);
       await assertConfigUnchanged(originalBytes, originalStat);
       await atomicWrite(configPath, updated, originalStat.mode & 0o777, originalBytes, originalStat);
     }
-    const nextPinnedAppearance = pinsAppearance ? appearance : null;
-    if (backup.pinnedAppearance !== nextPinnedAppearance) {
-      backup.pinnedAppearance = nextPinnedAppearance;
+    const nextPin = pinsAppearance ? appearance : null;
+    if (backup.pinnedAppearance !== nextPin || Object.hasOwn(backup, "appearanceBeforePin")) {
+      backup.pinnedAppearance = nextPin;
+      if (!pinsAppearance) delete backup.appearanceBeforePin;
       await atomicWrite(backupPath, `${JSON.stringify(backup, null, 2)}\n`, 0o600);
     }
     console.log(pinsAppearance
-      ? `Saved base-theme backup; pinned Codex appearanceTheme = "${appearance}" to match the theme (Restore puts the original back).`
-      : "Saved base-theme backup; left Codex appearanceTheme at the user's own value (auto and wallpaper-only themes never pin it).");
+      ? `Pinned Codex appearanceTheme = "${appearance}".`
+      : "Synchronized Codex appearanceTheme and released any previous pin.");
     return;
   }
 
@@ -395,22 +390,29 @@ async function main() {
     throw new Error(`Could not read the theme backup: ${error.message}`);
   }
   validateBackup(backup);
-  if (!section) {
-    const hasSavedSetting = [...settings.keys()].some((key) => backup.values[key]);
-    if (!hasSavedSetting) {
-      await assertConfigUnchanged(originalBytes, originalStat);
-      await fs.unlink(backupPath);
-      console.log("Restored the saved base-theme keys.");
-      return;
+  const restoreValues = { ...backup.values };
+  if (Object.hasOwn(backup, "pinnedAppearance")) {
+    const current = currentSettingLine(section?.body ?? "", "appearanceTheme");
+    const pin = backup.pinnedAppearance;
+    if (pin === null || current !== `appearanceTheme = "${pin}"`) {
+      delete restoreValues.appearanceTheme;
+    } else if (Object.hasOwn(backup, "appearanceBeforePin")) {
+      restoreValues.appearanceTheme = backup.appearanceBeforePin;
     }
+  }
+  if (!section && Object.values(restoreValues).some((value) => value !== null)) {
     content = `${content.trimEnd()}\n\n[desktop]\n`;
     section = desktopSection(content);
   }
-  let body = section.body;
-  for (const key of settings.keys()) body = replaceSetting(body, key, backup.values[key] ?? null);
-  const restored = content.slice(0, section.bodyStart) + body + content.slice(section.bodyEnd);
   await assertConfigUnchanged(originalBytes, originalStat);
-  await atomicWrite(configPath, restored, originalStat.mode & 0o777, originalBytes, originalStat);
+  if (section) {
+    let body = section.body;
+    for (const [key, value] of Object.entries(restoreValues)) body = replaceSetting(body, key, value);
+    if (body !== section.body) {
+      const restored = content.slice(0, section.bodyStart) + body + content.slice(section.bodyEnd);
+      await atomicWrite(configPath, restored, originalStat.mode & 0o777, originalBytes, originalStat);
+    }
+  }
   await fs.unlink(backupPath);
   console.log("Restored the saved base-theme keys.");
 }

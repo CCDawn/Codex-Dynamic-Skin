@@ -804,7 +804,12 @@ function assertAnimationLifecycle(css) {
   assert.equal(liveVideoState.appendMedia(liveVideoBytes.toString("base64")), true);
   assert.equal(liveVideoState.commitMedia(), true);
   assert.equal(liveVideoElement.paused, true, "Video stays paused while reveal remains 0.");
+  assert.equal(liveVideoElement.autoplay, false);
+  assert.equal(liveVideoElement.src, "", "A hidden file must not be attached to the native decoder.");
+  assert.equal(liveVideoState.playbackStatus().state, "paused");
   assert.equal(liveVideoState.setWallpaperReveal(0.5), 0.5);
+  assert.equal(liveVideoElement.src, liveVideoState.mediaUrl);
+  assert.notEqual(liveVideoState.playbackStatus().state, "paused", "Resume invalidates the idle status immediately.");
   assert.equal(liveVideoElement.paused, false, "Increasing reveal resumes video playback.");
   assertMotion(liveVideo, "running");
   changeVisibility(liveVideo, true);
@@ -1359,7 +1364,10 @@ export async function runRendererRuntimeTest(assetRoot) {
     "Uploaded-alpha attachment, menu and search descriptions must retain readable foreground tokens");
   assert.match(css, /--ds-task-full-veil/);
   assert.match(css, /data-dream-task-mode="full"/);
-  assert.match(css, /background-image:\s*var\(--ds-task-full-veil\),\s*var\(--dream-skin-art\)/);
+  assert.match(css, /background-image:\s*var\(--ds-task-full-veil\),\s*var\(--ds-full-art\)/);
+  assert.match(css, /--ds-full-art:\s*var\(--dream-skin-art\);/);
+  assert.match(css, /\[data-dream-art-dim="true"\]\s*\{[^}]*--ds-art-cover:[^;]*var\(--dream-wallpaper-cover\)[^}]*--ds-full-art:\s*linear-gradient\([^;]+,\s*var\(--dream-skin-art\);/);
+  assert.match(css, /\[data-dream-ui="full"\][^{]*body\s*\{\s*background-image: var\(--ds-full-art\)/);
   assert.match(
     css,
     /(?:__DREAM_SELECTOR_COMPOSER_CHROME__|:is\(\.composer-surface-chrome,[^)]*\)|\.composer-surface-chrome)\s*\{[^}]*background:\s*rgb\(var\(--ds-panel-rgb\) \/ var\(--ds-upload-panel-alpha, \.94\)\)/,
@@ -1826,6 +1834,7 @@ export async function runRendererRuntimeTest(assetRoot) {
     assert.equal(fullImage.rootStyle.values.get("--dream-wallpaper-cover"),
       `${Math.round((1 - expectedWallpaperReveal) * 100)}%`);
     assert.equal(fullImageState.config.wallpaperReveal, expectedWallpaperReveal);
+    assert.equal(fullImage.attrs.get("data-dream-art-dim"), expectedWallpaperReveal < 1 ? "true" : undefined);
     assert.ok(fullImage.rootStyle.values.get("--dream-skin-art")?.startsWith('url("blob:'),
       "The image wallpaper layer must stay installed across light/dark switches.");
   };
@@ -1840,6 +1849,10 @@ export async function runRendererRuntimeTest(assetRoot) {
   assertFullImageOverrides("dark");
   fullImageState.ensure({ root: true });
   assertFullImageOverrides("dark");
+  for (expectedWallpaperReveal of [0, 0.4, 1]) {
+    fullImageState.setWallpaperReveal(expectedWallpaperReveal);
+    assertFullImageOverrides("dark");
+  }
   fullImageState.cleanup();
 
   const landscape = makeFixture({ nativeAppearance: "dark" });

@@ -20,6 +20,8 @@ runtime/*
 !runtime/renderer-inject.js
 !runtime/safe-css-policy.json
 !runtime/safe-css-validator.mjs
+!runtime/stage-theme.mjs
+!runtime/theme-config.mjs
 !runtime/theme-package-validator.mjs
 !runtime/theme-preferences.mjs
 !runtime/validate-safe-css-file.mjs
