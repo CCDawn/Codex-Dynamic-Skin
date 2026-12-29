@@ -106,7 +106,7 @@ You can also set `CODEX_DREAM_SKIN_SCENE_VIEWER` to the full executable path. Th
 
 The theme engine connects over CDP on the loopback address `127.0.0.1` and adds a background layer inside the Codex window. Official app files stay intact. Wallpapers and themes stay on your device. Other local processes may be able to access the debugging port while it is open. Avoid running untrusted software alongside the engine.
 
-Codex updates can change the page structure. We checked Rose Whisper in light and dark modes on the new chat screen in Linux client 26.1215.22330. See the [release notes](./docs/releases/v1.13.0-en.md) and [platform details](./docs/platforms.md).
+Codex updates can change the page structure. We checked Rose Whisper in light and dark modes on the new chat screen in Linux client 26.1215.22330. See the [release notes](./docs/releases/v1.13.1-en.md) and [platform details](./docs/platforms.md).
 
 ## FAQ
 
