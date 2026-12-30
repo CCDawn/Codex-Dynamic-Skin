@@ -1790,6 +1790,11 @@ html[data-dream-skin="active"][data-dream-performance="saver"][data-dream-animat
   pointer-events: none;
 }
 
+/* Paint the video below conversation content but above its opaque surface. */
+.thread-scroll-container[data-app-action-timeline-scroll]:has(> #codex-dream-skin-media) {
+  isolation: isolate;
+}
+
 html[data-dream-skin="active"]:has(#codex-dream-skin-media) body {
   background-image: none !important;
   background-color: transparent !important;
