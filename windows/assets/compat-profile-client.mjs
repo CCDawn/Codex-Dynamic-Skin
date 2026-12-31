@@ -34,7 +34,14 @@ export const COMPAT_PROFILE_USER_AGENT = "CodexDreamSkin-CompatProfile/1";
 // docs/compat-profile-runbook.md (append the new key, ship, retire the old one
 // in a later release).
 export const COMPAT_PROFILE_PUBLIC_KEYS = [
+  // Issued 2026-10-14, sha256 7efdf8d4a5b8d2b1fa42a3b6784f12791e9938fabb681676a34ff681ebb85fcb.
+  // Its revision 1 profile was later edited without a new signature, so no
+  // committed profile verifies with it. Retire it in a later release once the
+  // signing half is confirmed lost (runbook: 公钥轮换).
   "MCowBQYDK2VwAyEAGMTdXzS1zKlphJw+v5aNUBRR05lw40LdTkwIwacrcRg=",
+  // Issued 2026-12-02, sha256 9253af4b73e2e25492165dc1d0bd6b47c9da9a1b44cfe1469f6bc5a50270ba45.
+  // Signs compat/profile.json from revision 2 on.
+  "MCowBQYDK2VwAyEATqQspLQOeOtJPm5dwJvmGVBGmRHqSLdUo0k1bJkReSQ=",
 ];
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
