@@ -1918,6 +1918,19 @@
     }, idleReleaseMs);
   };
 
+  // Windows may retain inactive timelines before the visible one in DOM order.
+  const useTimelineHost = window.navigator?.platform === "Win32";
+  const mountVideo = (media) => {
+    const timeline = useTimelineHost &&
+      queryAll(".thread-scroll-container[data-app-action-timeline-scroll]").find(node =>
+        node.clientWidth > 0 && node.clientHeight > 0 &&
+        node.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false);
+    const host = timeline || document.body;
+    if (media.parentElement === host) return;
+    if (media.isConnected && host.moveBefore) host.moveBefore(media, null);
+    else host.appendChild(media);
+  };
+
   const syncMediaElementNow = () => {
     let media = document.getElementById(MEDIA_ID);
     if (videoConfig.mediaType !== "video" || !shellElementPresent()) {
@@ -2008,7 +2021,7 @@
       media?.remove();
       media = null;
     }
-    if (!media || media.parentElement !== document.body) {
+    if (!media || (!useTimelineHost && media.parentElement !== document.body)) {
       media?.remove();
       media = document.createElement("video");
       media.id = MEDIA_ID;
@@ -2030,7 +2043,7 @@
       media.muted = true;
       media.playsInline = true;
       media.preload = "auto";
-      document.body.appendChild(media);
+      mountVideo(media);
     }
     if (!media.defaultMuted) media.defaultMuted = true;
     if (!media.muted) media.muted = true;
@@ -2802,6 +2815,12 @@
     refreshMotion();
     if (partPass) {
       refreshParts();
+      if (useTimelineHost && videoConfig.mediaType === "video" &&
+          videoConfig.transport === "video" && !backup) {
+        const media = document.getElementById(MEDIA_ID);
+        if (media) mountVideo(media);
+        else syncMediaElement();
+      }
       refreshPredicates();
     }
     if (scopePass) refreshScope();

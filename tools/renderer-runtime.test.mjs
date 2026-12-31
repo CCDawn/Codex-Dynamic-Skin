@@ -112,7 +112,11 @@ function makeFixture({
       hasAttribute(attribute) { return values.has(attribute); },
       setAttribute(attribute, value) { values.set(attribute, String(value)); },
       removeAttribute(attribute) { values.delete(attribute); },
-      appendChild(child) { child.parentElement = node; return child; },
+      appendChild(child) {
+        child.parentElement = node;
+        if (child.id) nodes.set(child.id, child);
+        return child;
+      },
       matches(selector) {
         if (selector === '[data-app-shell-active-page="false"]') {
           return values.get("data-app-shell-active-page") === "false";
@@ -278,6 +282,7 @@ function makeFixture({
       }
     }
     partFixtures.thread.parentElement = partFixtures.activeMain;
+    register(".thread-scroll-container[data-app-action-timeline-scroll]", partFixtures.thread);
     partFixtures.themePreview = makeDomNode("cached-theme-preview", partFixtures.settingsPage);
     register('[data-testid="theme-preview"]', partFixtures.themePreview);
     // The skin intentionally hides this icon; its semantic presence still
@@ -1535,7 +1540,12 @@ export async function runRendererRuntimeTest(assetRoot) {
     "The original Home fixture retains legacy DOM without active-page markers.");
 
   const cached = makeFixture({ cachedPages: true });
-  vm.runInNewContext(cached.payloadFor(), cached.context);
+  cached.window.navigator.platform = "Win32";
+  cached.partFixtures.thread.clientWidth = 800;
+  cached.partFixtures.thread.clientHeight = 600;
+  vm.runInNewContext(cached.payloadFor({
+    media: { type: "video", mime: "video/mp4", size: 12 },
+  }), cached.context);
   const cachedState = cached.window.__CODEX_DREAM_SKIN_STATE__;
   const cachedParts = cached.partFixtures;
   assert.equal(cachedState.scope.baseState, "thread",
@@ -1564,7 +1574,10 @@ export async function runRendererRuntimeTest(assetRoot) {
     })));
     cached.flushTimers(80);
   };
+  const video = cached.videoElements[0];
+  assert.ok(video.parentElement === cachedParts.thread, "Mount inside the active Windows timeline");
   switchCachedPage(true);
+  assert.ok(video.parentElement === cached.document.body, "Leave the inactive cached timeline");
   assert.equal(cachedState.scope.baseState, "home",
     "Activating cached Home must refresh scope even though its icon is intentionally hidden.");
   assert.equal(cachedState.scope.level, "L1");
@@ -1574,6 +1587,8 @@ export async function runRendererRuntimeTest(assetRoot) {
   assert.equal(cachedParts.activeComposer.getAttribute("data-ds-part"), null);
   assert.equal(cachedParts.thread.getAttribute("data-ds-part"), null);
   switchCachedPage(false);
+  assert.ok(video.parentElement === cachedParts.thread, "Follow the reactivated timeline");
+  assert.equal(cached.videoElements.length, 1, "Reuse the player across cached route changes");
   assert.equal(cachedState.scope.baseState, "thread");
   assert.equal(cachedParts.home.getAttribute("data-ds-part"), null);
   assert.equal(cachedParts.composer.getAttribute("data-ds-part"), null);

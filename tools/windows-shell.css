@@ -69,3 +69,8 @@ html[data-dream-skin="active"][data-dream-ui="full"][data-codex-os="win32"][data
     backdrop-filter: blur(16px) saturate(108%) !important;
   }
 }
+
+/* Paint the video below conversation content but above its opaque surface. */
+.thread-scroll-container[data-app-action-timeline-scroll]:has(> #codex-dream-skin-media) {
+  isolation: isolate;
+}
